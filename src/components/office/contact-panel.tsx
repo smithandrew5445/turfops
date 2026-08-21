@@ -57,6 +57,27 @@ export function ContactPanel({ customer }: { customer: CustomerContact }) {
         {customer.preferencesLabel ? (
           <p className="pt-1 text-xs text-ink-subtle">{customer.preferencesLabel}</p>
         ) : null}
+
+        {/*
+          Contact details are not yet selected by the row query — TODO(TURF-009) in
+          src/db/queries/properties.ts — so phone, email and preferences are all null today.
+          Rather than render a name and three silent blanks, say where the details are and link
+          to the record that will hold them. An unexplained gap reads as missing DATA (this
+          customer has no phone number); a stated one reads as a missing FEATURE, which is what
+          it actually is.
+        */}
+        {!customer.phone && !customer.email ? (
+          <p className="pt-1 text-xs text-ink-subtle">
+            Phone and email live on the{' '}
+            <Link
+              href={`/customers/${customer.id}`}
+              className="underline decoration-ink-subtle underline-offset-2 hover:text-ink"
+            >
+              customer record
+            </Link>
+            .
+          </p>
+        ) : null}
       </PanelBody>
     </Panel>
   )

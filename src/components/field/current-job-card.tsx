@@ -27,8 +27,11 @@ const DIVISION_LABEL: Record<FieldDivision, string> = {
 export function CurrentJobCard({ visit }: { visit: CurrentVisit }) {
   const isRunning = visit.status === 'in_progress'
 
+  // 64px, matching Complete. Navigate is the second-most-tapped control in the app — it fires
+  // at every single stop, often in winter gloves — so it gets the same target as the action
+  // that closes the visit rather than the 56px "large" step (field-scout FINDING 2).
   const navigateClasses =
-    'flex min-h-touch-lg items-center justify-center gap-2 rounded-md bg-inverse px-6 font-display text-lg font-bold text-ink-inverse'
+    'flex min-h-touch-xl items-center justify-center gap-2 rounded-md bg-inverse px-6 font-display text-lg font-bold text-ink-inverse'
 
   return (
     <section

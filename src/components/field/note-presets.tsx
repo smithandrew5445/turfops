@@ -10,7 +10,7 @@
 // presets and not from free text. The keyboard is the fallback, never the default.
 
 import { useState } from 'react'
-import { Camera, Check, Mic } from 'lucide-react'
+import { Camera, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -76,26 +76,39 @@ export function NotePresets({ visitId, presets, density = 'phone' }: NotePresets
         })}
       </ul>
 
-      <div className={cn('mt-2.5 grid gap-2.5', isTablet ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2')}>
-        {/* TODO(TURF-005): opens the camera and queues the upload with metadata. */}
+      {/*
+        PHOTO IS VISIBLY UNAVAILABLE, AND VOICE NOTE IS GONE (field-scout FINDING 5).
+
+        Both shipped as enabled buttons with no handler, identical to the presets above that
+        do respond. The failure is not a dead tap — it is a crew member who believes they
+        photographed a broken fence post and finds out three days later, during a damage
+        claim, that no photo exists. An inert control that looks live actively destroys the
+        evidence trail it appears to create.
+
+        The two are treated differently on purpose:
+          - Photo is committed slice-1 scope (TURF-005), so it stays visible and DISABLED with
+            a stated reason. Keeping the affordance tells the crew the capability is coming and
+            keeps its place in the layout; `disabled` plus the caption means nobody trusts it
+            with evidence in the meantime.
+          - Voice note is defined by NO ticket. A disabled button for unplanned work is a
+            promise we have not made, so it is removed entirely rather than greyed out.
+      */}
+      <div className="mt-2.5">
+        {/* TODO(TURF-005): enable and wire to the camera + upload queue with metadata. */}
         <Button
           variant="outline"
           size={isTablet ? 'field-lg' : 'field'}
           block
-          className="border-2 border-hairline-strong"
+          disabled
+          aria-describedby="photo-unavailable"
+          className="border-2 border-dashed border-hairline-strong"
         >
           <Camera aria-hidden="true" className="size-6" />
           Photo
         </Button>
-        <Button
-          variant="outline"
-          size={isTablet ? 'field-lg' : 'field'}
-          block
-          className="border-2 border-hairline-strong"
-        >
-          <Mic aria-hidden="true" className="size-6" />
-          Voice note
-        </Button>
+        <p id="photo-unavailable" className="mt-1.5 text-xs text-ink-subtle">
+          Photo capture isn’t ready yet — for anything you need on record, radio the office.
+        </p>
       </div>
 
       <p aria-live="polite" className="mt-2 text-xs text-ink-subtle">

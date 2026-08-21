@@ -99,11 +99,17 @@ export function RouteList({
   className,
 }: {
   stops: readonly RouteStop[]
+  /** Doubles as the nav's accessible name, so it must be unique on the page. */
   heading: string
   variant?: 'pane' | 'list'
   className?: string
 }) {
-  const headingId = `route-${variant}-heading`
+  // Derived from the heading rather than the variant. The route sheet renders a second
+  // `variant="list"` route alongside the inline "Up next" one, and an id built from `variant`
+  // collided — duplicate DOM ids make aria-labelledby resolve to whichever element came first,
+  // so one of the two navs announced the wrong heading. Slugifying the heading keeps this a
+  // Server Component; useId would force 'use client' on a component that renders only links.
+  const headingId = `route-${heading.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`
   return (
     <nav aria-labelledby={headingId} className={className}>
       <h2

@@ -1,15 +1,17 @@
-import { CalendarCheck, Smartphone } from 'lucide-react'
+import { CalendarCheck, LockKeyhole, Smartphone } from 'lucide-react'
 import { CurrentJobCard } from '@/components/field/current-job-card'
 import { LastVisitCard } from '@/components/field/last-visit-card'
 import { NotePresets } from '@/components/field/note-presets'
 import { OfflineBanner } from '@/components/field/offline-banner'
 import { RouteList } from '@/components/field/route-list'
+import { RouteSheet } from '@/components/field/route-sheet'
 import { ScopeChecklist } from '@/components/field/scope-checklist'
 import { VisitActionBar } from '@/components/field/visit-action-bar'
 import { StandingNotesPanel } from '@/components/shared/standing-notes-panel'
 import { EmptyState } from '@/components/ui/empty-state'
 import { LinkButton } from '@/components/ui/button'
-import { PLACEHOLDER_QUEUED_UPDATES, placeholderFieldDay } from './placeholder-data'
+import { requirePermission } from '@/auth/guard'
+import { getTodayForCrew } from '@/db/queries/visits'
 
 // TODAY — the crew screen (TURF-007).
 //
@@ -20,26 +22,59 @@ import { PLACEHOLDER_QUEUED_UPDATES, placeholderFieldDay } from './placeholder-d
 // landscape layout.
 //
 // The breakpoint logic, stated plainly:
-//   - phone (any orientation)      single column, 2-up presets, "Up next" inline
-//   - tablet portrait              single column, wider type, 3-up presets, "Up next" inline
-//   - tablet landscape (md+)       route pane pinned left, job detail two-up
+//   - phone (any orientation)   single column, 2-up presets, "Up next" + Route sheet
+//   - tablet portrait           single column, wider type, 3-up presets, "Up next" + Route sheet
+//   - tablet landscape (md+)    route pane pinned left, job detail two-up, no Route button
 // The tablet is HANDHELD, so the action bar is bottom-fixed in BOTH orientations — never a
 // sidebar, never top-anchored.
 //
-// Server Component. Three client islands, each justified in its own file: OfflineBanner
-// (navigator.onLine), NotePresets and ScopeChecklist (optimistic offline state), and
-// VisitActionBar (skip-reason step + double-tap guard). Everything else — the job card, the
-// standing notes, the route, the last-visit context — renders on the server and ships no JS.
+// Server Component. Four client islands, each justified in its own file: OfflineBanner
+// (navigator.onLine), NotePresets and ScopeChecklist (optimistic offline state), VisitActionBar
+// (skip-reason step + double-tap guard), and RouteSheet (a focus-managing disclosure).
+// Everything else — job card, standing notes, route, last-visit context — renders on the server.
 //
 // NO PRICING ANYWHERE. Not hidden by CSS, not fetched and discarded: `FieldDay` has no field
-// that could hold a price (src/components/field/field-view-model.ts), and roles.ts strips
-// financial columns server-side for the crew role.
+// that could hold a price (src/components/field/field-view-model.ts), and getTodayForCrew never
+// reads a money column.
 
 export default async function TodayPage() {
-  // TODO(TURF-007): const day = await getTodayForCrew(auth.data.scope) — src/db/queries/visits.ts,
-  // owned by conduit, authorized with requirePermission('visit:read:assigned_today') first.
-  const day = placeholderFieldDay()
-  const queuedUpdates = PLACEHOLDER_QUEUED_UPDATES
+  // AUTHORIZE FIRST, then read. A page is not the security boundary an Action is, but the read
+  // below is scoped BY the authorization result: `auth.data.scope` carries the WHERE clause
+  // ("today's assigned work only"), so there is no code path that queries unscoped.
+  const auth = await requirePermission('visit:read:assigned_today')
+
+  // ADR-0003: denial is a Result branch, not an exception, so TypeScript makes it impossible to
+  // fall through into the data path. The session provider is still denyAllSessionProvider
+  // (src/auth/session-provider.ts), so this is the branch that actually renders today — which is
+  // correct, not something to work around. A crew tablet with a dead session must land on a real
+  // screen with a way forward, not a stack trace.
+  if (!auth.ok) {
+    return (
+      <main id="field-main" className="px-4">
+        <EmptyState
+          icon={<LockKeyhole aria-hidden="true" className="size-10" />}
+          title="You’re signed out"
+          // auth.error.message is deliberately vague about role and permission
+          // (src/lib/auth/errors.ts) and is already safe to show a user.
+          description={`${auth.error.message} Your queued work stays on this device until you’re back in.`}
+          action={
+            <LinkButton href="/sign-in" variant="accent" size="field-lg">
+              Sign in
+            </LinkButton>
+          }
+        />
+      </main>
+    )
+  }
+
+  // fileStore is deliberately omitted: without object storage configured the last-visit photos
+  // are absent rather than the whole route failing. A crew can work a stop without last week's
+  // pictures; they cannot work one from an error page.
+  const day = await getTodayForCrew({ role: auth.data.role, scope: auth.data.scope })
+
+  // TODO(TURF-007): read the real depth from the device outbox. Zero is honest until the queue
+  // exists — inventing a count on the one banner whose entire job is trust would be worse.
+  const queuedUpdates = 0
 
   const upcoming = day.route.filter((stop) => stop.sequence > day.sequence)
 
@@ -78,17 +113,34 @@ export default async function TodayPage() {
               </span>
             </p>
           ) : null}
-          <LinkButton href="/properties/412-ridgeway" variant="surface" size="field" className="text-sm">
-            <Smartphone aria-hidden="true" className="size-5" />
-            Property
-          </LinkButton>
+
+          {/* THE ROUTE TOGGLE (field-scout FINDING 6). Rendered only where the route pane is
+              hidden, so it never duplicates a route already on screen. Without it, portrait
+              exposes only the next three stops and a crew concludes stop 7 was dropped. */}
+          {day.route.length > 0 ? (
+            <span className="md:landscape:hidden">
+              <RouteSheet stops={day.route} />
+            </span>
+          ) : null}
+
+          {day.currentVisit ? (
+            <LinkButton
+              href={`/properties/${day.currentVisit.propertyId}`}
+              variant="surface"
+              size="field"
+              className="text-sm"
+            >
+              <Smartphone aria-hidden="true" className="size-5" />
+              Property
+            </LinkButton>
+          ) : null}
         </div>
       </header>
 
       {day.currentVisit === null ? (
         // EMPTY STATE — a real and frequent condition, not an edge case: it is what a crew sees
         // at 7am before dispatch, and after the last stop of the day. Both are answered here.
-        <div className="px-4">
+        <main id="field-main" className="px-4">
           <EmptyState
             icon={<CalendarCheck aria-hidden="true" className="size-10" />}
             title="Nothing assigned to you today"
@@ -99,12 +151,12 @@ export default async function TodayPage() {
               </LinkButton>
             }
           />
-        </div>
+        </main>
       ) : (
         <div className="flex pb-40">
-          {/* ROUTE PANE — landscape on a genuinely wide handheld only. Hidden in portrait,
-              where the same stops appear inline as "Up next" further down, so nothing is
-              unreachable in either orientation. */}
+          {/* ROUTE PANE — landscape on a genuinely wide handheld only. Hidden in portrait, where
+              the full route is reachable through the Route button above and the next few appear
+              inline as "Up next", so nothing is unreachable in either orientation. */}
           <aside className="hidden w-72 shrink-0 border-r border-hairline bg-sunken px-2 py-3 md:landscape:block lg:w-80">
             <RouteList stops={day.route} heading="Today’s route" variant="pane" />
           </aside>
@@ -113,9 +165,9 @@ export default async function TodayPage() {
             <CurrentJobCard visit={day.currentVisit} />
 
             <div className="mt-4 grid gap-4 xl:grid-cols-2">
-              {/* THE PAPER IN THE TRUCK — the same component the office record renders, at
-                  field density. A bright amber slab on a near-black screen: the loudest thing
-                  on the page, which is what a gate code and a dog warning need to be. */}
+              {/* THE PAPER IN THE TRUCK — the same component the office record renders, at field
+                  density. A bright amber slab on a near-black screen: the loudest thing on the
+                  page, which is what a gate code and a dog warning need to be. */}
               <StandingNotesPanel notes={day.currentVisit.crewNotes} density="field" />
 
               <div className="space-y-4">
@@ -154,7 +206,6 @@ export default async function TodayPage() {
       <VisitActionBar
         visitId={day.currentVisit?.visitId ?? ''}
         isActionable={day.currentVisit !== null}
-        showPause
       />
     </>
   )

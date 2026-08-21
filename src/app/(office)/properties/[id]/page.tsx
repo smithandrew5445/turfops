@@ -1,4 +1,4 @@
-import { Pencil } from 'lucide-react'
+import { LockKeyhole, Pencil } from 'lucide-react'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
@@ -9,8 +9,10 @@ import type { AgreementSummary, Division } from '@/components/office/property-vi
 import { StandingNotesPanel } from '@/components/shared/standing-notes-panel'
 import { Badge } from '@/components/ui/badge'
 import { Button, LinkButton } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
 import { brand } from '@/config/brand'
-import { placeholderPropertyRecord } from './placeholder-data'
+import { requirePermission } from '@/auth/guard'
+import { getPropertyRecord } from '@/db/queries/properties'
 
 // THE PROPERTY RECORD — the office centrepiece (TURF-006).
 //
@@ -70,23 +72,57 @@ export async function generateMetadata({
   params: Promise<{ id: string }>
 }): Promise<Metadata> {
   const { id } = await params
-  // TODO(TURF-006): read the address from conduit's query rather than the placeholder.
-  const record = placeholderPropertyRecord(id)
+
+  // Metadata authorizes too, and stays deliberately generic when it cannot read: a <title>
+  // is not access-controlled by the page body, so leaking "1418 Kestrel Ridge Ln" into a browser
+  // tab or a shared link preview for a signed-out viewer would sidestep the guard below.
+  const auth = await requirePermission('property:read:list')
+  if (!auth.ok) return { title: brand.name }
+
+  const record = await getPropertyRecord(id, { role: auth.data.role })
+  if (record === null) return { title: `Property not found — ${brand.name}` }
+
   return { title: `${record.property.addressLine1} — ${brand.name}` }
 }
 
 export default async function PropertyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
 
-  // TODO(TURF-006): const record = await getPropertyRecord(id) — src/db/queries/properties.ts,
-  // owned by conduit. That read authorizes first (requirePermission('property:read:list'))
-  // and returns Result, so the failure branch below becomes `if (!result.ok) …` and an
-  // unexpected throw falls through to error.tsx (ADR-0003).
-  const record = placeholderPropertyRecord(id)
+  // AUTHORIZE FIRST. The property record carries revenue, invoice links and customer
+  // financials, so the read is gated on a permission the crew role does not hold — UI-level
+  // hiding would protect nothing (docs/standards.md § Security).
+  const auth = await requirePermission('property:read:list')
 
-  // The EMPTY-ROUTE case, distinct from an empty activity feed: a property that does not
-  // exist is a 404, not a blank record. not-found.tsx renders the recovery path.
-  if (!record.property.addressLine1) notFound()
+  // ADR-0003: an expected denial is a Result branch, not a throw, so it cannot be swallowed by
+  // an enclosing try/catch and fall through to the data path. The session provider is still
+  // denyAllSessionProvider, so this is the branch that renders today — correct and expected.
+  if (!auth.ok) {
+    return (
+      <div className="py-12">
+        <EmptyState
+          icon={<LockKeyhole aria-hidden="true" className="size-8" />}
+          title="You’re signed out"
+          // Vague by design (src/lib/auth/errors.ts): a denial naming the required role tells
+          // an attacker which role to go phish.
+          description={auth.error.message}
+          action={
+            <LinkButton href="/sign-in" variant="primary" size="lg">
+              Sign in
+            </LinkButton>
+          }
+        />
+      </div>
+    )
+  }
+
+  // Returns null both when the property does not exist and when this viewer may not see it —
+  // the two are deliberately indistinguishable, so a 404 cannot be used to probe which
+  // property IDs are real.
+  const record = await getPropertyRecord(id, { role: auth.data.role })
+
+  // The EMPTY-ROUTE case, distinct from an empty activity feed: a property that does not exist
+  // is a 404, not a blank record. not-found.tsx renders the recovery path.
+  if (record === null) notFound()
 
   const { property, customer, agreements, crewNotes, activity } = record
   const addVisitHref = `/properties/${id}/visits/new`

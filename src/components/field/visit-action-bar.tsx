@@ -18,11 +18,9 @@ export type VisitActionBarProps = {
   visitId: string
   /** Disabled with a visible reason when there is no visit in progress. */
   isActionable: boolean
-  /** Tablet gets a third control; the phone bar stays two-up so both stay finger-wide. */
-  showPause?: boolean
 }
 
-export function VisitActionBar({ visitId, isActionable, showPause = false }: VisitActionBarProps) {
+export function VisitActionBar({ visitId, isActionable }: VisitActionBarProps) {
   const [isSkipOpen, setSkipOpen] = useState(false)
   const [pending, setPending] = useState<'complete' | 'skip' | null>(null)
 
@@ -113,16 +111,21 @@ export function VisitActionBar({ visitId, isActionable, showPause = false }: Vis
             <SkipForward aria-hidden="true" className="size-5" />
             {pending === 'skip' ? 'Saving…' : 'Skip'}
           </Button>
-          {showPause ? (
-            <Button
-              variant="surface"
-              size="field-lg"
-              className="hidden w-28 border-2 border-hairline-strong text-lg sm:inline-flex"
-              disabled={!isActionable || pending !== null}
-            >
-              Pause
-            </Button>
-          ) : null}
+          {/*
+            PAUSE IS DELIBERATELY ABSENT (field-scout FINDING 4).
+            The wireframe showed a Pause control on the tablet bar and it shipped here inert —
+            no handler, styled identically to Complete and Skip. That is worse than missing: a
+            foreman taps Pause before a lunch break, believes the clock stopped, leaves the
+            visit in_progress, and the hour lands in the visit's labor hours. Job costing is
+            the spine of this system (CLAUDE.md), so a control that silently corrupts it is a
+            data-integrity bug, not a cosmetic gap.
+
+            Removed rather than disabled because pausing is UNDEFINED work, not unfinished
+            work: no ticket says whether a pause splits arrival/departure into two spans,
+            writes a break record, or just stops a display timer — and those produce different
+            labor numbers. A greyed-out Pause would still promise a feature nobody has
+            specified. It comes back when a ticket defines the semantics.
+          */}
         </div>
         <p aria-live="polite" className="mt-1.5 text-center text-xs text-ink-subtle">
           {pending
