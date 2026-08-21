@@ -1,0 +1,351 @@
+import { describe, expect, it } from 'vitest'
+import {
+  CREW_FORBIDDEN_PERMISSIONS,
+  ENABLED_ROLES,
+  PERMISSIONS,
+  ROLES,
+  ROLE_PERMISSIONS,
+  type Permission,
+  assertNoRestrictedFields,
+  can,
+  canAll,
+  canByName,
+  isEnabledRole,
+  isPermission,
+  isRestrictedFinancialField,
+  isRole,
+  permissionsFor,
+  stripRestrictedFields,
+  visitScopeFor,
+} from './roles'
+
+// TURF-011. The value of this file is the DENIALS: an exhaustive role x permission matrix
+// so that widening a grant cannot pass review silently.
+
+describe('role model', () => {
+  it('models roles as an enum, never an is_admin boolean', () => {
+    expect(ROLES).toEqual(['office', 'crew', 'customer'])
+  })
+
+  it('expresses the customer role without enabling it (CLAUDE.md future direction)', () => {
+    expect(ROLES).toContain('customer')
+    expect(ENABLED_ROLES).toEqual(['office', 'crew'])
+    expect(ENABLED_ROLES).not.toContain('customer')
+  })
+
+  it('narrows unknown values', () => {
+    expect(isRole('office')).toBe(true)
+    expect(isRole('customer')).toBe(true)
+    expect(isRole('admin')).toBe(false)
+    expect(isRole('')).toBe(false)
+    expect(isRole(null)).toBe(false)
+    expect(isRole(undefined)).toBe(false)
+    expect(isRole(1)).toBe(false)
+    expect(isRole({ role: 'office' })).toBe(false)
+  })
+
+  it('treats the unbuilt customer role as not enabled', () => {
+    expect(isEnabledRole('office')).toBe(true)
+    expect(isEnabledRole('crew')).toBe(true)
+    expect(isEnabledRole('customer')).toBe(false)
+    expect(isEnabledRole('nonsense')).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The exhaustive matrix
+// ---------------------------------------------------------------------------
+
+// Written out longhand rather than derived from ROLE_PERMISSIONS. Deriving it would make the
+// test agree with the implementation no matter what the implementation said, which proves
+// nothing. Changing a grant must require changing this table.
+const EXPECTED_CREW_GRANTS: readonly Permission[] = [
+  'visit:read:assigned_today',
+  'visit:write:field_progress',
+  'customer:read:for_assigned_visit',
+  'property:read:for_assigned_visit',
+  'photo:write',
+  'photo:read:for_assigned_visit',
+]
+
+describe('permission matrix — every role against every permission', () => {
+  it('covers every declared permission, so a new one cannot slip in untested', () => {
+    // A literal count would go stale on every rename. What actually needs guarding is that
+    // the crew table below is a complete decision about every permission that exists — so
+    // assert THAT, and let the count follow from it.
+    expect(new Set(PERMISSIONS).size).toBe(PERMISSIONS.length)
+    for (const permission of PERMISSIONS) {
+      const decided =
+        EXPECTED_CREW_GRANTS.includes(permission) || CREW_FORBIDDEN_PERMISSIONS.includes(permission)
+      expect(decided, `no explicit crew decision recorded for "${permission}"`).toBe(true)
+    }
+    // And no permission is claimed in both tables.
+    for (const permission of EXPECTED_CREW_GRANTS) {
+      expect(CREW_FORBIDDEN_PERMISSIONS).not.toContain(permission)
+    }
+  })
+
+  describe('office', () => {
+    for (const permission of PERMISSIONS) {
+      it(`grants ${permission}`, () => {
+        expect(can('office', permission)).toBe(true)
+      })
+    }
+  })
+
+  describe('crew', () => {
+    for (const permission of PERMISSIONS) {
+      const expected = EXPECTED_CREW_GRANTS.includes(permission)
+      it(`${expected ? 'grants' : 'DENIES'} ${permission}`, () => {
+        expect(can('crew', permission)).toBe(expected)
+      })
+    }
+  })
+
+  describe('customer (declared, not enabled)', () => {
+    for (const permission of PERMISSIONS) {
+      it(`DENIES ${permission}`, () => {
+        expect(can('customer', permission)).toBe(false)
+      })
+    }
+  })
+
+  it('reports crew grants as exactly the expected short list', () => {
+    expect(permissionsFor('crew')).toEqual([...EXPECTED_CREW_GRANTS].sort())
+  })
+
+  it('denies a permission name that is not in the enum at all', () => {
+    // Via canByName, not `as Permission`. A cast would let a NON-EXISTENT permission
+    // typecheck, which is exactly how the earlier `visit:read:everything` typo survived —
+    // it defeats the exhaustiveness this suite is meant to provide.
+    expect(isPermission('visit:read:all')).toBe(true)
+    expect(isPermission('visit:read:everything')).toBe(false)
+    expect(canByName('office', 'visit:read:everything')).toBe(false)
+    expect(canByName('crew', 'admin:*')).toBe(false)
+    expect(canByName('office', '')).toBe(false)
+    expect(canByName('office', null)).toBe(false)
+  })
+
+  it('denies an unknown role outright rather than defaulting to anything', () => {
+    expect(canByName('superuser', 'visit:read:assigned_today')).toBe(false)
+    expect(canByName('customer', 'visit:read:assigned_today')).toBe(false)
+  })
+})
+
+describe('canAll', () => {
+  it('requires every permission, not any', () => {
+    expect(canAll('office', ['pricing:read', 'financials:read'])).toBe(true)
+    // Crew holds the first and not the second: "any" semantics would wrongly allow this.
+    expect(canAll('crew', ['visit:write:field_progress', 'financials:read'])).toBe(false)
+    expect(canAll('crew', ['visit:read:assigned_today', 'photo:write'])).toBe(true)
+  })
+
+  it('is vacuously true for an empty list, which is why the guard rejects empty separately', () => {
+    expect(canAll('crew', [])).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The hard rule
+// ---------------------------------------------------------------------------
+
+describe('HARD RULE: crew cannot read pricing, financials, or the full customer list', () => {
+  for (const forbidden of CREW_FORBIDDEN_PERMISSIONS) {
+    it(`crew is denied ${forbidden}`, () => {
+      expect(can('crew', forbidden)).toBe(false)
+      expect(ROLE_PERMISSIONS.crew.has(forbidden)).toBe(false)
+    })
+  }
+
+  it('names the specific capabilities TURF-011 forbids', () => {
+    expect(CREW_FORBIDDEN_PERMISSIONS).toContain('pricing:read')
+    expect(CREW_FORBIDDEN_PERMISSIONS).toContain('financials:read')
+    expect(CREW_FORBIDDEN_PERMISSIONS).toContain('customer:read:list')
+    expect(CREW_FORBIDDEN_PERMISSIONS).toContain('visit:read:all')
+  })
+
+  it('gives crew a read path scoped to assigned work and no unscoped one', () => {
+    expect(can('crew', 'visit:read:assigned_today')).toBe(true)
+    expect(can('crew', 'visit:read:all')).toBe(false)
+    expect(can('crew', 'customer:read:for_assigned_visit')).toBe(true)
+    expect(can('crew', 'customer:read:list')).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Row scope
+// ---------------------------------------------------------------------------
+
+describe('visitScopeFor', () => {
+  it('gives office every row', () => {
+    expect(visitScopeFor('office', { assignedCrew: null, localDate: '2026-08-21' })).toEqual({
+      kind: 'all',
+    })
+  })
+
+  it("scopes crew to their own crew and today's date", () => {
+    expect(visitScopeFor('crew', { assignedCrew: 'Crew 2', localDate: '2026-08-21' })).toEqual({
+      kind: 'assigned_today',
+      assignedCrew: 'Crew 2',
+      localDate: '2026-08-21',
+    })
+  })
+
+  it('returns none, never all, when a crew session lacks a crew assignment', () => {
+    // Failing open here would hand a crew tablet the entire route book.
+    expect(visitScopeFor('crew', { assignedCrew: null, localDate: '2026-08-21' })).toEqual({
+      kind: 'none',
+    })
+    expect(visitScopeFor('crew', { assignedCrew: '', localDate: '2026-08-21' })).toEqual({
+      kind: 'none',
+    })
+  })
+
+  it('returns none when the local date could not be resolved', () => {
+    expect(visitScopeFor('crew', { assignedCrew: 'Crew 1', localDate: null })).toEqual({
+      kind: 'none',
+    })
+  })
+
+  it('returns none for a role that is not enabled', () => {
+    expect(visitScopeFor('customer', { assignedCrew: 'Crew 1', localDate: '2026-08-21' })).toEqual({
+      kind: 'none',
+    })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Field redaction
+// ---------------------------------------------------------------------------
+
+describe('isRestrictedFinancialField', () => {
+  const restricted = [
+    // Money is microdollars now (src/lib/money.ts).
+    'revenueMicros',
+    'revenue_micros',
+    'laborCostMicros',
+    'labor_cost_micros',
+    'materialsCostMicros',
+    'materialsBilledMicros',
+    // The old cents spellings stay restricted: a stale query must not become a leak.
+    'revenueCents',
+    'labor_cost_cents',
+    'terms',
+    'invoiceDeliveryMethod',
+    'taxExemptCertificate',
+    'unitPrice',
+    'marginPct',
+    'profitPerHour',
+    'billingEmail',
+    'totalCents',
+    'amountDue',
+  ]
+  for (const field of restricted) {
+    it(`restricts ${field}`, () => {
+      expect(isRestrictedFinancialField(field)).toBe(true)
+    })
+  }
+
+  const allowed = ['id', 'status', 'crewNote', 'assignedCrew', 'addressLine1', 'scheduledDate']
+  for (const field of allowed) {
+    it(`allows ${field}`, () => {
+      expect(isRestrictedFinancialField(field)).toBe(false)
+    })
+  }
+
+  it('catches a money column added later, because the pattern matches before anyone reads this file', () => {
+    expect(isRestrictedFinancialField('seasonalFlatRateMicros')).toBe(true)
+    expect(isRestrictedFinancialField('per_inch_price_micros')).toBe(true)
+    expect(isRestrictedFinancialField('perSqFtRateMicros')).toBe(true)
+  })
+})
+
+describe('stripRestrictedFields', () => {
+  // Microdollar bigints, as bedrock's schema now returns them.
+  const visit = {
+    id: 'v1',
+    status: 'complete',
+    crewNote: 'gate was locked',
+    revenueMicros: 120_000_000n,
+    laborCostMicros: 40_000_000n,
+    property: {
+      id: 'p1',
+      addressLine1: '12 Elm St',
+      customer: { id: 'c1', name: 'Acme HOA', terms: 'net_30', taxExemptCertificate: 'X-1' },
+    },
+    photos: [{ id: 'ph1', storageKey: 'k', materialsCostMicros: 9_000_000n }],
+  }
+
+  it('leaves office payloads untouched', () => {
+    expect(stripRestrictedFields('office', visit)).toEqual(visit)
+  })
+
+  it('removes money fields for crew at every nesting depth', () => {
+    const seen = stripRestrictedFields('crew', visit) as Record<string, unknown>
+
+    expect(seen.crewNote).toBe('gate was locked')
+    expect(seen).not.toHaveProperty('revenueMicros')
+    expect(seen).not.toHaveProperty('laborCostMicros')
+
+    const property = seen.property as Record<string, unknown>
+    const customer = property.customer as Record<string, unknown>
+    expect(customer.name).toBe('Acme HOA')
+    // Nested: a top-level-only strip would ship terms to the tablet.
+    expect(customer).not.toHaveProperty('terms')
+    expect(customer).not.toHaveProperty('taxExemptCertificate')
+
+    const photos = seen.photos as Record<string, unknown>[]
+    expect(photos[0]).not.toHaveProperty('materialsCostMicros')
+    expect(photos[0]?.storageKey).toBe('k')
+  })
+
+  it('strips arrays of visits, which is the crew route sheet shape', () => {
+    const route = stripRestrictedFields('crew', [visit, visit]) as Record<string, unknown>[]
+    expect(route).toHaveLength(2)
+    expect(route[0]).not.toHaveProperty('revenueMicros')
+  })
+
+  it('does not mangle Dates or primitives', () => {
+    const at = new Date('2026-08-21T12:00:00Z')
+    const out = stripRestrictedFields('crew', { id: 'v1', completedAt: at, hours: 2 }) as {
+      completedAt: Date
+      hours: number
+    }
+    expect(out.completedAt).toBeInstanceOf(Date)
+    expect(out.completedAt.getTime()).toBe(at.getTime())
+    expect(out.hours).toBe(2)
+  })
+
+  it('strips for the unbuilt customer role too', () => {
+    expect(stripRestrictedFields('customer', visit)).not.toHaveProperty('revenueMicros')
+  })
+})
+
+describe('assertNoRestrictedFields — the tripwire', () => {
+  it('stays silent for office', () => {
+    expect(() => assertNoRestrictedFields('office', { revenueMicros: 1n })).not.toThrow()
+  })
+
+  it('throws when a crew read path forgot to redact', () => {
+    // A programming bug, so it throws rather than returning a Result the caller may ignore
+    // (ADR-0003 § 2).
+    expect(() => assertNoRestrictedFields('crew', { id: 'v1', revenueMicros: 1n })).toThrow(
+      /revenueMicros/,
+    )
+  })
+
+  it('finds the leak when it is nested', () => {
+    expect(() =>
+      assertNoRestrictedFields('crew', { property: { customer: { terms: 'net_30' } } }),
+    ).toThrow(/terms/)
+  })
+
+  it('stays silent on a properly redacted crew payload', () => {
+    const safe = stripRestrictedFields('crew', {
+      id: 'v1',
+      revenueMicros: 1n,
+      property: { customer: { terms: 'net_30' } },
+    })
+    expect(() => assertNoRestrictedFields('crew', safe)).not.toThrow()
+  })
+})

@@ -25,6 +25,6 @@ down from a Server Component.
   vendor-proprietary database APIs or platform-specific query layers. The database must run
   identically on a free tier, a VPS, and a laptop.
 - Parameterized queries only. Never string-concatenated SQL.
-- Money as `numeric`/cents. Timestamps always `timestamptz` — crews work across DST
+- Money as `bigint` microdollars (1 dollar = 1e6). int4 overflows at $2,147.48. Timestamps always `timestamptz` — crews work across DST
   boundaries and 4am snow events.
 - No repository pattern over Drizzle. Drizzle *is* the abstraction (ADR-0001).

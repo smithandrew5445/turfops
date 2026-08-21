@@ -24,7 +24,7 @@ function completion(overrides: Partial<CompletionDetails> = {}): CompletionDetai
     arrivalAt: ARRIVAL,
     departureAt: DEPARTURE,
     laborHours: 1.5,
-    revenueCents: 6250,
+    revenueMicros: 62_500_000n,
     ...overrides,
   }
 }
@@ -172,7 +172,7 @@ describe('completion requires job-costing data', () => {
   it('accepts null revenue for a seasonal flat contract where the push is not separately billed', () => {
     const result = transitionVisitStatus(inProgress, {
       to: 'complete',
-      completion: completion({ revenueCents: null }),
+      completion: completion({ revenueMicros: null }),
     })
     expect(result.ok).toBe(true)
   })
@@ -181,8 +181,8 @@ describe('completion requires job-costing data', () => {
     ['assignedCrew', { assignedCrew: '   ' }],
     ['laborHours', { laborHours: 0 }],
     ['laborHours', { laborHours: -2 }],
-    ['revenueCents', { revenueCents: -1 }],
-    ['revenueCents', { revenueCents: 62.5 }],
+    ['revenueMicros', { revenueMicros: -1n }],
+    ['revenueMicros', { revenueMicros: 62.5 as unknown as bigint }],
   ])('rejects completion with a bad %s', (field, overrides) => {
     const result = transitionVisitStatus(inProgress, {
       to: 'complete',
@@ -225,14 +225,14 @@ describe('completion requires job-costing data', () => {
   it('reports every missing costing field at once so the crew fixes one form, not five', () => {
     const result = transitionVisitStatus(inProgress, {
       to: 'complete',
-      completion: completion({ assignedCrew: '', laborHours: 0, revenueCents: -5 }),
+      completion: completion({ assignedCrew: '', laborHours: 0, revenueMicros: -5n }),
     })
     expect(result.ok).toBe(false)
     if (result.ok) return
     expect(Object.keys(result.error.fields ?? {}).sort()).toEqual([
       'assignedCrew',
       'laborHours',
-      'revenueCents',
+      'revenueMicros',
     ])
   })
 })

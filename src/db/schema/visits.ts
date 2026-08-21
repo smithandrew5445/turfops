@@ -12,6 +12,7 @@ import {
   timestamp,
   unique,
   uuid,
+  bigint,
 } from 'drizzle-orm/pg-core'
 import { divisions } from './divisions'
 import { properties } from './properties'
@@ -114,14 +115,15 @@ export const visits = pgTable(
 
     equipmentUsed: text('equipment_used'),
 
-    // Integer cents, never float. Nullable on purpose: a seasonal flat snow contract bills
+    // Integer microdollars (see src/lib/money.ts), never float. bigint because int4 overflows
+    // at $2,147.48. Nullable on purpose: a seasonal flat snow contract bills
     // the season, so an individual push legitimately generates no separate revenue — which
     // is different from "we forgot to enter it".
-    revenueCents: integer('revenue_cents'),
+    revenueMicros: bigint('revenue_micros', { mode: 'bigint' }),
 
     // Office-entered or derived once per-worker pay rates exist. Office-only, never shown
     // on a crew screen (CLAUDE.md).
-    laborCostCents: integer('labor_cost_cents'),
+    laborCostMicros: bigint('labor_cost_micros', { mode: 'bigint' }),
 
     // "accumulation" is the trade term (§7). Snow only — it decides billing on a per-inch
     // tiered contract, so it is measured, not estimated.
@@ -132,8 +134,8 @@ export const visits = pgTable(
     // are a later, additive table; a nullable text column plus the two cost columns keeps
     // "50 lbs salt — $8 cost, $35 billed" recordable today without guessing that schema.
     materialsUsed: text('materials_used'),
-    materialsCostCents: integer('materials_cost_cents'),
-    materialsBilledCents: integer('materials_billed_cents'),
+    materialsCostMicros: bigint('materials_cost_micros', { mode: 'bigint' }),
+    materialsBilledMicros: bigint('materials_billed_micros', { mode: 'bigint' }),
 
     crewNote: text('crew_note'),
 
@@ -285,18 +287,18 @@ export const visits = pgTable(
     ),
 
     // Money is unsigned here: a credit belongs on an invoice, not on a visit record.
-    check('visits_revenue_non_negative', sql`${t.revenueCents} is null or ${t.revenueCents} >= 0`),
+    check('visits_revenue_non_negative', sql`${t.revenueMicros} is null or ${t.revenueMicros} >= 0`),
     check(
       'visits_labor_cost_non_negative',
-      sql`${t.laborCostCents} is null or ${t.laborCostCents} >= 0`,
+      sql`${t.laborCostMicros} is null or ${t.laborCostMicros} >= 0`,
     ),
     check(
       'visits_materials_cost_non_negative',
-      sql`${t.materialsCostCents} is null or ${t.materialsCostCents} >= 0`,
+      sql`${t.materialsCostMicros} is null or ${t.materialsCostMicros} >= 0`,
     ),
     check(
       'visits_materials_billed_non_negative',
-      sql`${t.materialsBilledCents} is null or ${t.materialsBilledCents} >= 0`,
+      sql`${t.materialsBilledMicros} is null or ${t.materialsBilledMicros} >= 0`,
     ),
 
     check('visits_no_self_reschedule', sql`${t.rescheduledToVisitId} <> ${t.id} or ${t.rescheduledToVisitId} is null`),

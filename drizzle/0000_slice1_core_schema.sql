@@ -1,3 +1,4 @@
+CREATE TYPE "public"."user_role" AS ENUM('office', 'crew', 'customer');--> statement-breakpoint
 CREATE TYPE "public"."customer_status" AS ENUM('active', 'suspended', 'inactive');--> statement-breakpoint
 CREATE TYPE "public"."customer_type" AS ENUM('residential', 'commercial', 'government');--> statement-breakpoint
 CREATE TYPE "public"."invoice_delivery" AS ENUM('email', 'mail', 'quickbooks');--> statement-breakpoint
@@ -11,6 +12,55 @@ CREATE TYPE "public"."timestamp_source" AS ENUM('manual', 'geofence');--> statem
 CREATE TYPE "public"."visit_status" AS ENUM('scheduled', 'in_progress', 'complete', 'skipped', 'canceled');--> statement-breakpoint
 CREATE TYPE "public"."photo_moderation_status" AS ENUM('approved', 'pending', 'rejected');--> statement-breakpoint
 CREATE TYPE "public"."photo_source" AS ENUM('crew', 'customer');--> statement-breakpoint
+CREATE TABLE "accounts" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"provider_id" text NOT NULL,
+	"account_id" text NOT NULL,
+	"password_hash" text,
+	"access_token" text,
+	"refresh_token" text,
+	"access_token_expires_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "sessions" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"token_hash" text NOT NULL,
+	"role" "user_role" NOT NULL,
+	"assigned_crew" text,
+	"expires_at" timestamp with time zone NOT NULL,
+	"ip_address" text,
+	"user_agent" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "users" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"email" text NOT NULL,
+	"name" text NOT NULL,
+	"role" "user_role" NOT NULL,
+	"assigned_crew" text,
+	"email_verified_at" timestamp with time zone,
+	"disabled_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "users_crew_has_assigned_crew" CHECK ("users"."role" <> 'crew' or ("users"."assigned_crew" is not null and length(btrim("users"."assigned_crew")) > 0)),
+	CONSTRAINT "users_non_crew_has_no_assigned_crew" CHECK ("users"."role" = 'crew' or "users"."assigned_crew" is null),
+	CONSTRAINT "users_email_not_blank" CHECK (length(btrim("users"."email")) > 0)
+);
+--> statement-breakpoint
+CREATE TABLE "verifications" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"identifier" text NOT NULL,
+	"value_hash" text NOT NULL,
+	"expires_at" timestamp with time zone NOT NULL,
+	"consumed_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "customers" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"name" text NOT NULL,
@@ -123,12 +173,12 @@ CREATE TABLE "visits" (
 	"departure_source" timestamp_source,
 	"labor_hours" numeric(6, 2),
 	"equipment_used" text,
-	"revenue_cents" integer,
-	"labor_cost_cents" integer,
+	"revenue_micros" bigint,
+	"labor_cost_micros" bigint,
 	"accumulation_inches" numeric(4, 1),
 	"materials_used" text,
-	"materials_cost_cents" integer,
-	"materials_billed_cents" integer,
+	"materials_cost_micros" bigint,
+	"materials_billed_micros" bigint,
 	"crew_note" text,
 	"completed_at" timestamp with time zone,
 	"skip_reason" "skip_reason",
@@ -161,10 +211,10 @@ CREATE TABLE "visits" (
 	CONSTRAINT "visits_skip_fields_only_when_skipped" CHECK ("visits"."status" = 'skipped' or ("visits"."skip_reason" is null and "visits"."skip_note" is null)),
 	CONSTRAINT "visits_cancel_fields_only_when_canceled" CHECK ("visits"."status" = 'canceled' or ("visits"."cancel_reason" is null and "visits"."cancel_note" is null and "visits"."canceled_at" is null)),
 	CONSTRAINT "visits_accumulation_snow_only" CHECK ("visits"."accumulation_inches" is null or ("visits"."service_type" = 'snow' and "visits"."accumulation_inches" >= 0)),
-	CONSTRAINT "visits_revenue_non_negative" CHECK ("visits"."revenue_cents" is null or "visits"."revenue_cents" >= 0),
-	CONSTRAINT "visits_labor_cost_non_negative" CHECK ("visits"."labor_cost_cents" is null or "visits"."labor_cost_cents" >= 0),
-	CONSTRAINT "visits_materials_cost_non_negative" CHECK ("visits"."materials_cost_cents" is null or "visits"."materials_cost_cents" >= 0),
-	CONSTRAINT "visits_materials_billed_non_negative" CHECK ("visits"."materials_billed_cents" is null or "visits"."materials_billed_cents" >= 0),
+	CONSTRAINT "visits_revenue_non_negative" CHECK ("visits"."revenue_micros" is null or "visits"."revenue_micros" >= 0),
+	CONSTRAINT "visits_labor_cost_non_negative" CHECK ("visits"."labor_cost_micros" is null or "visits"."labor_cost_micros" >= 0),
+	CONSTRAINT "visits_materials_cost_non_negative" CHECK ("visits"."materials_cost_micros" is null or "visits"."materials_cost_micros" >= 0),
+	CONSTRAINT "visits_materials_billed_non_negative" CHECK ("visits"."materials_billed_micros" is null or "visits"."materials_billed_micros" >= 0),
 	CONSTRAINT "visits_no_self_reschedule" CHECK ("visits"."rescheduled_to_visit_id" <> "visits"."id" or "visits"."rescheduled_to_visit_id" is null)
 );
 --> statement-breakpoint
@@ -187,6 +237,8 @@ CREATE TABLE "photos" (
 	CONSTRAINT "photos_only_customer_photos_moderated" CHECK ("photos"."source" = 'customer' or "photos"."moderation_status" = 'approved')
 );
 --> statement-breakpoint
+ALTER TABLE "accounts" ADD CONSTRAINT "accounts_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE cascade;--> statement-breakpoint
+ALTER TABLE "sessions" ADD CONSTRAINT "sessions_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE cascade;--> statement-breakpoint
 ALTER TABLE "properties" ADD CONSTRAINT "properties_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE restrict ON UPDATE cascade;--> statement-breakpoint
 ALTER TABLE "visit_crew_assists" ADD CONSTRAINT "visit_crew_assists_visit_id_visits_id_fk" FOREIGN KEY ("visit_id") REFERENCES "public"."visits"("id") ON DELETE cascade ON UPDATE cascade;--> statement-breakpoint
 ALTER TABLE "visit_status_events" ADD CONSTRAINT "visit_status_events_visit_id_visits_id_fk" FOREIGN KEY ("visit_id") REFERENCES "public"."visits"("id") ON DELETE cascade ON UPDATE cascade;--> statement-breakpoint
@@ -194,6 +246,15 @@ ALTER TABLE "visits" ADD CONSTRAINT "visits_property_id_properties_id_fk" FOREIG
 ALTER TABLE "visits" ADD CONSTRAINT "visits_division_id_divisions_id_fk" FOREIGN KEY ("division_id") REFERENCES "public"."divisions"("id") ON DELETE restrict ON UPDATE cascade;--> statement-breakpoint
 ALTER TABLE "visits" ADD CONSTRAINT "visits_rescheduled_to_visit_id_visits_id_fk" FOREIGN KEY ("rescheduled_to_visit_id") REFERENCES "public"."visits"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "photos" ADD CONSTRAINT "photos_visit_id_visits_id_fk" FOREIGN KEY ("visit_id") REFERENCES "public"."visits"("id") ON DELETE restrict ON UPDATE cascade;--> statement-breakpoint
+CREATE UNIQUE INDEX "accounts_provider_account_unique" ON "accounts" USING btree ("provider_id","account_id");--> statement-breakpoint
+CREATE INDEX "accounts_user_idx" ON "accounts" USING btree ("user_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "sessions_token_hash_unique" ON "sessions" USING btree ("token_hash");--> statement-breakpoint
+CREATE INDEX "sessions_user_idx" ON "sessions" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "sessions_expires_idx" ON "sessions" USING btree ("expires_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "users_email_unique_ci" ON "users" USING btree (lower("email"));--> statement-breakpoint
+CREATE INDEX "users_role_idx" ON "users" USING btree ("role","disabled_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "verifications_value_hash_unique" ON "verifications" USING btree ("value_hash");--> statement-breakpoint
+CREATE INDEX "verifications_identifier_idx" ON "verifications" USING btree ("identifier","expires_at");--> statement-breakpoint
 CREATE INDEX "customers_active_name_idx" ON "customers" USING btree ("deleted_at","name");--> statement-breakpoint
 CREATE INDEX "customers_status_idx" ON "customers" USING btree ("status","deleted_at","name");--> statement-breakpoint
 CREATE INDEX "customers_type_idx" ON "customers" USING btree ("type","deleted_at");--> statement-breakpoint

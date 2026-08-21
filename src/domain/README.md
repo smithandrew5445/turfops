@@ -30,6 +30,6 @@ Importing `src/lib/` (money, result) is fine.
 - Expected failures return `Result<T>` from `src/lib/result.ts` (ADR-0003). Bugs throw.
 - No barrel files (`index.ts` re-exports) — they wreck tree-shaking and invite import
   cycles. Import from the specific module.
-- Money is integer cents via `src/lib/money.ts`. Never floating point.
+- Money is integer microdollars (`bigint`) via `src/lib/money.ts`. Never floating point.
 - Required test coverage: every error path and every status transition, including the
   illegal ones.

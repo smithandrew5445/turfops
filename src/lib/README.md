@@ -4,7 +4,7 @@ The narrow set of helpers every layer may use. This is the one directory `domain
 allowed to import, so it must stay framework-free and side-effect-free.
 
 - `result.ts` — `Result<T>` and `AppError` (ADR-0003). The write path's return type.
-- `money.ts` — integer cents, and the only sanctioned conversion helpers.
+- `money.ts` — integer microdollars (`bigint`), and the only sanctioned conversion helpers.
 
 ## Belongs here
 

@@ -79,8 +79,11 @@ export type CompletionDetails = {
   arrivalAt: Date
   departureAt: Date
   laborHours: number
-  /** Cents. Null is legitimate: a seasonal flat snow contract bills the season, not the push. */
-  revenueCents: number | null
+  /**
+   * Microdollars (src/lib/money.ts). Null is legitimate: a seasonal flat snow contract
+   * bills the season, not the individual push.
+   */
+  revenueMicros: bigint | null
 }
 
 export type SkipDetails = {
@@ -180,13 +183,13 @@ function resolveCompletion(completion: CompletionDetails): Result<TransitionOutc
     fields.laborHours = 'Labor hours must be greater than zero.'
   }
 
-  if (completion.revenueCents !== null) {
-    if (!Number.isInteger(completion.revenueCents)) {
-      // Money is integer cents everywhere. A fractional value here means someone passed
+  if (completion.revenueMicros !== null) {
+    if (typeof completion.revenueMicros !== 'bigint') {
+      // Money is integer microdollars everywhere. A non-bigint here means someone passed
       // dollars and every downstream total would be off by 100x.
-      fields.revenueCents = 'Revenue must be a whole number of cents.'
-    } else if (completion.revenueCents < 0) {
-      fields.revenueCents = 'Revenue cannot be negative. Credits belong on an invoice.'
+      fields.revenueMicros = 'Revenue must be an integer number of microdollars.'
+    } else if (completion.revenueMicros < 0n) {
+      fields.revenueMicros = 'Revenue cannot be negative. Credits belong on an invoice.'
     }
   }
 
