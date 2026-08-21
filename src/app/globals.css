@@ -1,26 +1,320 @@
-@import "tailwindcss";
+@import 'tailwindcss';
+
+/* ===========================================================================
+   DESIGN TOKENS — one definition, two modes.
+   ---------------------------------------------------------------------------
+   Deliberately NOT the default AI-app look: no gradient, no glassmorphism, no
+   shadow-floating cards. The visual language is a well-made tool — warm paper
+   surfaces, visible hairline borders, solid fills, deep green chrome, and a
+   hi-vis safety accent spent only on the most important action on a screen.
+
+   Every token is SEMANTIC (`--surface`, `--ink-muted`, `--status-skipped`),
+   never a colour name, because the same components render in two schemes:
+
+     .scheme-office — light, warm, data-dense. Desktop, keyboard, tables.
+     .scheme-field  — near-black, high contrast, glove-sized. Sunlight and 4am
+                      plowing. Dark is the FIELD DEFAULT, not a toggle:
+                      docs/domain-rules.md §4 has crews working overnight.
+
+   The raw ramps below exist so a token can be retuned in one place. Nothing
+   outside this file may reference a raw ramp value.
+   ======================================================================== */
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Deep green — the anchor. Cool and desaturated: spruce, not mint. */
+  --turf-50: #eef3ee;
+  --turf-100: #d6e2d8;
+  --turf-200: #a9c3ae;
+  --turf-300: #6f9a79;
+  --turf-500: #2f6b45;
+  --turf-600: #235437;
+  --turf-700: #1a4029;
+  --turf-800: #12301f;
+  --turf-900: #0b1f15;
+  --turf-950: #060f0a;
+
+  /* Warm neutral — paper, not blue-grey. Blue-grey is the SaaS-default tell. */
+  --oat-50: #faf9f6;
+  --oat-100: #f4f2ec;
+  --oat-200: #e7e4da;
+  --oat-300: #d5d1c4;
+  --oat-400: #b3ada0;
+  --oat-500: #8b877c;
+  --oat-600: #5f5c56;
+  --oat-700: #46443f;
+  --oat-800: #2c2b27;
+  --oat-900: #1a1a17;
+
+  /* Hi-vis — safety-vest yellow-green, spent sparingly. It always carries
+     near-black ink on top; it is never used as a text colour on a light bg. */
+  --hivis-400: #d7f024;
+  --hivis-500: #c3dd0a;
+  --hivis-600: #a2b800;
+  --hivis-ink: #17200a;
+
+  /* Status ramps. Amber = skipped (routine, not alarming). Ice = snow.
+     Clay = landscape/quote — deliberately NOT violet, which reads generic. */
+  --amber-100: #fdeec4;
+  --amber-300: #f2c14e;
+  --amber-500: #b57905;
+  --amber-700: #7d5203;
+  --amber-900: #422b02;
+  --ice-100: #d9ebf7;
+  --ice-400: #4a9bd1;
+  --ice-600: #1f6fa8;
+  --ice-800: #12466b;
+  --clay-100: #f2e3d7;
+  --clay-500: #9c5027;
+  --clay-700: #6f3819;
+  --rust-100: #f7dcd6;
+  --rust-600: #8a2612;
+}
+
+/* --------------------------------------------------------------------------
+   OFFICE — light, warm, dense.
+   -------------------------------------------------------------------------- */
+.scheme-office {
+  color-scheme: light;
+
+  --canvas: var(--oat-100);
+  --surface: #ffffff;
+  --surface-sunken: var(--oat-50);
+  --surface-inverse: var(--turf-800);
+
+  --border: var(--oat-200);
+  --border-strong: var(--oat-300);
+
+  --ink: var(--oat-900);
+  --ink-muted: var(--oat-600);
+  --ink-subtle: var(--oat-500);
+  --ink-inverse: var(--oat-50);
+
+  /* Office primary is the deep green: authoritative, and it leaves the hi-vis
+     accent free to mean "this is the one that commits something". */
+  --primary: var(--turf-700);
+  --primary-hover: var(--turf-600);
+  --primary-ink: #ffffff;
+
+  --accent: var(--hivis-500);
+  --accent-hover: var(--hivis-400);
+  --accent-ink: var(--hivis-ink);
+
+  --focus: var(--turf-500);
+
+  --status-complete: var(--turf-500);
+  --status-complete-soft: var(--turf-50);
+  --status-complete-ink: var(--turf-700);
+  --status-skipped: var(--amber-500);
+  --status-skipped-soft: var(--amber-100);
+  --status-skipped-ink: var(--amber-700);
+  --status-snow: var(--ice-600);
+  --status-snow-soft: var(--ice-100);
+  --status-snow-ink: var(--ice-800);
+  --status-landscape: var(--clay-500);
+  --status-landscape-soft: var(--clay-100);
+  --status-landscape-ink: var(--clay-700);
+  --status-idle: var(--oat-400);
+  --status-idle-soft: var(--oat-100);
+  --status-idle-ink: var(--oat-700);
+
+  --danger: var(--rust-600);
+  --danger-soft: var(--rust-100);
+  --danger-ink: var(--rust-600);
+
+  /* The paper-in-the-truck panel. Same role in both schemes, different values:
+     the office reads it at a desk, the crew reads it in direct sun. */
+  --note-surface: var(--amber-100);
+  --note-border: var(--amber-300);
+  --note-ink: var(--amber-900);
+  --note-label: var(--amber-700);
+
+  --skeleton: var(--oat-200);
+}
+
+/* --------------------------------------------------------------------------
+   FIELD — near-black, maximum contrast, glove-sized.
+   Body ink on --canvas measures ~15:1, far past WCAG AA, because "AA in a lab"
+   is not "readable on a phone at noon in July" (docs/standards.md).
+   -------------------------------------------------------------------------- */
+.scheme-field {
+  color-scheme: dark;
+
+  --canvas: var(--turf-950);
+  --surface: var(--turf-900);
+  --surface-sunken: #030807;
+  --surface-inverse: var(--oat-50);
+
+  --border: #274031;
+  --border-strong: #3b5c47;
+
+  --ink: #f4f8f3;
+  --ink-muted: #b6c6ba;
+  --ink-subtle: #93a99b;
+  --ink-inverse: var(--turf-950);
+
+  /* In the field the hi-vis IS the primary: one yellow-green slab a gloved
+     thumb finds without reading. Everything else is outline or surface. */
+  --primary: var(--hivis-500);
+  --primary-hover: var(--hivis-400);
+  --primary-ink: var(--hivis-ink);
+
+  --accent: var(--hivis-500);
+  --accent-hover: var(--hivis-400);
+  --accent-ink: var(--hivis-ink);
+
+  --focus: var(--hivis-400);
+
+  --status-complete: var(--hivis-500);
+  --status-complete-soft: #1c3a24;
+  --status-complete-ink: var(--hivis-400);
+  --status-skipped: var(--amber-300);
+  --status-skipped-soft: #3d2c05;
+  --status-skipped-ink: var(--amber-300);
+  --status-snow: var(--ice-400);
+  --status-snow-soft: #103247;
+  --status-snow-ink: #a8d4ee;
+  --status-landscape: #d18a5a;
+  --status-landscape-soft: #3d2317;
+  --status-landscape-ink: #e8b48c;
+  --status-idle: #5c7565;
+  --status-idle-soft: #16261c;
+  --status-idle-ink: var(--ink-muted);
+
+  --danger: #ff7a5c;
+  --danger-soft: #3d150d;
+  --danger-ink: #ffb3a1;
+
+  /* Inverted on purpose: a bright amber card on a near-black screen is the
+     loudest element in the field UI, which is what standing notes must be.
+     Ink stays near-black for ~11:1 against the panel. */
+  --note-surface: var(--amber-100);
+  --note-border: var(--amber-300);
+  --note-ink: #3a2600;
+  --note-label: #6b4602;
+
+  --skeleton: #1e3326;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  /* TYPEFACES — three roles, none of them a system default.
+     Archivo        — display and UI chrome. A squared grotesque with
+                      sign-painter proportions; reads fabricated, not fashionable.
+     Public Sans    — body. The USWDS text face: tall x-height, open apertures,
+                      designed to stay legible on poor screens in poor conditions.
+     IBM Plex Mono  — data. Tabular figures for times, accumulation, sq ft,
+                      money and durations, so columns of numbers line up. */
+  --font-sans: var(--font-public-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-archivo), var(--font-public-sans), sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-sunken: var(--surface-sunken);
+  --color-inverse: var(--surface-inverse);
+
+  --color-hairline: var(--border);
+  --color-hairline-strong: var(--border-strong);
+
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-subtle: var(--ink-subtle);
+  --color-ink-inverse: var(--ink-inverse);
+
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-ink: var(--primary-ink);
+
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+
+  --color-focus: var(--focus);
+
+  --color-complete: var(--status-complete);
+  --color-complete-soft: var(--status-complete-soft);
+  --color-complete-ink: var(--status-complete-ink);
+  --color-skipped: var(--status-skipped);
+  --color-skipped-soft: var(--status-skipped-soft);
+  --color-skipped-ink: var(--status-skipped-ink);
+  --color-snow: var(--status-snow);
+  --color-snow-soft: var(--status-snow-soft);
+  --color-snow-ink: var(--status-snow-ink);
+  --color-landscape: var(--status-landscape);
+  --color-landscape-soft: var(--status-landscape-soft);
+  --color-landscape-ink: var(--status-landscape-ink);
+  --color-idle: var(--status-idle);
+  --color-idle-soft: var(--status-idle-soft);
+  --color-idle-ink: var(--status-idle-ink);
+
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-ink: var(--danger-ink);
+
+  --color-note: var(--note-surface);
+  --color-note-border: var(--note-border);
+  --color-note-ink: var(--note-ink);
+  --color-note-label: var(--note-label);
+
+  --color-skeleton: var(--skeleton);
+
+  /* Radii stay small. A tool has machined corners, not pill buttons. */
+  --radius-sm: 2px;
+  --radius-DEFAULT: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+
+  /* Field touch minimums as tokens, so no component invents its own number.
+     field-scout's floor is 48px; the two committing actions get 64px. */
+  --spacing-touch: 48px;
+  --spacing-touch-lg: 56px;
+  --spacing-touch-xl: 64px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* The root element carries no scheme: each route group opts in, so an office
+   page can never inherit field contrast, or vice versa. */
+html {
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  margin: 0;
+  background-color: var(--canvas, #ffffff);
+  color: var(--ink, #1a1a17);
+  font-family: var(--font-public-sans), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Numbers in data contexts align in columns without per-component opt-in. */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* One focus treatment for the whole app: a thick offset ring that survives a
+   dark background, a hi-vis button, and a bright amber panel. Never removed. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--focus, #2f6b45);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* Skeletons pulse rather than spin: a shape that matches the final layout tells
+   the user what is arriving, and honours reduced-motion below. */
+@keyframes token-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.skeleton-pulse {
+  animation: token-pulse 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

@@ -1,0 +1,103 @@
+import type { ServiceType, StandingCrewNote, VisitStatus } from '@/components/office/property-view-model'
+
+// THE PROP SHAPE THE CREW SCREEN NEEDS.
+//
+// Note what is ABSENT and cannot be added: there is no revenue, price, rate, invoice, labor
+// cost or customer-terms field anywhere in this file. That is not an oversight to be filled in
+// later — crew must not read financials (docs/standards.md § Security, TURF-011), and
+// src/lib/auth/roles.ts enforces it server-side via stripRestrictedFields. Omitting the fields
+// from the view model makes "no pricing in the field view" a TYPE ERROR to violate rather than
+// a rule someone remembers.
+//
+// TODO(TURF-007): src/db/queries/visits.ts returns this, scoped to
+// { kind: 'assigned_today', assignedCrew, localDate } from visitScopeFor(). Delete the
+// placeholder data in src/app/(field)/today/page.tsx when it lands.
+
+export type FieldDivision = 'lawncare' | 'landscape' | 'snow' | 'treatment'
+
+/** One line on the route list. Address and timing only — no account, no money. */
+export type RouteStop = {
+  visitId: string
+  /** Position in the route, 1-based. `sort_order`, manually sequenced (CLAUDE.md § Cost). */
+  sequence: number
+  addressLine1: string
+  serviceLabel: string
+  division: FieldDivision
+  status: VisitStatus
+  /**
+   * "2 min away", "14 min drive", "8:14am".
+   *
+   * CORRECTION 1 (docs/domain-rules.md § CORRECTIONS): drive time is legitimate HERE and only
+   * here. It is computed at route-planning time from the geocoded coordinates of THIS stop and
+   * the one before it in the sequence, which is why it lives on a route stop and not on the
+   * property record. Reorder the route and this number changes; the property does not.
+   */
+  contextLabel: string | null
+  /** Set on a skipped stop so the crew sees why without opening it. */
+  skipLabel: string | null
+}
+
+/** One item of work to tick off. Presets, not typing (field-scout). */
+export type ScopeItem = {
+  id: string
+  label: string
+  /** "8,400 sq ft", "(Apr–Jun)" — the qualifier, kept out of the label so it can be dimmed. */
+  qualifier: string | null
+  isDone: boolean
+}
+
+export type LastVisitContext = {
+  dateLabel: string
+  crewNote: string | null
+  photos: readonly { id: string; url: string; alt: string }[]
+}
+
+export type CurrentVisit = {
+  visitId: string
+  propertyId: string
+  addressLine1: string
+  city: string
+  division: FieldDivision
+  serviceType: ServiceType
+  serviceLabel: string
+  status: VisitStatus
+  /**
+   * The ESTIMATE, and labelled as one on screen (CORRECTION 2). The crew screen shows only
+   * the estimate — average-actual is an office analysis number, and putting "avg 52 min" in
+   * front of a crew turns a planning figure into a stopwatch they are being judged against.
+   */
+  estimatedMinutes: number | null
+  /** Null until the crew starts the visit. Rendered as a static string, not a live ticker. */
+  startedAtLabel: string | null
+  elapsedMinutes: number | null
+  /** Geo URI for the native maps handoff — built by the query, not the component. */
+  navigationHref: string
+  crewNotes: readonly StandingCrewNote[]
+  scope: readonly ScopeItem[]
+  lastVisit: LastVisitContext | null
+}
+
+export type FieldDay = {
+  /** "Thursday, Aug 20" */
+  dayLabel: string
+  crewLabel: string
+  sequence: number
+  totalStops: number
+  remainingStops: number
+  /** "+8 min" / "-22 min" against the day's estimates. Pace, never productivity. */
+  paceLabel: string | null
+  isAheadOfPace: boolean
+  currentVisit: CurrentVisit | null
+  route: readonly RouteStop[]
+  /** Preset note buttons, configurable per division later. */
+  notePresets: readonly { id: string; label: string }[]
+}
+
+export const SKIP_REASON_PRESETS = [
+  { id: 'rain', label: 'Rain' },
+  { id: 'snow_below_trigger', label: 'Below trigger depth' },
+  { id: 'equipment_failure', label: 'Equipment failure' },
+  { id: 'gate_locked_no_access', label: 'Gate locked — no access' },
+  { id: 'unsafe_conditions', label: 'Unsafe conditions' },
+  { id: 'customer_request', label: 'Customer asked us to skip' },
+] as const

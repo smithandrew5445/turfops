@@ -1,0 +1,168 @@
+import type { Micros } from '@/lib/money'
+
+// THE PROP SHAPE THE PROPERTY RECORD NEEDS.
+//
+// Deliberately a VIEW MODEL rather than `InferSelectModel<typeof properties>`: this screen
+// renders derived values that no single row carries (average actual mow time across the last
+// ten completed visits, the rain-delay chain's outcome, a photo's signed URL). Naming that
+// shape here means `conduit`'s query has a target to satisfy, and the components typecheck
+// today against static data.
+//
+// TODO(TURF-006): src/db/queries/properties.ts returns these; delete the placeholder data in
+// src/app/(office)/properties/[id]/page.tsx when it lands.
+
+export type Division = 'lawncare' | 'landscape' | 'snow' | 'treatment'
+
+export type AgreementSummary = {
+  id: string
+  division: Division
+  /** "weekly", "biweekly", "seasonal flat" — already humanised by the query. */
+  cadenceLabel: string
+}
+
+/**
+ * Service-time expectations. Two distinct numbers, never one.
+ *
+ * CORRECTION 2 (docs/domain-rules.md § CORRECTIONS): the wireframe's bare "Mow time: 45 min"
+ * conflated an estimate used for quoting and route planning with what the work actually
+ * takes. `estimatedMinutes` comes from `properties.estimated_service_minutes`;
+ * `averageActualMinutes` is computed from completed visits' arrival/departure span and is
+ * null until there is history. The screen labels the first "Est." and shows the second
+ * beside it with its sample size, so nobody quotes from a number reality disagrees with.
+ */
+export type ServiceTimeEstimate = {
+  estimatedMinutes: number | null
+  averageActualMinutes: number | null
+  /** How many completed visits the average is drawn from — an average of 1 is not one. */
+  sampleSize: number
+}
+
+export type StandingCrewNote = {
+  id: string
+  body: string
+  /** High-stakes flags surface above the free text (domain-rules §6). */
+  flag: 'access_code' | 'animal_warning' | 'no_salt' | null
+}
+
+export type PropertyDetails = {
+  id: string
+  addressLine1: string
+  addressLine2: string | null
+  city: string
+  state: string
+  postalCode: string
+  propertyType: 'residential' | 'commercial' | 'industrial' | 'municipal'
+  turfAreaSqft: number | null
+  serviceTime: ServiceTimeEstimate
+  gateDetails: string | null
+  slopeNotes: string | null
+  obstacles: string | null
+  parkingNotes: string | null
+  // NOTE: there is deliberately no `driveTimeMinutes` field here.
+  // CORRECTION 1 (docs/domain-rules.md § CORRECTIONS): drive time is route-sequence and
+  // time-of-day dependent — 412 Ridgeway is 12 minutes from 500 Oak but 3 from 418
+  // Ridgeway, and Tuesday's route differs from Friday's. It is computed at route-planning
+  // time from lat/lng, or recorded per visit from odometer + timestamps (Slice 4). Storing
+  // or displaying it as a property attribute is what makes a route estimate silently wrong.
+}
+
+export type CustomerContact = {
+  id: string
+  name: string
+  phone: string | null
+  email: string | null
+  /** "Prefers email · Invoices emailed via QuickBooks" */
+  preferencesLabel: string | null
+  customerSinceLabel: string | null
+  status: 'active' | 'suspended' | 'inactive'
+}
+
+export type VisitPhoto = {
+  id: string
+  /** Presigned by the storage adapter in the query layer — never a raw bucket URL. */
+  url: string
+  alt: string
+}
+
+/**
+ * Materials on a visit.
+ *
+ * CORRECTION 7 (docs/domain-rules.md § CORRECTIONS): the wireframe's snow visit showed
+ * accumulation and service area but no salt line. Snow visits ALWAYS record materials and
+ * salting against a `no_salt` standing note is a liability event, so the feed must show it.
+ * Mowing uses no billable materials, so this is null there and the line does not render —
+ * conditional, not an empty row.
+ */
+export type VisitMaterials = {
+  /** "50 lbs salt" — free text in Slice 1, structured line items later. */
+  summary: string
+  costMicros: Micros | null
+  billedMicros: Micros | null
+}
+
+export type VisitStatus = 'scheduled' | 'in_progress' | 'complete' | 'skipped' | 'canceled'
+
+export type ServiceType =
+  | 'mowing'
+  | 'cleanup_spring'
+  | 'cleanup_fall'
+  | 'snow'
+  | 'landscape'
+  | 'treatment'
+
+export type SkipDetails = {
+  reason:
+    | 'rain'
+    | 'snow_below_trigger'
+    | 'equipment_failure'
+    | 'customer_request'
+    | 'gate_locked_no_access'
+    | 'unsafe_conditions'
+  note: string | null
+  isBillable: boolean
+  /** The rain-delay chain: skipped Aug 7 → completed Aug 8 (CORRECTION 5). */
+  rescheduledTo: { visitId: string; dateLabel: string; status: VisitStatus } | null
+}
+
+/**
+ * One entry in the unified activity thread.
+ *
+ * `kind` exists with a single member today so quotes and invoices can be added as further
+ * members without restructuring the feed (TURF-006 notes). The renderer switches on it.
+ */
+export type ActivityEntry = {
+  kind: 'visit'
+  id: string
+  status: VisitStatus
+  serviceType: ServiceType
+  /** Pre-formatted in the business timezone by the caller — see src/lib/datetime.ts. */
+  occurredAtLabel: string
+  /** Sortable instant, for stable ordering independent of the label. */
+  sortKey: string
+  crewNote: string | null
+  photos: readonly VisitPhoto[]
+  materials: VisitMaterials | null
+  /** Null on a seasonal-flat snow push that is not separately billed — not "missing". */
+  revenueMicros: Micros | null
+  invoice: { id: string; number: string } | null
+  accumulationInches: string | null
+  /** "Driveway + walk" — snow only. */
+  serviceArea: string | null
+  laborHoursLabel: string | null
+  /** Set when actual labor exceeded the estimate; rendered as a warning, not an error. */
+  overageNote: string | null
+  skip: SkipDetails | null
+  /** Snow liability record note — arrival/departure are required on a snow visit. */
+  isLiabilityRecord: boolean
+}
+
+export type PropertyRecord = {
+  property: PropertyDetails
+  customer: CustomerContact
+  agreements: readonly AgreementSummary[]
+  crewNotes: readonly StandingCrewNote[]
+  activity: readonly ActivityEntry[]
+  /** Drives the "Load earlier activity" affordance without a second count query. */
+  hasEarlierActivity: boolean
+  earlierActivityRangeLabel: string | null
+}
