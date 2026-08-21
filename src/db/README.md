@@ -5,6 +5,20 @@
 - `schema/` — Drizzle table definitions. One file per feature area.
 - `queries/` — reusable read functions called by Server Components and actions.
 - `client.ts` — the connection, created once from `DATABASE_URL`.
+- `seed/` — the demo dataset (TURF-012). `npm run db:seed`, after `npm run db:migrate`.
+
+## Seeding
+
+```
+npm run db:migrate && npm run db:seed
+```
+
+Idempotent — re-running is safe and produces byte-identical rows (deterministic UUIDv5 ids;
+see `seed/ids.ts` for why that rather than natural-key upserts). It never deletes, so a row you
+created by hand in the UI survives a re-seed.
+
+Demo credentials are documented in `seed/accounts.ts`. Photo rows carry object keys that 404
+until a bucket is populated; the read path degrades to no thumbnail, which is expected.
 
 ## Belongs here
 
