@@ -26,13 +26,22 @@ export const CREDENTIALS = {
 } as const
 
 /**
- * Signs in through the form and waits for the redirect to land.
+ * Where each role lands after signing in — `ROLE_HOME` (src/lib/auth/route-policy.ts).
  *
- * `ROLE_HOME` sends BOTH roles to `/today` at the moment, deliberately (there is no office
- * landing page yet — see the TODO in src/lib/auth/route-policy.ts). This helper therefore waits
- * for `/today` rather than a per-role path, and will need updating in the same change that adds
- * an office home.
+ * THIS IS THE UPDATE THE OLD COMMENT ASKED FOR. Both roles used to land on `/today` because no
+ * office landing page existed; TURF-023 built `/board`, so the wait is now per-role.
+ *
+ * Duplicated here as a literal rather than imported from `@/lib/auth`. Playwright specs run
+ * outside the Next module graph, and an assertion that reads the same constant the app reads
+ * would pass no matter what that constant said — which is exactly how `/dashboard` and `/field`
+ * sat in ROLE_HOME while delivering a 404. A literal makes the redirect a claim about behaviour.
  */
+const ROLE_LANDING = {
+  office: '**/board',
+  crew: '**/today',
+} as const satisfies Record<keyof typeof CREDENTIALS, string>
+
+/** Signs in through the form and waits for that role's redirect to land. */
 export async function signIn(page: Page, as: keyof typeof CREDENTIALS): Promise<void> {
   const { email, password } = CREDENTIALS[as]
 
@@ -43,5 +52,5 @@ export async function signIn(page: Page, as: keyof typeof CREDENTIALS): Promise<
 
   // Waits for the navigation the Action performs, so a test that follows this call cannot race
   // the redirect and assert against the sign-in page.
-  await page.waitForURL('**/today')
+  await page.waitForURL(ROLE_LANDING[as])
 }

@@ -1,4 +1,7 @@
+import { readdirSync } from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { ROLES } from './roles'
 import { ROLE_HOME, isPublicPath, redirectTargetFor, routeAccessFor } from './route-policy'
 
 // Route policy is UX and defence-in-depth, not the boundary — pages and Actions authorize
@@ -44,6 +47,9 @@ describe('isPublicPath', () => {
   // pricing. This is the test that fails instead.
   it('does not make the whole app public by matching / as a prefix', () => {
     const mustStayPrivate = [
+      // The office home. It carries today's revenue and the uninvoiced total, so of everything in
+      // this list it is the costliest to make public by accident.
+      '/board',
       '/customers',
       '/customers/c1',
       '/properties',
@@ -79,6 +85,11 @@ describe('routeAccessFor', () => {
 
   it('redirects crew away from every office screen', () => {
     const officeRoutes = [
+      // '/board' is the office HOME as of TURF-023, which makes it the one office route a crew is
+      // most likely to reach — an office user shares the URL, or a shared tablet has it in
+      // history. It must redirect like every other office screen, and crew's own home must stay
+      // '/today' (asserted in redirectTargetFor below).
+      '/board',
       '/dashboard',
       '/customers',
       '/customers/c1',
@@ -120,8 +131,10 @@ describe('routeAccessFor', () => {
 
 describe('redirectTargetFor', () => {
   it('sends each role to its own home', () => {
-    // Every redirect target must be a route that EXISTS, or a redirect delivers a 404.
-    expect(redirectTargetFor('office')).toBe('/today')
+    // Every redirect target must be a route that EXISTS, or a redirect delivers a 404. Office is
+    // '/board' as of TURF-023 — src/app/(office)/board/page.tsx. It was '/today', the CREW screen,
+    // only because no office landing page had been built.
+    expect(redirectTargetFor('office')).toBe('/board')
     expect(redirectTargetFor('crew')).toBe('/today')
     expect(redirectTargetFor('customer')).toBe('/sign-in')
   })
@@ -131,4 +144,50 @@ describe('redirectTargetFor', () => {
       expect(routeAccessFor(role, ROLE_HOME[role])).toBe('allow')
     }
   })
+
+  // THE ASSERTION ABOVE PASSES TOO EASILY ON ITS OWN, which is the whole history of this map.
+  //
+  // `routeAccessFor` default-denies by SHAPE: any unrecognised in-app path is office-only, so it
+  // returns 'allow' for office on '/board', on '/dashboard', and on '/completely-made-up' alike.
+  // That is correct policy and useless as a check on ROLE_HOME — it is exactly why '/dashboard'
+  // and '/field' both sat in this map passing every test while delivering a 404. "Allowed" and
+  // "exists" are different claims and only one of them was ever being tested.
+  //
+  // So this reads the filesystem: a target must correspond to a real page.tsx under src/app/. It
+  // is the only assertion in this file that touches disk, and it is worth the exception because
+  // the failure it catches has now shipped twice.
+  it('points every role home at a route that has a page on disk', () => {
+    const appDir = path.join(import.meta.dirname, '..', '..', 'app')
+    // Route groups — '(office)', '(field)', '(public)' — are not URL segments, so a target's path
+    // can sit under any of them. Collecting the real routes is cheaper and more honest than
+    // guessing which group a page lives in.
+    const routes = new Set(collectRoutes(appDir))
+
+    for (const role of ROLES) {
+      const target = ROLE_HOME[role]
+      expect(routes.has(target), `${role} home "${target}" has no page.tsx under src/app`).toBe(
+        true,
+      )
+    }
+  })
 })
+
+/** Every URL path under `dir` that has a `page.tsx`, with route groups stripped. */
+function collectRoutes(dir: string, segments: readonly string[] = []): string[] {
+  const found: string[] = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name === 'page.tsx') {
+      found.push(segments.length === 0 ? '/' : `/${segments.join('/')}`)
+      continue
+    }
+    if (!entry.isDirectory()) continue
+    // '(group)' is organisational and contributes no URL segment; '@slot' and '_private' are not
+    // routable at all. A '[param]' route is skipped because ROLE_HOME is a static path by
+    // definition — a home that needed an id could not be a redirect target.
+    const { name } = entry
+    if (name.startsWith('_') || name.startsWith('@') || name.startsWith('[')) continue
+    const nested = name.startsWith('(') && name.endsWith(')') ? segments : [...segments, name]
+    found.push(...collectRoutes(path.join(dir, name), nested))
+  }
+  return found
+}

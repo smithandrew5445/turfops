@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 
+import { ROLE_HOME } from '../src/lib/auth/route-policy'
 import { CREDENTIALS } from './sign-in'
 
 // THE SIGN-IN PAGE (TURF-021), signed out. Runs in its own Playwright project with no
@@ -84,11 +85,19 @@ test.describe('sign-in page', () => {
     await page.getByLabel('Password').fill(CREDENTIALS.office.password)
     await page.getByRole('button', { name: 'Sign in' }).click()
 
-    // Both roles land on /today today, deliberately: there is no office landing page yet
-    // (TODO(TURF-023) in src/lib/auth/route-policy.ts). Asserted so that changing it is a
-    // conscious edit to this line rather than a silent behaviour change.
-    await page.waitForURL('**/today')
+    // THE CONSCIOUS EDIT THIS LINE ASKED FOR. Office used to land on /today — a CREW screen —
+    // because no office landing page existed. TURF-023 built one, so ROLE_HOME.office is '/board'
+    // and this is the assertion that says so.
+    await page.waitForURL('**/board')
     await expect(page.getByText('You’re signed out')).toHaveCount(0)
+
+    // THE REASON THE OFFICE HOME MOVED, asserted rather than described. /today strips money
+    // server-side by design (ADR-0013), so an office user landing there could not see the numbers
+    // their own role exists to read. A money amount on screen is the proof they landed somewhere
+    // that shows them.
+    await expect(page.getByRole('heading', { level: 1, name: 'The board' })).toBeVisible()
+    const visible = await page.locator('body').innerText()
+    expect(visible).toMatch(/\$\s?\d/)
   })
 
   test('an already-authenticated visitor is redirected off the form', async ({ page }) => {
@@ -96,11 +105,13 @@ test.describe('sign-in page', () => {
     await page.getByLabel('Email').fill(CREDENTIALS.office.email)
     await page.getByLabel('Password').fill(CREDENTIALS.office.password)
     await page.getByRole('button', { name: 'Sign in' }).click()
-    await page.waitForURL('**/today')
+    // An OFFICE session, so the target is ROLE_HOME.office — '/board' since TURF-023.
+    await page.waitForURL('**/board')
 
-    // Going back to /sign-in with a live session is a dead end — the page must bounce.
+    // Going back to /sign-in with a live session is a dead end — the page must bounce, and it must
+    // bounce to the role's own home rather than to a fixed path.
     await page.goto(SIGN_IN_URL)
-    await page.waitForURL('**/today')
+    await page.waitForURL('**/board')
   })
 
   test('a wrong password and an unknown email give the SAME message', async ({ page }) => {
@@ -233,7 +244,13 @@ test.describe('sign-in page', () => {
     await page.getByLabel('Email').fill(CREDENTIALS.office.email)
     await page.getByLabel('Password').fill(CREDENTIALS.office.password)
     await page.getByRole('button', { name: 'Sign in' }).click()
-    await page.waitForURL('**/today')
+
+    // Derived from ROLE_HOME, not hardcoded. This signs in as OFFICE, so it waited for '**/today'
+    // and broke the moment the office home became '/board' (TURF-023) — a security assertion
+    // failing on a routing change it does not care about. What this test actually needs is "the
+    // page we landed on after a real sign-in", whatever that path is; the destination is this
+    // spec's incidental detail and route-policy.test.ts is where the target is pinned.
+    await page.waitForURL(`**${ROLE_HOME.office}`)
 
     // The API's 200 body carries the raw session token. The Action discards it without reading it,
     // so it must appear nowhere in the delivered page — not in the RSC payload, not in a script.
@@ -257,7 +274,11 @@ test.describe('sign-in page', () => {
     await page.getByLabel('Password').fill(CREDENTIALS.office.password)
     await page.getByRole('button', { name: 'Sign in' }).click()
 
-    await page.waitForURL('**/today')
+    // ROLE_HOME again rather than a literal — and here the drift was visible in the file, because
+    // the comment below already said "landed on ROLE_HOME" while the assertion named '/today'. The
+    // rejected ?next= must fall back to the role's real home, so reading it from the source is the
+    // assertion; a hardcoded path only happened to agree with it.
+    await page.waitForURL(`**${ROLE_HOME.office}`)
     // Landed on ROLE_HOME on OUR origin, not the attacker's host. Compared against baseURL rather
     // than against page.url() itself, which would be a tautology that passes on any host.
     const baseHost = new URL(test.info().project.use.baseURL ?? 'http://localhost:3000').host

@@ -65,6 +65,16 @@ export const PERMISSIONS = [
   'photo:read:all',
   'photo:moderate',
 
+  // Equipment (TURF-032). Two permissions rather than one, for the same reason visits have
+  // five: reading the fleet list and editing the fleet record are different capabilities, and
+  // the read carries `purchase_price_micros` — a real acquisition fact the owner has (ADR-0014)
+  // and one crew must never hold. There is no `:for_assigned_visit` read scope yet because
+  // there is no crew-facing equipment surface; TURF-033's crew↔equipment assignment screen is
+  // where that scope gets designed, and it needs its own query with the price column absent
+  // from the select rather than a redaction pass over the office one.
+  'equipment:read:list',
+  'equipment:write',
+
   // Administration
   'division:write',
   'user:manage',
@@ -146,6 +156,11 @@ export const CREW_FORBIDDEN_PERMISSIONS: readonly Permission[] = [
   'visit:write:schedule',
   'customer:write',
   'property:write',
+  // The fleet list carries every machine's purchase price, and the whole point of the record is
+  // that the office maintains it. A crew tablet holding either of these is the same class of
+  // leak as holding the book of business.
+  'equipment:read:list',
+  'equipment:write',
   'photo:read:all',
   'photo:moderate',
   'division:write',

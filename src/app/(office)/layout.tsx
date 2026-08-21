@@ -12,7 +12,12 @@ import { brand } from '@/config/brand'
 // (src/proxy.ts) shapes navigation only and is explicitly not the boundary — each page
 // authorizes its own reads and each Server Action its own writes (ADR-0002).
 
+// 'Board' leads because it is the office HOME (ROLE_HOME.office, TURF-023) — the nav's first item
+// should be the screen a sign-in lands on. 'Today' stays and still points at /today, the crew
+// screen: a working owner runs a route, and route-policy.ts allows office there deliberately.
 const NAV = [
+  { href: '/board', label: 'Board' },
+  { href: '/properties', label: 'Properties' },
   { href: '/today', label: 'Today' },
   { href: '/schedule', label: 'Schedule' },
   { href: '/customers', label: 'Customers' },

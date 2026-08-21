@@ -1,0 +1,195 @@
+import Link from 'next/link'
+import { Ban, HandHelping } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Panel, PanelBody, PanelFooter, PanelHeader } from '@/components/ui/panel'
+import { formatMicros } from '@/lib/money'
+import { cn } from '@/lib/utils'
+import { CREW_SWATCH } from './property-list-view-model'
+import type { BoardCrew, BoardStop, BoardStopStatus } from './day-board-view-model'
+
+// THE DAY'S ROUTE, AT OFFICE FIDELITY — one column per crew.
+//
+// HOW MUCH DETAIL, AND WHY THIS MUCH. The crew screen answers "what is my next stop and how do I
+// work it": gate codes, drive time, a maps handoff, a scope checklist, one stop filling the
+// screen. The office question is different — "is the day on track and does anything need me" — and
+// it is answered by SHAPE more than by detail. So a row here is four things: where, who, when, and
+// what it earned. Nothing about how to do the work, because the office is not doing it, and every
+// working field copied over would make this the crew screen with money bolted on, which answers
+// the office's question worse than a dense table does.
+//
+// The office user still gets the full detail — one click away, on the property record that already
+// exists. A board is an index, not a replacement for the record.
+//
+// GROUPED BY CREW, NOT BY TIME. A crew is who an owner calls. A single time-ordered list of 11
+// stops reads as one undifferentiated day and hides the thing that actually matters at a glance:
+// that one crew is three stops from done and the other has barely started.
+//
+// Server Components. No interaction beyond links, so no 'use client' — this is the app's most-
+// opened screen and it should ship no JavaScript to render.
+
+/** Status → badge tone. A lookup, never a per-screen decision (see badge.tsx). */
+const STATUS_TONE: Record<BoardStopStatus, 'complete' | 'accent' | 'skipped' | 'idle'> = {
+  complete: 'complete',
+  // The in-progress stop is the one live thing on the board — the hi-vis accent, spent once per
+  // crew, is what makes "where are they right now" answerable without reading.
+  in_progress: 'accent',
+  skipped: 'skipped',
+  scheduled: 'idle',
+}
+
+const STATUS_LABEL: Record<BoardStopStatus, string> = {
+  complete: 'Done',
+  in_progress: 'On site',
+  skipped: 'Skipped',
+  scheduled: 'Scheduled',
+}
+
+export function CrewColumn({ crew }: { crew: BoardCrew }) {
+  const headingId = `crew-${crew.name.replace(/\s+/g, '-').toLowerCase()}`
+
+  return (
+    <Panel>
+      <PanelHeader
+        titleId={headingId}
+        // A STRING. `PanelHeader` spreads `React.ComponentProps<'div'>`, whose DOM `title` is
+        // `string`, so a decorated heading is a type error in a primitive I do not own. The crew
+        // swatch moves to `action` instead of being dropped: it is the shared colour key that ties
+        // a crew to its rows on the property list, and colour is never the only carrier here —
+        // the name is the heading.
+        title={crew.name}
+        action={
+          <span className="flex items-center gap-2">
+            {crew.isWorking ? (
+              <Badge tone="accent" size="sm">
+                Working
+              </Badge>
+            ) : null}
+            {/* From the same pure hash the property list uses — one crew wears one colour on every
+                screen (properties-list.ts § crewToneFor). */}
+            <span
+              aria-hidden="true"
+              className={cn('size-2.5 shrink-0 rounded-sm', CREW_SWATCH[crew.tone])}
+            />
+          </span>
+        }
+      />
+
+      <PanelBody className="border-b border-hairline py-2.5">
+        <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+          <span className="tabular text-ink">
+            <span className="font-display text-lg font-bold">{crew.completeCount}</span>
+            <span className="text-ink-muted">/{crew.stops.length} done</span>
+          </span>
+          {crew.remainingCount > 0 ? (
+            <span className="tabular text-ink-muted">{crew.remainingCount} to go</span>
+          ) : null}
+          {/* HOURS, NOT REVENUE PER HOUR. The ratio is the number an owner actually wants, and it
+              is deliberately absent: it needs `visits.crew_size` (TURF-020, not landed) to be
+              honest, because dividing revenue by `labor_hours` alone reports a two-person crew as
+              twice as productive as it is. The inputs are shown; the quotient is not invented. */}
+          {crew.laborHours === null ? null : (
+            <span className="tabular text-ink-muted">{crew.laborHours} hrs logged</span>
+          )}
+          {crew.completeRevenueMicros === undefined ? null : (
+            <span className="tabular ml-auto font-medium text-ink">
+              {formatMicros(crew.completeRevenueMicros)}
+            </span>
+          )}
+        </p>
+      </PanelBody>
+
+      <ol aria-labelledby={headingId} className="divide-y divide-hairline">
+        {crew.stops.map((stop) => (
+          <StopRow key={stop.visitId} stop={stop} />
+        ))}
+      </ol>
+
+      {crew.completeRevenueMicros === undefined ? null : (
+        <PanelFooter>
+          Revenue counts completed stops only — a scheduled stop has not earned anything yet.
+        </PanelFooter>
+      )}
+    </Panel>
+  )
+}
+
+/**
+ * One stop.
+ *
+ * The whole row is not a link — the ADDRESS is. A row-sized click target would swallow the
+ * customer link beside it, and "open in new tab" on a div does not work.
+ */
+function StopRow({ stop }: { stop: BoardStop }) {
+  return (
+    <li
+      className={cn(
+        'px-4 py-2.5',
+        // The live stop is tinted, not bordered: a left border would misalign with the panel's
+        // own hairlines at this density.
+        stop.status === 'in_progress' && 'bg-sunken',
+        stop.isOnHold && 'bg-danger-soft',
+      )}
+    >
+      <div className="flex items-baseline gap-2">
+        <span aria-hidden="true" className="tabular w-5 shrink-0 text-xs text-ink-subtle">
+          {stop.sequence}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap items-baseline gap-x-2">
+            <Link href={`/properties/${stop.propertyId}`} className="font-medium text-ink hover:underline">
+              {stop.addressLine1}
+            </Link>
+            <span className="text-xs text-ink-subtle">{stop.city}</span>
+          </p>
+          <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-sm text-ink-muted">
+            <span>{stop.customerName}</span>
+            <span aria-hidden="true">·</span>
+            <span>{stop.serviceLabel}</span>
+            {/* The clock, only once there is one. A completed stop shows the span it took; a live
+                one shows when they arrived, which is the number that tells an owner whether to
+                worry. A scheduled stop shows nothing rather than a fabricated ETA — arrival is a
+                recorded fact here, not a prediction (there is no routing engine, by design). */}
+            {stop.arrivalLabel === null ? null : (
+              <span className="tabular">
+                {stop.departureLabel === null
+                  ? `in at ${stop.arrivalLabel}`
+                  : `${stop.arrivalLabel}–${stop.departureLabel}`}
+              </span>
+            )}
+          </p>
+          {stop.assistingCrews.length > 0 ? (
+            // CROSS-CREW HELP, per visit and not per property (CLAUDE.md § Job costing). This is
+            // where an owner notices it, because it is the reason a crew's stop count and its
+            // logged hours disagree.
+            <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-muted">
+              <HandHelping aria-hidden="true" className="size-3.5" />
+              Helped by {stop.assistingCrews.join(', ')}
+            </p>
+          ) : null}
+          {stop.isOnHold ? (
+            <p className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-danger-ink uppercase">
+              <Ban aria-hidden="true" className="size-3.5" />
+              Account on hold
+            </p>
+          ) : null}
+        </div>
+
+        <div className="flex shrink-0 items-baseline gap-3">
+          {stop.revenueMicros === undefined || stop.revenueMicros === null ? (
+            // Absent and null are DIFFERENT FACTS and both land here rendering nothing, which is
+            // correct for this row: a scheduled stop has no revenue yet, and a seasonal-flat snow
+            // push bills the season rather than the push. A "$0.00" would read as free work.
+            null
+          ) : (
+            <span className="tabular text-sm font-medium text-ink">
+              {formatMicros(stop.revenueMicros)}
+            </span>
+          )}
+          <Badge tone={STATUS_TONE[stop.status]} size="sm">
+            {STATUS_LABEL[stop.status]}
+          </Badge>
+        </div>
+      </div>
+    </li>
+  )
+}

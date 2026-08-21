@@ -33,12 +33,13 @@ const PUBLIC_EXACT_PATHS = ['/'] as const
 // of which was ever built, so a redirect delivered a 404 — and because the crew screen is
 // /today, a crew member opening their own home screen was redirected away from it.
 export const ROLE_HOME: Readonly<Record<Role, string>> = {
-  // TODO(TURF-023): an office landing page does not exist yet. The office user is therefore sent
-  // to /today — a CREW screen — because the only alternative is a 404. That is a knowing
-  // compromise, not an oversight: the property record is the only other office screen and it needs
-  // an id. Re-attributed from TURF-009, which never mentioned an office home; redline pass 3
-  // caught that the gap was assigned to a ticket that did not cover it.
-  office: '/today',
+  // '/board' — the day board (src/app/(office)/board/page.tsx), built for TURF-023. Before it
+  // existed the office user was sent to /today, a CREW screen, which strips money server-side by
+  // design — so the owner's own signature view was invisible on the first screen they saw after
+  // signing in. Named '/board' rather than '/dashboard' deliberately: "dashboard" names a genre of
+  // stat-card grid the data cannot honestly fill yet, and "the board" is what this trade calls the
+  // whiteboard in the shop. The page's own header comment carries the full argument.
+  office: '/board',
   crew: '/today',
   // Deferred; the guards reject the role, so this exists only so the map is total.
   customer: '/sign-in',
