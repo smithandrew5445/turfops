@@ -20,6 +20,21 @@ function requireDatabaseUrl(): string {
 // exhaust connections on a small free-tier instance.
 const globalForDb = globalThis as unknown as { sql?: ReturnType<typeof postgres> }
 
+// A ONE-CONNECTION POOL OUTSIDE PRODUCTION, AND THAT HAS A SHARP EDGE.
+//
+// INSIDE `db.transaction(async (tx) => ...)` YOU MUST USE `tx`, NEVER THE MODULE-LEVEL `db`.
+// The transaction holds the only connection, so a nested `db` call queues behind a connection
+// that will not be released until the transaction it is blocking completes. That is a deadlock,
+// and it presents as a **silent hang** — no error, no timeout, no log. `bedrock` lost time to
+// exactly this while writing the seed.
+//
+//   await db.transaction(async (tx) => {
+//     await tx.insert(visits).values(v)     // correct
+//     await db.insert(photos).values(p)     // DEADLOCK — hangs forever
+//   })
+//
+// The single connection is deliberate: Next.js hot-reloads modules in dev, and a pool per
+// reload exhausts a small free-tier instance's connection limit. Production gets 10.
 function getSql() {
   if (!globalForDb.sql) {
     globalForDb.sql = postgres(requireDatabaseUrl(), {

@@ -42,6 +42,21 @@ owns this vocabulary — ask rather than invent.
   Crews work across DST boundaries and 4am snow events.
 - Never construct a date from parts without an explicit timezone.
 
+## Database access
+
+- **Inside `db.transaction(async (tx) => …)`, use `tx`. Never the module-level `db`.** Outside
+  production the pool is `max: 1`, so a nested `db` call queues behind the connection its own
+  transaction is holding. That is a deadlock, and it presents as a **silent hang** — no error, no
+  timeout, no log entry. Thread `tx` through every helper a transaction calls.
+- **Select columns explicitly. Never bare `select()`.** A Server Component that renders a subset
+  still serializes the whole object into the RSC payload, so an unread money column is still a
+  money column shipped to a crew tablet. See `docs/security-baseline.md` § 1.
+- **Queries never read a session.** They take a `Viewer`/`ScopedViewer` and the caller authorizes
+  first (ADR-0002). A query that fetched its own session would make the caller's guard optional,
+  and an optional guard is a missing guard.
+- **Money crosses the driver boundary as a string.** `bigint` columns arrive as strings; use
+  `dbStringToMicros` / `microsToDbString` and nothing else.
+
 ## Functions and files
 
 - One clear purpose per function. If you need "and" to describe it, split it.
