@@ -1,80 +1,48 @@
 import { expect, test } from '@playwright/test'
 
+import { propertyId } from '../src/db/seed/data'
+
 // End-to-end coverage for the two Slice 1 screens.
 //
-// WHY MOST OF THIS FILE IS CURRENTLY SKIPPED, AND WHY THAT IS NOT A CLIMBDOWN
-// Both pages are now wired to the real query seam and authorize before reading. The session
-// provider is still `denyAllSessionProvider` (src/auth/session-provider.ts), so every guard
-// denies and both screens render their DENIED state. There is also no seeded database to read.
+// UNBLOCKED BY TURF-021. These specs were `test.fixme`d on "needs an authenticated session
+// (TURF-011) and seeded data (TURF-012)" — there was no sign-in page, so every guard denied and
+// both screens rendered their DENIED state.
 //
-// Populated-state assertions therefore cannot pass, and the two dishonest ways to make them
-// green — reaching around the guard, or asserting against placeholder data the pages no longer
-// use — would both test a code path that does not ship. They are kept, `test.fixme`d, with the
-// exact unblocking condition named: a test that passes for the wrong reason is worse than one
-// that is visibly pending (docs/standards.md § Testing).
+// Both halves of that are now real: `/sign-in` exists, and e2e/auth.setup.ts signs in through the
+// actual form once per role and hands every spec below a genuine session (`storageState` in
+// playwright.config.ts). Nothing here reaches around a guard or stubs a provider, which was the
+// dishonest shortcut the original note refused: these tests pass because the app works.
 //
-// What DOES run today: the denied state on both screens, which is what a real user hits.
+// The denied-state specs are KEPT rather than deleted. A dead session on a crew tablet is a real
+// and frequent condition, and it is the screen a signed-out visitor still hits — so it gets its
+// own signed-out project instead of being the default everything ran under.
 
-const PROPERTY_URL = '/properties/412-ridgeway'
+// THE SEEDED ID, DERIVED — never the literal '/properties/412-ridgeway' this file used to use.
+// That string was a wireframe placeholder, not an id: `properties.id` is a `uuid` column, so the
+// request reached Postgres and died with `invalid input syntax for type uuid: "412-ridgeway"`.
+// The page caught it and rendered its error boundary, which means these specs would have failed
+// against a working app for a reason that had nothing to do with the assertions. `propertyId` is
+// the seed's OWN exported helper (src/db/seed/data.ts), so this id cannot drift from the row —
+// which is exactly the stability the deterministic-UUID strategy in src/db/seed/ids.ts was for.
+const PROPERTY_URL = `/properties/${propertyId('hollen-ridgeway')}`
 const FIELD_URL = '/today'
 
 // --------------------------------------------------------------------------------------
-// RUNNING NOW — the denied state is the real, current behaviour of both screens.
+// THE DENIED STATE — moved to e2e/denied-state.spec.ts.
+//
+// It did not stop mattering; it stopped being the DEFAULT. These specs assert what a signed-OUT
+// visitor sees, and every project in this file now carries a real session, so they belong in the
+// signed-out project alongside the sign-in page itself. Leaving them here would have them fail
+// against a working app — the worst kind of failure, because it points at the wrong thing.
 // --------------------------------------------------------------------------------------
 
-test.describe('denied state (denyAllSessionProvider)', () => {
-  test('the crew screen offers a way back in rather than an error', async ({ page }) => {
-    const response = await page.goto(FIELD_URL)
-
-    // A denial is an expected outcome, not a server fault: it must be a 200 with a designed
-    // screen, never a 500 or a framework error page.
-    expect(response?.status()).toBe(200)
-
-    await expect(page.getByText('You’re signed out')).toBeVisible()
-    await expect(page.getByRole('link', { name: /sign in/i })).toBeVisible()
-
-    // The crew's queued work is on the device; saying so is the difference between a crew that
-    // carries on and one that starts writing times on their hand.
-    await expect(page.getByText(/queued work stays on this device/i)).toBeVisible()
-
-    // Crucially: no visit data leaked into the denied render.
-    await expect(page.getByText(/Gate code/i)).toHaveCount(0)
-  })
-
-  test('the office record offers a way back in rather than an error', async ({ page }) => {
-    const response = await page.goto(PROPERTY_URL)
-    expect(response?.status()).toBe(200)
-
-    await expect(page.getByText('You’re signed out')).toBeVisible()
-    await expect(page.getByRole('link', { name: /sign in/i })).toBeVisible()
-
-    // The denial message must not name the required role or permission — that maps the
-    // permission model for an attacker (src/lib/auth/errors.ts).
-    const body = await page.locator('body').innerText()
-    expect(body).not.toMatch(/office role|property:read|permission/i)
-  })
-
-  test('the sign-in affordance clears the field touch floor', async ({ page }) => {
-    await page.goto(FIELD_URL)
-    const signIn = page.getByRole('link', { name: /sign in/i })
-    const box = await signIn.boundingBox()
-    // 64px: it is the only control on the screen and it is tapped in gloves.
-    expect(box?.height ?? 0).toBeGreaterThanOrEqual(64)
-  })
-})
-
 // --------------------------------------------------------------------------------------
-// PENDING — unblock by installing a real session provider (TURF-011) plus demo seed
-// (TURF-012). Every assertion below was verified passing against the placeholder data
-// before the pages were wired to the query seam; they are the regression net for the
-// three wireframe corrections and the no-pricing rule.
+// POPULATED — running as of TURF-021. These are the regression net for the three wireframe
+// corrections and the no-pricing rule, and they now run against a real session and real seeded
+// data rather than being pending on both.
 // --------------------------------------------------------------------------------------
 
 test.describe('office property record (populated)', () => {
-  test.fixme(
-    true,
-    'needs an authenticated office session (TURF-011) and seeded data (TURF-012); the page currently renders its denied state',
-  )
   test.skip(
     ({ viewport }) => (viewport?.width ?? 0) < 1000,
     'office record is desktop-only',
@@ -94,13 +62,35 @@ test.describe('office property record (populated)', () => {
     await expect(page.getByText(/Avg actual/)).toBeVisible()
     await expect(page.getByText(/last \d+ visits?/)).toBeVisible()
 
-    // CORRECTION 3: the snow visit carries a materials line. Conditional — the mowing visit
-    // must NOT have one, which is what stops an empty "Materials: —" on every row.
-    const snowEntry = page.getByRole('listitem').filter({ hasText: 'Snow' })
-    await expect(snowEntry.getByText(/Materials:/)).toBeVisible()
+    // CORRECTION 3, HALF OF IT: a visit without materials must NOT render an empty "Materials: —"
+    // line. This half is assertable today.
     const mowEntry = page.getByRole('listitem').filter({ hasText: /Mowing.*completed/ })
     await expect(mowEntry.getByText(/Materials:/)).toHaveCount(0)
   })
+
+  test.fixme(
+    'the snow visit carries a materials line while the mowing visit does not',
+    async ({ page }) => {
+      // BLOCKED ON PAGINATION, not on auth or seed data — both of which TURF-021 delivered.
+      //
+      // The assertion is correct and the data is there: `snow / complete / 2026-01-14` on this
+      // property has `materials_used = '1 bag treated salt at the walk'`. But the activity thread
+      // renders only the newest `ACTIVITY_THREAD_LIMIT = 25` entries
+      // (src/db/queries/property-activity.ts), and this property has 23 mowing visits ahead of it
+      // — the snow rows begin at position 26. So no snow entry is in the DOM to assert against.
+      //
+      // "Load earlier activity" IS rendered (src/components/office/activity-thread.tsx) but is a
+      // link to a route that does not exist yet, so the earlier page cannot be reached. Unblock by
+      // building that route; then delete this fixme and fold the assertion back into the test
+      // above. Deliberately NOT unblocked by raising the limit or by asserting on a different
+      // property — either would make the test pass while leaving the paging path uncovered.
+      const snowEntry = page.getByRole('listitem').filter({ hasText: 'Snow' })
+      await expect(snowEntry.getByText(/Materials:/)).toBeVisible()
+
+      const mowEntry = page.getByRole('listitem').filter({ hasText: /Mowing.*completed/ })
+      await expect(mowEntry.getByText(/Materials:/)).toHaveCount(0)
+    },
+  )
 
   test('the skipped visit shows its reason, billing status, and reschedule chain', async ({
     page,
@@ -117,15 +107,35 @@ test.describe('office property record (populated)', () => {
   test('standing crew notes surface the high-stakes flags', async ({ page }) => {
     await page.goto(PROPERTY_URL)
     const notes = page.getByRole('region', { name: /Crew notes/i })
+
+    // Ridgeway's two real flags in the seed: a gate keypad code, and a dog on site. Both are the
+    // kind of note that costs money or causes an injury when missed, which is why the panel is
+    // the loudest block on the screen.
     await expect(notes.getByText(/gate|code/i).first()).toBeVisible()
+    await expect(notes.getByText(/animal|shepherd/i).first()).toBeVisible()
+  })
+
+  test('the NO SALT flag surfaces on the property that carries it', async ({ page }) => {
+    // A SEPARATE PROPERTY, deliberately. This assertion used to sit on the Ridgeway record and
+    // was checked against placeholder data; in the real seed `is_no_salt` belongs to Birch Hollow
+    // Way, and Ridgeway's flags are the gate code and the dog. Asserting NO SALT on Ridgeway was
+    // therefore testing the fixture, not the feature — it would have failed against a correct
+    // app. The flag matters too much to drop (salt kills replanted beds and it is a liability
+    // claim), so it moves to the record that actually has it.
+    await page.goto(`/properties/${propertyId('cofield-birch-hollow')}`)
+
+    const notes = page.getByRole('region', { name: /Crew notes/i })
     await expect(notes.getByText(/NO SALT/i).first()).toBeVisible()
   })
 })
 
 test.describe('field today screen (populated)', () => {
-  test.fixme(
-    true,
-    'needs an authenticated crew session (TURF-011) and seeded data (TURF-012); the page currently renders its denied state',
+  // Crew-only: the office project signs in as `office`, whose route view is the same page but
+  // whose assigned work differs, and the touch-floor assertions below are written against the
+  // mobile viewport. `field-mobile` carries the crew session.
+  test.skip(
+    ({ viewport }) => (viewport?.width ?? 0) >= 1000,
+    'the crew screen is asserted on the mobile project, which holds the crew session',
   )
 
   test('shows the current stop, standing notes, and the offline queue state', async ({ page }) => {
@@ -229,9 +239,11 @@ test.describe('field today screen (populated)', () => {
 
 // The tablet is HANDHELD, so BOTH orientations must work — neither is a degraded fallback.
 test.describe('field tablet, both orientations (populated)', () => {
-  test.fixme(
-    true,
-    'needs an authenticated crew session (TURF-011) and seeded data (TURF-012); the page currently renders its denied state',
+  // These set their own viewport, so they need to run under exactly one project or they run
+  // twice with identical results. `field-mobile` holds the crew session the crew screen expects.
+  test.skip(
+    ({ viewport }) => (viewport?.width ?? 0) >= 1000,
+    'tablet orientations set their own viewport; run once, under the crew session',
   )
 
   test('landscape pins the route pane and keeps actions bottom-fixed', async ({ page }) => {
@@ -267,8 +279,26 @@ test.describe('field tablet, both orientations (populated)', () => {
 
     const sheet = page.getByRole('navigation', { name: /All stops today/i })
     await expect(sheet).toBeVisible()
-    // A stop beyond the "Up next" window is now reachable.
-    await expect(sheet.getByRole('link').nth(6)).toBeVisible()
+
+    // A stop beyond the "Up next" window is now reachable — which is the whole point of FINDING 6.
+    //
+    // Asserted RELATIVELY, against what "Up next" actually shows, rather than at the hardcoded
+    // `.nth(6)` this line used to use. That index assumed a route longer than the seed's: the crew
+    // login is on Crew A, which has 6 stops today, so `.nth(6)` was the non-existent 7th and the
+    // test failed against a correct app. The relationship — the sheet exposes strictly more stops
+    // than the inline list, and the last of them is reachable — is the real requirement and it
+    // holds at any route length.
+    const upNextCount = await page
+      .getByRole('navigation', { name: /Up next/i })
+      .getByRole('link')
+      .count()
+
+    const sheetLinks = sheet.getByRole('link')
+    const sheetCount = await sheetLinks.count()
+    expect(sheetCount).toBeGreaterThan(upNextCount)
+
+    // The furthest stop, the one a crew would otherwise conclude had been dropped.
+    await expect(sheetLinks.nth(sheetCount - 1)).toBeVisible()
 
     // Escape closes it and focus returns to the trigger — keyboard and switch users included.
     await page.keyboard.press('Escape')

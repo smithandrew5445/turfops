@@ -14,10 +14,37 @@ export default defineConfig({
     trace: 'on-first-retry',
   },
   projects: [
-    { name: 'office-desktop', use: { ...devices['Desktop Chrome'] } },
+    // Signs in through the real form once per role and saves the session (e2e/auth.setup.ts).
+    // A `dependencies` entry rather than a global-setup file so it appears in the report as a
+    // named step: when the session is what broke, that is the line you want to read.
+    { name: 'setup', testMatch: /auth\.setup\.ts/ },
+
+    // `sign-in.spec.ts` is excluded from both authenticated projects: it must run signed OUT
+    // (see the `signed-out` project below), and it is the one spec that deliberately trips the
+    // rate limiter, which would make any test sharing its IP and window flaky.
+    {
+      name: 'office-desktop',
+      testIgnore: /(sign-in|denied-state)\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], storageState: '.auth/office.json' },
+      dependencies: ['setup'],
+    },
     // Crew screens are mobile-first, so they get their own project rather than a
     // desktop run with a narrow viewport.
-    { name: 'field-mobile', use: { ...devices['Pixel 7'] } },
+    {
+      name: 'field-mobile',
+      testIgnore: /(sign-in|denied-state)\.spec\.ts/,
+      use: { ...devices['Pixel 7'], storageState: '.auth/crew.json' },
+      dependencies: ['setup'],
+    },
+
+    // The sign-in page itself, SIGNED OUT — `storageState` is deliberately unset. Running these
+    // specs inside the projects above would redirect them straight off the page under test,
+    // because /sign-in bounces an already-authenticated visitor to their role home.
+    {
+      name: 'signed-out',
+      testMatch: /(sign-in|denied-state)\.spec\.ts/,
+      use: { ...devices['Pixel 7'] },
+    },
   ],
   // Reuse a running dev server locally; start one in CI.
   webServer: process.env.E2E_BASE_URL

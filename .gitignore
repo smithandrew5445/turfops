@@ -15,6 +15,9 @@ npm-debug.log*
 coverage/
 playwright-report/
 test-results/
+# Saved Playwright session state (e2e/auth.setup.ts). Holds a live session cookie for a demo
+# account — non-secret by design, but a credential-shaped file is never committed.
+.auth/
 next-env.d.ts
 .vercel
 *.tsbuildinfo

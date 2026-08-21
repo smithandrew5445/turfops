@@ -183,8 +183,8 @@ Both codes (`UNAUTHENTICATED`, `FORBIDDEN`) carry one generic message, asserted 
 `middleware.ts`) runs on the edge with no database.
 It can see only that a session cookie is *present* — not valid, unexpired, or which role it
 carries. An attacker sets any cookie value and walks past it. It exists so a signed-out user
-gets a sign-in page instead of an error boundary, and it is currently inert behind
-`IS_AUTH_WIRED` because no sign-in route exists yet. Role redirects live in the layouts, where
+gets a sign-in page instead of an error boundary. It is LIVE as of TURF-021: `/sign-in` exists, so
+the `IS_AUTH_WIRED` flag that kept it inert was deleted along with its branch. Role redirects live in the layouts, where
 the real role can be read; `routeAccessFor()` default-denies an unrecognised route to crew,
 so adding a screen cannot expose it by omission.
 

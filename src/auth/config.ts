@@ -32,16 +32,13 @@ export const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000
 // request, so a busy route day is not one database write per page view.
 export const SESSION_REFRESH_THRESHOLD_MS = 24 * 60 * 60 * 1000
 
-// No /sign-in page exists yet, so redirecting unauthenticated traffic would send every request
-// to a 404. (Better Auth itself IS installed — better-auth@^1.7.1 — and the auth tables ARE in
-// drizzle/0000_slice1_core_schema.sql; an earlier version of this comment claimed otherwise and
-// was stale.) This flag keeps the
-// middleware inert until the sign-in route lands, WITHOUT weakening anything that matters:
-// the guards in guard.ts already deny everything, because the session provider fails closed.
-// Middleware was never the security boundary (docs/security-baseline.md § 2).
-//
-// TODO(TURF-011): delete this flag and its branch once src/app/(public)/sign-in exists.
-export const IS_AUTH_WIRED = false
+// The flag that used to keep src/proxy.ts inert is GONE, along with its branch in that file.
+// `src/app/(public)/sign-in/page.tsx` now exists and works (TURF-021), so redirecting
+// unauthenticated traffic reaches a real screen instead of a 404 — which was the only reason the
+// flag existed. Nothing about security changed with its removal: the guards in guard.ts deny
+// independently of the proxy, because the session provider fails closed, and the proxy was never
+// the boundary (docs/security-baseline.md § 2). It can see that a cookie is PRESENT, not that it
+// is valid.
 
 // Fail at boot, not at the first login attempt. A deploy missing AUTH_SECRET that appears
 // to work is worse than one that refuses to start.

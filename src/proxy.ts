@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from 'next/server'
-import { IS_AUTH_WIRED, SESSION_COOKIE_NAME } from '@/auth/config'
+import { SESSION_COOKIE_NAME } from '@/auth/config'
 import { isPublicPath } from '@/lib/auth'
 
 // NAVIGATION SHAPING, NOT AUTHORIZATION.
@@ -16,10 +16,6 @@ import { isPublicPath } from '@/lib/auth'
 // (field)/layout.tsx) via requireRole(), because only there can the real role be read.
 export default function proxy(request: NextRequest): NextResponse {
   const { pathname } = request.nextUrl
-
-  // Inert until a sign-in page exists — otherwise every request redirects to a 404. Safe
-  // because the guards deny independently of this file.
-  if (!IS_AUTH_WIRED) return NextResponse.next()
 
   if (isPublicPath(pathname)) return NextResponse.next()
 

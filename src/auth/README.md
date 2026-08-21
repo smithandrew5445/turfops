@@ -13,7 +13,7 @@ without a request.
 | `better-auth-session-provider.ts` | The real `SessionProvider`. Maps Better Auth's session onto our `Session`. |
 | `rate-limit-storage.ts` | Atomic Postgres rate-limit counter. Exists because `storage: 'database'` is broken — see below. |
 
-## Status: wired and verified by execution. Step 3 (the sign-in page) is outstanding.
+## Status: complete and verified by execution. All three steps are done.
 
 The role model, the guards, the route policy and the crew-restriction invariants were already
 finished. Better Auth is now wired to them: `bedrock` landed the ADR-0012 schema in `ef14c9e`,
@@ -38,12 +38,41 @@ Confirmed working:
 - The `session.create.before` hook **throws rather than inserting a null role**, and no orphan
   session row is left behind.
 
-### What is deliberately NOT done: `IS_AUTH_WIRED` is still `false`
+### Step 3 is done: the sign-in page ships and `IS_AUTH_WIRED` is GONE
 
-Flipping it is **step 3 (`palette`, TURF-021)**, together with the `/sign-in` page. Flipping it
-first would send every unauthenticated request to a route that does not exist yet. Nothing about
-security depends on the flag: the guards already deny, because the session provider fails closed
-and the proxy was never the boundary (`docs/security-baseline.md` § 2).
+`src/app/(public)/sign-in/` exists and works, so the flag that kept `src/proxy.ts` inert was
+deleted rather than flipped — along with its branch in that file. The proxy now redirects
+unauthenticated traffic to a real screen. Nothing about security changed: the guards deny
+independently, because the session provider fails closed, and the proxy was never the boundary
+(`docs/security-baseline.md` § 2).
+
+Sign-in goes through a **Server Action** (`src/actions/sign-in.ts`), not a client `fetch`, so the
+form still submits before JavaScript loads (ADR-0002). It parses with Zod and returns `Result`
+(ADR-0002/0003). It calls **`auth.handler`, not `auth.api.signInEmail`** — deliberately: the rate
+limiter lives in `router.onRequest`, which `auth.api.*` bypasses entirely, so the ergonomic helper
+would have silently shipped a login with no rate limiting at all.
+
+### Two bugs step 3 found by RUNNING it, both invisible to reading
+
+**1. `nextCookies()` does not flush when you call `auth.handler` yourself.** The plugin's `after`
+hook copies Set-Cookie into Next's `cookies()` store from inside the *endpoint* pipeline;
+`auth.handler` serialises the result into a `Response` instead. Measured: the returned Response
+carried a correct `set-cookie`, while `(await cookies()).getAll()` was `[]`. A correct password
+minted a real `sessions` row and the browser never got the cookie — a 200 that signs nobody in.
+The Action now copies the header across explicitly, using the library's own
+`parseSetCookieHeader` / `toCookieOptions`.
+
+**2. `setSessionProvider` did not reach the pages — the whole app denied.** `session-provider.ts`
+is evaluated **more than once per process**: `instrumentation.ts` is bundled separately from the
+route graph, so `register()` injected the real provider into one module instance while every page
+read `getSessionProvider()` from another, which still held `denyAllSessionProvider`. Proven by
+tagging each evaluation with a random id — `set` ran in `3ryzuj`, `/today` read `pvrxb1` and got
+`isDenyAll = true`. In dev *and* in `next build` + `next start`.
+
+The symptom was the exact thing TURF-021 exists to fix: sign in, land on `/today`, see "You're
+signed out" forever, while `/api/auth/get-session` resolved the same cookie perfectly. The fix is
+a `Symbol.for` key on `globalThis` in `session-provider.ts` — still one session source per
+process, still one injection point, now genuinely per-process rather than per-module-instance.
 
 ### Where the library disagreed with ADR-0012: `rateLimit.storage: 'database'` does not work
 
@@ -72,22 +101,17 @@ the lazy proxy while Next is collecting page data, and the build dies with `AUTH
 missing`. The route wraps the call in a function instead, so the read happens per request.
 `requireAuthSecret()` was deliberately **not** weakened to accommodate the build.
 
-## What step 3 (`palette`, TURF-021) needs to do
+## What the sign-in page does with all of the above
 
-1. Build `src/app/(public)/sign-in/`. The endpoint is **`POST /api/auth/sign-in/email`** with
-   `{ email, password }`; on success it sets the session cookie and the page redirects to
-   `ROLE_HOME[role]` (`src/lib/auth/route-policy.ts`).
-2. **Flip `IS_AUTH_WIRED` to `true`** in `config.ts` and delete the flag's branch in
-   `src/proxy.ts`. Do this in the same change as the page, never before it.
-3. If sign-in goes through a **Server Action** rather than a fetch to the route handler, that
-   Action is a public endpoint: it must parse its input with Zod and return `Result`
-   (ADR-0002/0003). The handler itself needs no schema because the library validates its own
-   endpoints; an Action we write does not inherit that.
-4. **Surface the 429.** The limiter is real and returns `X-Retry-After` (not the standard
-   `Retry-After`) after 3 attempts in 10 seconds. Without a message for it, a mistyped password
-   three times looks like a broken form.
-5. **Keep the failure message generic.** The API deliberately returns one body for both a wrong
-   password and an unknown email. Rendering "no account with that email" would undo that.
+- Redirects through **`ROLE_HOME`** (`src/lib/auth/route-policy.ts`), never a hardcoded path. The
+  role is read back from the freshly-minted session, not from the client or the response body.
+- **One generic failure message** for a wrong password and an unknown email alike. The Action
+  never inspects *which* credential failed, so the UI cannot undo the API's non-disclosure.
+- **Surfaces the 429 in plain language** with the wait in seconds, read from `X-Retry-After` (the
+  library's non-standard header name). Verified end to end: `401, 401, 401, 429`.
+- **Never renders, logs, or URL-encodes a credential.** The 200 body carries the raw session
+  token; the Action discards it without reading it, and an e2e test asserts it appears nowhere in
+  the delivered page.
 
 No guard signature changes, and no existing call site changes.
 

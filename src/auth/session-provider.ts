@@ -36,19 +36,51 @@ export function fixedSessionProvider(session: Session | null): SessionProvider {
   }
 }
 
-let activeProvider: SessionProvider = denyAllSessionProvider
+/**
+ * THE ACTIVE PROVIDER LIVES ON `globalThis`, AND IT HAS TO. This is not defensive style — a
+ * module-scope `let` here is a bug that silently denies every request in the built app.
+ *
+ * Next.js evaluates this module MORE THAN ONCE per server process. `src/instrumentation.ts` is
+ * bundled separately from the app's route graph, so `register()` sets the provider in one
+ * instance of this module while every page reads `getSessionProvider()` from a different one.
+ * That second instance still holds its initialiser, `denyAllSessionProvider`.
+ *
+ * Measured, in dev AND in `next build` + `next start`, by tagging each evaluation with a random
+ * id (TURF-021): `set` ran in instance `3ryzuj`; the `/today` render called `get` in instance
+ * `pvrxb1` and got `isDenyAll = true`. The consequence was the exact bug this ticket exists to
+ * remove: a correct password minted a real `sessions` row, set a valid signed cookie, redirected
+ * to `/today` — and `/today` rendered "You're signed out", forever, because its copy of this
+ * module had never been injected. `/api/auth/get-session` resolved the very same cookie
+ * correctly, which is what made it look like a page bug rather than a wiring one.
+ *
+ * A `globalThis` key is the standard remedy for Next module duplication and it changes nothing
+ * about the design: there is still exactly ONE session source per process, still one injection
+ * point, and the seam and its tests are untouched. It is now genuinely per-process rather than
+ * per-module-instance, which is what "one session source per process" always meant.
+ *
+ * A Symbol key, not a string: it cannot collide with a library's global and cannot be reached by
+ * a typo'd property access.
+ */
+const PROVIDER_KEY = Symbol.for('turfops.auth.sessionProvider')
+
+type ProviderGlobal = typeof globalThis & { [PROVIDER_KEY]?: SessionProvider }
+
+const providerGlobal = globalThis as ProviderGlobal
 
 // Called once at wiring time (and by tests). Not a general-purpose mutable global: there is
 // exactly one session source per process, and injecting it here is what keeps the guards
 // testable without a cookie jar.
 export function setSessionProvider(provider: SessionProvider): void {
-  activeProvider = provider
+  providerGlobal[PROVIDER_KEY] = provider
 }
 
+// Fails closed on the read, not just at initialisation: an instance of this module that was
+// never injected returns the deny-all provider rather than `undefined`, so a missing wiring step
+// denies instead of throwing.
 export function getSessionProvider(): SessionProvider {
-  return activeProvider
+  return providerGlobal[PROVIDER_KEY] ?? denyAllSessionProvider
 }
 
 export function resetSessionProvider(): void {
-  activeProvider = denyAllSessionProvider
+  providerGlobal[PROVIDER_KEY] = denyAllSessionProvider
 }

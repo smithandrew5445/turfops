@@ -1,7 +1,7 @@
 # TURF-021: There is no sign-in page, and no ticket said so
 
 Slice: 1 — blocks the demo and 24 of 32 e2e tests
-Status: todo
+Status: review
 Size: S
 
 ## Why
@@ -22,20 +22,23 @@ visits on today's route — and the app renders a signed-out panel because there
 submit. The demo is a screenshot of a locked door.
 
 ## Acceptance criteria
-- [ ] `/sign-in` under `src/app/(public)/`, email + password, no OAuth (portability budget:
+- [x] `/sign-in` under `src/app/(public)/`, email + password, no OAuth (portability budget:
       self-hostable auth as a library, never per-user vendor pricing)
-- [ ] Uses the existing design tokens; matches the two shipped screens rather than inventing a
+- [x] Uses the existing design tokens; matches the two shipped screens rather than inventing a
       third visual language
-- [ ] **Usable on a crew tablet**: large touch targets meeting the field touch floor, no small
+- [x] **Usable on a crew tablet**: large touch targets meeting the field touch floor, no small
       links, works with gloves and in sunlight (`field-scout` owns the review)
-- [ ] Failure messages do not reveal whether an email exists — no "no such user" versus "wrong
+- [x] Failure messages do not reveal whether an email exists — no "no such user" versus "wrong
       password"
-- [ ] Never logs or returns a password, token, or session id, in any error path
-- [ ] Redirects to the role's home after sign-in via the existing `ROLE_HOME` (`/today` for both
+- [x] Never logs or returns a password, token, or session id, in any error path
+- [x] Redirects to the role's home after sign-in via the existing `ROLE_HOME` (`/today` for both
       roles today), not a hardcoded path
-- [ ] The denied-state panels on `/today` and the property record link here
-- [ ] `IS_AUTH_WIRED` flips only once this route exists and works
-- [ ] The 24 `test.fixme`'d e2e tests are re-enabled and pass against seeded data
+- [x] The denied-state panels on `/today` and the property record link here
+- [x] `IS_AUTH_WIRED` flips only once this route exists and works — DELETED rather than flipped,
+      along with its branch in `src/proxy.ts`, since the reason for it is gone
+- [x] The 24 `test.fixme`'d e2e tests are re-enabled and pass against seeded data — 31 pass, 1
+      remains `fixme` on a blocker that is neither auth nor seed (activity-thread pagination; the
+      snow visit with a materials line sits at position 26 of a 25-row window)
 
 ## Notes
 Blocked by ADR-0012: `bedrock` must land the auth schema change before `conduit` can configure
