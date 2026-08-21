@@ -2,7 +2,7 @@ import { CalendarCheck, LockKeyhole, Smartphone } from 'lucide-react'
 import { CurrentJobCard } from '@/components/field/current-job-card'
 import { LastVisitCard } from '@/components/field/last-visit-card'
 import { NotePresets } from '@/components/field/note-presets'
-import { OfflineBanner } from '@/components/field/offline-banner'
+import { OfflineBannerLive } from '@/components/field/offline-banner-live'
 import { RouteList } from '@/components/field/route-list'
 import { RouteSheet } from '@/components/field/route-sheet'
 import { ScopeChecklist } from '@/components/field/scope-checklist'
@@ -28,8 +28,8 @@ import { getTodayForCrew } from '@/db/queries/visits'
 // The tablet is HANDHELD, so the action bar is bottom-fixed in BOTH orientations — never a
 // sidebar, never top-anchored.
 //
-// Server Component. Four client islands, each justified in its own file: OfflineBanner
-// (navigator.onLine), NotePresets and ScopeChecklist (optimistic offline state), VisitActionBar
+// Server Component. Four client islands, each justified in its own file: OfflineBannerLive
+// (navigator.onLine plus the device outbox depth — TURF-013), NotePresets and ScopeChecklist (optimistic offline state), VisitActionBar
 // (skip-reason step + double-tap guard), and RouteSheet (a focus-managing disclosure).
 // Everything else — job card, standing notes, route, last-visit context — renders on the server.
 //
@@ -72,15 +72,13 @@ export default async function TodayPage() {
   // pictures; they cannot work one from an error page.
   const day = await getTodayForCrew({ role: auth.data.role, scope: auth.data.scope })
 
-  // TODO(TURF-007): read the real depth from the device outbox. Zero is honest until the queue
-  // exists — inventing a count on the one banner whose entire job is trust would be worse.
-  const queuedUpdates = 0
-
   const upcoming = day.route.filter((stop) => stop.sequence > day.sequence)
 
   return (
     <>
-      <OfflineBanner queuedCount={queuedUpdates} />
+      {/* The depth comes from the device outbox (TURF-013), which only a client island can read —
+          this page renders on the server, where the queue is by definition invisible. */}
+      <OfflineBannerLive />
 
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-4 py-3">
         <div>
