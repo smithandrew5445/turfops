@@ -69,7 +69,11 @@ complete end to end.
 | No `/customers` list or detail route, no customers query | TURF-023, TURF-009 |
 | No property create/edit route — so the geocoder adapter has no caller | TURF-023, TURF-010 |
 | Office crew-note editing does not persist | TURF-023, TURF-002 |
-| Crew Complete / Skip / note presets / scope checklist do not persist | TURF-023, TURF-007 |
+| ~~Crew Complete / Skip do not persist~~ — done (TURF-013): durable outbox, verified against live Postgres, survives a reload | TURF-013 |
+| Note presets and the scope checklist persist but only as TEXT on `crew_note` — so presets are still not reportable, which is their whole justification | **TURF-025** |
+| A permanently rejected write can be seen but not cleared; the outbox has no discard operation | **TURF-026** |
+| No service worker — a crew who force-closes in a dead zone cannot reopen the app at all | **TURF-027** |
+| High-stakes flags (`no_salt`, animal, gate code) are displayed but never acknowledged or recorded | **TURF-028** |
 | No office landing page; `route-policy.ts` sends office users to a crew screen | TURF-023 |
 | 24 of 32 e2e tests are `test.fixme`, blocked on a real session | TURF-011, TURF-021 |
 

@@ -1,15 +1,21 @@
 'use client'
 
 // 'use client' JUSTIFIED: a checkbox the crew ticks must stay ticked while offline, so the
-// checked state is local and reconciled by the outbox. A server round trip per tick would mean
-// a checklist that silently un-ticks itself in a dead zone.
+// checked state is local and durable rather than a server round trip per tick — which would mean a
+// checklist that silently un-ticks itself in a dead zone.
 //
 // Real <input type="checkbox"> in a real <label>, sized 28px inside a 48px row: native
 // checkboxes give keyboard operation, the space-bar toggle, and correct screen-reader
 // semantics for free, and a div with role="checkbox" reimplements all three worse.
+//
+// WHERE A TICK GOES (TURF-013). It used to live in `useState` and evaporate on reload. It now sits
+// in the persisted visit draft (visit-draft.tsx), and the items NOT ticked are summarised into the
+// completion's `crewNote` — a completed visit already implies the rest were done, so listing those
+// would be noise in a column the office reads. There is no per-tick write: `addVisitNote` does not
+// exist and a scope tick is not one of the outbox's three actions. See TURF-025.
 
-import { useState } from 'react'
 import type { ScopeItem } from './field-view-model'
+import { useVisitDraft } from './visit-draft'
 
 export function ScopeChecklist({
   visitId,
@@ -18,18 +24,10 @@ export function ScopeChecklist({
   visitId: string
   items: readonly ScopeItem[]
 }) {
-  const [done, setDone] = useState<readonly string[]>(
-    items.filter((item) => item.isDone).map((item) => item.id),
-  )
+  const { draft, toggleScope } = useVisitDraft()
+  const done = draft.doneScopeIds
 
-  // TODO(TURF-007): persist through the offline outbox alongside the visit's field progress.
-  function toggle(id: string) {
-    setDone((current) =>
-      current.includes(id) ? current.filter((x) => x !== id) : [...current, id],
-    )
-  }
-
-  const remaining = items.length - done.length
+  const remaining = items.filter((item) => !done.includes(item.id)).length
 
   return (
     <section
@@ -54,7 +52,7 @@ export function ScopeChecklist({
                 <input
                   type="checkbox"
                   checked={isDone}
-                  onChange={() => toggle(item.id)}
+                  onChange={() => toggleScope(item.id)}
                   className="size-7 shrink-0 accent-[var(--accent)]"
                 />
                 <span className={isDone ? 'text-ink-muted line-through' : 'text-ink'}>

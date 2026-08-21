@@ -1,13 +1,24 @@
-import Link from 'next/link'
-import { Check } from 'lucide-react'
-import { cn } from '@/lib/utils'
-import type { FieldDivision, RouteStop } from './field-view-model'
+'use client'
 
-// The route, as a list of stops. Server Component: it is links and text.
+// The route, as a list of stops.
+//
+// 'use client' JUSTIFIED (TURF-013), and it is a downgrade from a Server Component made
+// deliberately. A stop's rendered status is the server's status overlaid with the DEVICE's outbox,
+// and the outbox exists only in the browser. The alternative — a server-rendered list with a
+// client overlay wrapper per row — was tried and is worse: it needs a second component per row and
+// a context to thread the visit id, for the same bundle cost, on a list that is already inside a
+// page whose action bar is a client island regardless.
 //
 // `variant` is layout, not a different component — the phone's "Up next" and the tablet's
 // landscape route pane render the same rows at different densities, so a stop can never look
 // like two different things depending on which device the crew grabbed.
+
+import Link from 'next/link'
+import { AlertTriangle, Check } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import type { FieldDivision, RouteStop } from './field-view-model'
+import { useVisitProgress, type VisitProgress } from './use-visit-progress'
+import { UnsentWorkNotice } from './unsent-work-notice'
 
 const DIVISION_ROW: Record<FieldDivision, string> = {
   lawncare: 'bg-surface',
@@ -18,10 +29,24 @@ const DIVISION_ROW: Record<FieldDivision, string> = {
   treatment: 'bg-landscape-soft',
 }
 
-function StopRow({ stop, variant }: { stop: RouteStop; variant: 'pane' | 'list' }) {
-  const isDone = stop.status === 'complete'
-  const isCurrent = stop.status === 'in_progress'
-  const isSkipped = stop.status === 'skipped'
+function StopRow({
+  stop,
+  variant,
+  progress,
+}: {
+  stop: RouteStop
+  variant: 'pane' | 'list'
+  /** Null until the device queue has been read. The row renders WITHOUT a status marker rather
+   *  than with the server's — see useVisitProgress for why one wrong frame is unacceptable. */
+  progress: VisitProgress | null
+}) {
+  const status = progress?.status ?? stop.status
+  const marker = progress?.marker ?? 'none'
+  const isBlocked = marker === 'blocked' && progress?.blockedReason !== 'superseded'
+
+  const isDone = status === 'complete'
+  const isCurrent = status === 'in_progress'
+  const isSkipped = status === 'skipped'
 
   return (
     <li>
@@ -31,9 +56,16 @@ function StopRow({ stop, variant }: { stop: RouteStop; variant: 'pane' | 'list' 
         className={cn(
           'flex min-h-touch-lg items-center gap-3 rounded-md px-3',
           DIVISION_ROW[stop.division],
-          isDone && 'opacity-55',
+          // QUEUED IS QUIET: the done treatment, plus a dashed outline you notice only if you look
+          // for it. On a rural route most writes are queued for minutes at a time, so a loud marker
+          // here would be the normal case shouting and would train the crew to ignore the strip.
+          isDone && !isBlocked && 'opacity-55',
+          marker === 'queued' && 'outline-2 outline-offset-[-2px] outline-dashed outline-hairline-strong',
           isCurrent && 'border-2 border-accent bg-surface',
-          isSkipped && 'border border-skipped bg-skipped-soft',
+          isSkipped && !isBlocked && 'border border-skipped bg-skipped-soft',
+          // BLOCKED IS LOUD: an amber left border and FULL opacity. No strikethrough and no
+          // dimming — a stop that needs a decision must not be styled like one that is finished.
+          isBlocked && 'border-l-4 border-skipped bg-skipped-soft opacity-100',
           variant === 'pane' && 'min-h-[60px]',
         )}
       >
@@ -41,22 +73,33 @@ function StopRow({ stop, variant }: { stop: RouteStop; variant: 'pane' | 'list' 
           aria-hidden="true"
           className={cn(
             'flex size-9 shrink-0 items-center justify-center rounded-full font-display text-sm font-bold',
-            isCurrent
-              ? 'bg-accent text-accent-ink'
-              : isDone
-                ? 'bg-complete text-ink-inverse'
-                : isSkipped
-                  ? 'bg-skipped text-ink-inverse'
-                  : 'bg-sunken text-ink',
+            isBlocked
+              ? 'bg-skipped text-ink-inverse'
+              : isCurrent
+                ? 'bg-accent text-accent-ink'
+                : isDone
+                  ? 'bg-complete text-ink-inverse'
+                  : isSkipped
+                    ? 'bg-skipped text-ink-inverse'
+                    : 'bg-sunken text-ink',
           )}
         >
-          {isDone ? <Check className="size-5" /> : stop.sequence}
+          {isBlocked ? (
+            <AlertTriangle className="size-5" />
+          ) : isDone ? (
+            <Check className="size-5" />
+          ) : (
+            stop.sequence
+          )}
         </span>
         <span className="min-w-0 flex-1">
           {/* The status is stated in text for screen readers, since the pill and the border
               carry it visually. */}
           <span className="sr-only">
-            Stop {stop.sequence}, {stop.status.replace('_', ' ')}:{' '}
+            Stop {stop.sequence}, {status.replace('_', ' ')}
+            {/* The sync state is announced in words, never by the dashed outline alone. */}
+            {marker === 'queued' ? ', not yet synced' : ''}
+            {isBlocked ? ', didn’t save' : ''}:{' '}
           </span>
           <span
             className={cn(
@@ -67,7 +110,9 @@ function StopRow({ stop, variant }: { stop: RouteStop; variant: 'pane' | 'list' 
             {stop.addressLine1}
           </span>
           <span className="block truncate text-sm text-ink-muted">
-            {stop.skipLabel ? (
+            {isBlocked ? (
+              <span className="font-semibold text-skipped-ink">Didn’t save — open this stop</span>
+            ) : stop.skipLabel && isSkipped ? (
               <span className="text-skipped-ink">{stop.skipLabel}</span>
             ) : (
               <>
@@ -97,19 +142,29 @@ export function RouteList({
   heading,
   variant = 'list',
   className,
+  /**
+   * THE ROUTE-LEVEL TAIL. When this is the last thing on the route and the outbox is non-empty,
+   * the "you're done" copy must SAY so — a crew who parks the truck and closes the app on a full
+   * outbox is how work still gets lost, and the banner is the only other place that says it.
+   */
+  isRouteTail = false,
 }: {
   stops: readonly RouteStop[]
   /** Doubles as the nav's accessible name, so it must be unique on the page. */
   heading: string
   variant?: 'pane' | 'list'
   className?: string
+  isRouteTail?: boolean
 }) {
+  const { isReady, progressFor } = useVisitProgress()
+
   // Derived from the heading rather than the variant. The route sheet renders a second
   // `variant="list"` route alongside the inline "Up next" one, and an id built from `variant`
   // collided — duplicate DOM ids make aria-labelledby resolve to whichever element came first,
-  // so one of the two navs announced the wrong heading. Slugifying the heading keeps this a
-  // Server Component; useId would force 'use client' on a component that renders only links.
+  // so one of the two navs announced the wrong heading. Slugifying the heading keeps the id
+  // stable across renders; useId would change it between server and client.
   const headingId = `route-${heading.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`
+
   return (
     <nav aria-labelledby={headingId} className={className}>
       <h2
@@ -119,13 +174,23 @@ export function RouteList({
         {heading}
       </h2>
       {stops.length === 0 ? (
-        <p className="mt-2 px-1 text-base text-ink-muted">
-          Nothing else on the route today — you’re done once this stop is closed out.
-        </p>
+        <div className="mt-2 px-1">
+          <p className="text-base text-ink-muted">
+            Nothing else on the route today — you’re done once this stop is closed out.
+          </p>
+          {/* DO NOT LET THEM CLOSE THE APP ON A FULL OUTBOX. The same component the end-of-day
+              empty state uses, so the warning reads identically wherever the crew meets it. */}
+          {isRouteTail ? <UnsentWorkNotice /> : null}
+        </div>
       ) : (
         <ol className="mt-2 space-y-2">
           {stops.map((stop) => (
-            <StopRow key={stop.visitId} stop={stop} variant={variant} />
+            <StopRow
+              key={stop.visitId}
+              stop={stop}
+              variant={variant}
+              progress={isReady ? progressFor(stop.visitId, stop.status) : null}
+            />
           ))}
         </ol>
       )}

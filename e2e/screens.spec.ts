@@ -233,7 +233,14 @@ test.describe('field today screen (populated)', () => {
     await expect(preset).toHaveAttribute('aria-pressed', 'false')
     await preset.click()
     await expect(preset).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByText(/1 note added to this visit/)).toBeVisible()
+
+    // WORDING CHANGED BY TURF-013, and the new string is the assertion worth making. It used to read
+    // "1 note added to this visit", which implied the note had gone somewhere — it had not: it sat in
+    // `useState` and evaporated on reload. A tapped preset is now saved on the device and travels to
+    // the office attached to the COMPLETION, so the caption says both halves out loud rather than
+    // leaving the crew to assume it went out on its own.
+    await expect(page.getByText(/1 note saved on this device/)).toBeVisible()
+    await expect(page.getByText(/when you complete this stop/)).toBeVisible()
   })
 })
 

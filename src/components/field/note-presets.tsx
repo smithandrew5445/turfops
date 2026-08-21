@@ -8,11 +8,23 @@
 // PRESETS OVER TYPING is field-scout's hard requirement, and it is not only about gloves: a
 // typed note is unqueryable, so "how often do we flag irrigation problems" is answerable from
 // presets and not from free text. The keyboard is the fallback, never the default.
+//
+// WHERE A TAPPED PRESET GOES (TURF-013). The `useState` list this component used to hold was the
+// same evaporating state as the completion button's: tap a preset, reload to clear a stuck map,
+// note gone. It now lives in the persisted visit draft (visit-draft.tsx) and travels to the office
+// as `crewNote` on the completion payload.
+//
+// The TODO here used to point at `addVisitNote`, WHICH DOES NOT EXIST and is not one of the
+// outbox's three queueable actions. Inventing a Server Action is conduit's call, so the note folds
+// into `completeVisit` instead — which is a real improvement on inert, and honestly lossy in two
+// ways the caption below states: the note lands only when the stop is closed out, and a preset is
+// stored as TEXT rather than a queryable code, so "how often do we flag irrigation problems" still
+// is not answerable. That is the whole point of presets, so it is filed as TURF-025, not hidden.
 
-import { useState } from 'react'
 import { Camera, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { useVisitDraft } from './visit-draft'
 
 export type NotePresetsProps = {
   visitId: string
@@ -22,16 +34,9 @@ export type NotePresetsProps = {
 }
 
 export function NotePresets({ visitId, presets, density = 'phone' }: NotePresetsProps) {
-  const [added, setAdded] = useState<readonly string[]>([])
+  const { draft, togglePreset } = useVisitDraft()
+  const added = draft.presetIds
   const isTablet = density === 'tablet'
-
-  // TODO(TURF-007): addVisitNote from src/actions/visits.ts via the offline outbox. Toggling
-  // locally first is the optimistic update; the queue reconciles on reconnect.
-  function toggle(id: string) {
-    setAdded((current) =>
-      current.includes(id) ? current.filter((x) => x !== id) : [...current, id],
-    )
-  }
 
   return (
     <section aria-labelledby="note-presets-heading" data-visit-id={visitId}>
@@ -61,7 +66,7 @@ export function NotePresets({ visitId, presets, density = 'phone' }: NotePresets
                 // aria-pressed makes the added/not-added state audible. Colour alone would
                 // leave a screen-reader user unable to tell whether the tap registered.
                 aria-pressed={isAdded}
-                onClick={() => toggle(preset.id)}
+                onClick={() => togglePreset(preset.id)}
                 className={cn(
                   'h-auto min-h-touch py-2.5 text-base leading-tight',
                   isTablet && 'min-h-touch-lg text-lg',
@@ -111,10 +116,13 @@ export function NotePresets({ visitId, presets, density = 'phone' }: NotePresets
         </p>
       </div>
 
+      {/* HONEST ABOUT WHEN IT SENDS. A preset is saved on this device the moment it is tapped, but
+          it reaches the office attached to the completion — so the crew is told that plainly rather
+          than left to assume it went out on its own. */}
       <p aria-live="polite" className="mt-2 text-xs text-ink-subtle">
         {added.length === 0
           ? 'Tap a preset instead of typing — presets are reportable, free text isn’t.'
-          : `${added.length} note${added.length === 1 ? '' : 's'} added to this visit.`}
+          : `${added.length} note${added.length === 1 ? '' : 's'} saved on this device — they go to the office when you complete this stop.`}
       </p>
     </section>
   )

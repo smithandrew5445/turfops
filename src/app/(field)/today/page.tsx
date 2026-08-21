@@ -7,6 +7,8 @@ import { RouteList } from '@/components/field/route-list'
 import { RouteSheet } from '@/components/field/route-sheet'
 import { ScopeChecklist } from '@/components/field/scope-checklist'
 import { VisitActionBar } from '@/components/field/visit-action-bar'
+import { UnsentWorkNotice } from '@/components/field/unsent-work-notice'
+import { VisitDraftProvider } from '@/components/field/visit-draft'
 import { StandingNotesPanel } from '@/components/shared/standing-notes-panel'
 import { EmptyState } from '@/components/ui/empty-state'
 import { LinkButton } from '@/components/ui/button'
@@ -28,10 +30,17 @@ import { getTodayForCrew } from '@/db/queries/visits'
 // The tablet is HANDHELD, so the action bar is bottom-fixed in BOTH orientations — never a
 // sidebar, never top-anchored.
 //
-// Server Component. Four client islands, each justified in its own file: OfflineBannerLive
-// (navigator.onLine plus the device outbox depth — TURF-013), NotePresets and ScopeChecklist (optimistic offline state), VisitActionBar
-// (skip-reason step + double-tap guard), and RouteSheet (a focus-managing disclosure).
-// Everything else — job card, standing notes, route, last-visit context — renders on the server.
+// Server Component. The client islands, each justified in its own file: OfflineBannerLive
+// (navigator.onLine plus the device outbox depth), VisitActionBar (the write path — every tap
+// captures a timestamp and enqueues), RouteList (per-stop status is the server's status overlaid
+// with the DEVICE's queue, which only the browser can read), NotePresets and ScopeChecklist (the
+// persisted visit draft), and RouteSheet (a focus-managing disclosure). Job card, standing notes
+// and last-visit context still render on the server.
+//
+// WHAT THIS PAGE HANDS THE WRITE PATH (TURF-013). Nothing on this page decides whether a write
+// saved — that answer is derived from the outbox inside the islands, never from `useState`, so it
+// survives unmount, reload and force-close. The page's job is to supply the SERVER's status and the
+// two fields a completion cannot be built without: `arrivalAtIso` and `assignedCrew`.
 //
 // NO PRICING ANYWHERE. Not hidden by CSS, not fetched and discarded: `FieldDay` has no field
 // that could hold a price (src/components/field/field-view-model.ts), and getTodayForCrew never
@@ -73,6 +82,14 @@ export default async function TodayPage() {
   const day = await getTodayForCrew({ role: auth.data.role, scope: auth.data.scope })
 
   const upcoming = day.route.filter((stop) => stop.sequence > day.sequence)
+  const current = day.currentVisit
+
+  // Lookups so the action bar can summarise the draft into the completion's `crewNote` without
+  // re-deriving labels a client component does not otherwise need (TURF-013).
+  const presetLabelsById = Object.fromEntries(day.notePresets.map((p) => [p.id, p.label]))
+  const scopeLabelsById = Object.fromEntries(
+    (current?.scope ?? []).map((item) => [item.id, item.label]),
+  )
 
   return (
     <>
@@ -121,9 +138,9 @@ export default async function TodayPage() {
             </span>
           ) : null}
 
-          {day.currentVisit ? (
+          {current ? (
             <LinkButton
-              href={`/properties/${day.currentVisit.propertyId}`}
+              href={`/properties/${current.propertyId}`}
               variant="surface"
               size="field"
               className="text-sm"
@@ -135,7 +152,7 @@ export default async function TodayPage() {
         </div>
       </header>
 
-      {day.currentVisit === null ? (
+      {current === null ? (
         // EMPTY STATE — a real and frequent condition, not an edge case: it is what a crew sees
         // at 7am before dispatch, and after the last stop of the day. Both are answered here.
         <main id="field-main" className="px-4">
@@ -149,62 +166,89 @@ export default async function TodayPage() {
               </LinkButton>
             }
           />
+          {/* THE DANGEROUS EMPTY STATE. This branch is also what a crew sees AFTER THE LAST STOP,
+              and "you're done" plus a non-empty outbox is how work still gets lost — so if anything
+              is unsent, this says so before they park the truck and close the app. */}
+          <UnsentWorkNotice />
         </main>
       ) : (
-        <div className="flex pb-40">
-          {/* ROUTE PANE — landscape on a genuinely wide handheld only. Hidden in portrait, where
-              the full route is reachable through the Route button above and the next few appear
-              inline as "Up next", so nothing is unreachable in either orientation. */}
-          <aside className="hidden w-72 shrink-0 border-r border-hairline bg-sunken px-2 py-3 md:landscape:block lg:w-80">
-            <RouteList stops={day.route} heading="Today’s route" variant="pane" />
-          </aside>
+        // ONE DRAFT PROVIDER around the stop's controls AND the action bar (TURF-013). The presets
+        // and the checklist are inputs to the completion payload, so all three must read the same
+        // draft — and it has to be persisted, because before this the state lived in `useState` in
+        // two separate components and evaporated on reload exactly like the completion did.
+        <VisitDraftProvider
+          visitId={current.visitId}
+          initialDoneScopeIds={current.scope.filter((item) => item.isDone).map((item) => item.id)}
+        >
+          {/* pb-52 (208px), not pb-40 (160px). MEASURED, not guessed: the action bar is 128px at
+              rest but 164px in the `rejected` state, which stacks a two-line message above a 64px
+              Call office / Clear row — so pb-40 clipped the bottom of the page content behind the
+              fixed bar in exactly the state where the crew most needs to read what is on screen. */}
+          <div className="flex pb-52">
+            {/* ROUTE PANE — landscape on a genuinely wide handheld only. Hidden in portrait, where
+                the full route is reachable through the Route button above and the next few appear
+                inline as "Up next", so nothing is unreachable in either orientation. */}
+            <aside className="hidden w-72 shrink-0 border-r border-hairline bg-sunken px-2 py-3 md:landscape:block lg:w-80">
+              <RouteList stops={day.route} heading="Today’s route" variant="pane" isRouteTail />
+            </aside>
 
-          <main id="field-main" className="min-w-0 flex-1 px-4 py-4 md:px-5">
-            <CurrentJobCard visit={day.currentVisit} />
+            <main id="field-main" className="min-w-0 flex-1 px-4 py-4 md:px-5">
+              <CurrentJobCard visit={current} />
 
-            <div className="mt-4 grid gap-4 xl:grid-cols-2">
-              {/* THE PAPER IN THE TRUCK — the same component the office record renders, at field
-                  density. A bright amber slab on a near-black screen: the loudest thing on the
-                  page, which is what a gate code and a dog warning need to be. */}
-              <StandingNotesPanel notes={day.currentVisit.crewNotes} density="field" />
+              <div className="mt-4 grid gap-4 xl:grid-cols-2">
+                {/* THE PAPER IN THE TRUCK — the same component the office record renders, at field
+                    density. A bright amber slab on a near-black screen: the loudest thing on the
+                    page, which is what a gate code and a dog warning need to be. */}
+                <StandingNotesPanel notes={current.crewNotes} density="field" />
 
-              <div className="space-y-4">
-                {day.currentVisit.scope.length > 0 ? (
-                  <ScopeChecklist
-                    visitId={day.currentVisit.visitId}
-                    items={day.currentVisit.scope}
-                  />
-                ) : null}
-                {day.currentVisit.lastVisit ? (
-                  <LastVisitCard lastVisit={day.currentVisit.lastVisit} />
-                ) : null}
+                <div className="space-y-4">
+                  {current.scope.length > 0 ? (
+                    <ScopeChecklist visitId={current.visitId} items={current.scope} />
+                  ) : null}
+                  {current.lastVisit ? <LastVisitCard lastVisit={current.lastVisit} /> : null}
+                </div>
               </div>
-            </div>
 
-            <div className="mt-5">
-              <NotePresets visitId={day.currentVisit.visitId} presets={day.notePresets} />
-            </div>
+              <div className="mt-5">
+                <NotePresets visitId={current.visitId} presets={day.notePresets} />
+              </div>
 
-            {/* Up next, inline. Load-bearing in portrait and on the phone, where the route pane
-                is not rendered — hidden only when the pane is actually visible. */}
-            <div className="mt-6 md:landscape:hidden">
-              <RouteList stops={upcoming.slice(0, 3)} heading="Up next" variant="list" />
-            </div>
+              {/* Up next, inline. Load-bearing in portrait and on the phone, where the route pane
+                  is not rendered — hidden only when the pane is actually visible.
 
-            <p className="mt-6 text-xs text-ink-subtle">
-              No pricing in the field view — the crew role cannot read customer financials. Times,
-              equipment and materials you record here are what the office costs the job from.
-            </p>
-          </main>
-        </div>
+                  `isRouteTail`: when this list is empty the crew is on their last stop, and the
+                  "you're done" copy has to say so if the outbox is not empty. A crew who parks the
+                  truck and closes the app on a full queue is how work still gets lost. */}
+              <div className="mt-6 md:landscape:hidden">
+                <RouteList
+                  stops={upcoming.slice(0, 3)}
+                  heading="Up next"
+                  variant="list"
+                  isRouteTail
+                />
+              </div>
+
+              <p className="mt-6 text-xs text-ink-subtle">
+                No pricing in the field view — the crew role cannot read customer financials. Times,
+                equipment and materials you record here are what the office costs the job from.
+              </p>
+            </main>
+          </div>
+
+          {/* THUMB ZONE. Fixed to the bottom in both orientations because the tablet is handheld,
+              not mounted. Complete carries the only hi-vis slab on the screen. */}
+          <VisitActionBar
+            visitId={current.visitId}
+            serverStatus={current.status}
+            assignedCrew={current.assignedCrew}
+            arrivalAtIso={current.arrivalAtIso}
+            presetLabelsById={presetLabelsById}
+            scopeLabelsById={scopeLabelsById}
+            scopeItemIds={current.scope.map((item) => item.id)}
+            isActionable
+          />
+        </VisitDraftProvider>
       )}
-
-      {/* THUMB ZONE. Fixed to the bottom in both orientations because the tablet is handheld,
-          not mounted. Complete carries the only hi-vis slab on the screen. */}
-      <VisitActionBar
-        visitId={day.currentVisit?.visitId ?? ''}
-        isActionable={day.currentVisit !== null}
-      />
     </>
   )
 }

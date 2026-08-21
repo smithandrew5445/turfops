@@ -5,4 +5,14 @@ export const brand = {
   name: 'TurfOps', // placeholder — will change
   legalName: 'TurfOps',
   supportEmail: 'support@example.com',
+  /**
+   * The number a crew radios when a write is permanently rejected (TURF-013).
+   *
+   * A `tel:` link, not an email address: the crew is standing at an address holding a tablet
+   * that has just told them the office refused their completion, and the only useful next step
+   * is a voice call. It lives here rather than in the component for the same reason the name
+   * does (ADR-0004) — it is one edit at launch, not a find-and-replace across error states.
+   */
+  officePhone: '+13175550188', // placeholder — will change
+  officePhoneLabel: '(317) 555-0188',
 } as const

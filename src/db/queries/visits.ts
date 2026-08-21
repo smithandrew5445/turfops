@@ -343,7 +343,16 @@ export async function getTodayForCrew(
       // of a crew turns a planning number into a stopwatch (CORRECTION 2).
       estimatedMinutes: current.estimatedServiceMinutes,
       startedAtLabel: current.arrivalAt === null ? null : formatTime(current.arrivalAt),
+      // The instant, alongside the label, because the completion payload needs a real timestamp
+      // and a formatted "9:22am" cannot be parsed back into one without inventing a zone
+      // (TURF-013). toISOString always carries 'Z', which is what the `instant` validator wants.
+      arrivalAtIso: current.arrivalAt === null ? null : current.arrivalAt.toISOString(),
       elapsedMinutes,
+      // Required by completeVisit and by visits_complete_requires_costing. Falls back to the
+      // viewer's crew label rather than empty: a completion with no crew is rejected at the
+      // boundary, and the crew standing there is the answer in every real case.
+      assignedCrew: current.assignedCrew ?? viewer.crewLabel ?? 'Unassigned',
+
       navigationHref: deriveNavigationHref(current),
       crewNotes: deriveCrewNotes(current),
       scope: deriveScope(current),

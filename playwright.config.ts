@@ -1,4 +1,18 @@
+import { loadEnvFile } from 'node:process'
 import { defineConfig, devices } from '@playwright/test'
+
+// LOADS .env INTO THE TEST PROCESS ITSELF.
+//
+// `next dev` reads .env for the app, but Playwright's own workers are a separate process and did not —
+// so `e2e/restore-visits.ts` (which snapshots and restores the seeded visit rows around the offline
+// spec) had no DATABASE_URL and failed to connect. Node's built-in `loadEnvFile` rather than a dotenv
+// dependency; wrapped because .env is legitimately absent in CI, where the variables are already set
+// in the environment.
+try {
+  loadEnvFile('.env')
+} catch {
+  // Already-set environment variables are the CI path. Nothing to do.
+}
 
 const PORT = 3000
 const BASE_URL = process.env.E2E_BASE_URL ?? `http://localhost:${PORT}`

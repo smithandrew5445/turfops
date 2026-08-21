@@ -76,7 +76,26 @@ export type CurrentVisit = {
   estimatedMinutes: number | null
   /** Null until the crew starts the visit. Rendered as a static string, not a live ticker. */
   startedAtLabel: string | null
+  /**
+   * The SAME instant as `startedAtLabel`, ISO with an offset, for the completion payload
+   * (TURF-013).
+   *
+   * Not redundant with the label, and not a formatting concern. `completeVisit` requires the real
+   * `arrivalAt` — the DB check `visits_complete_requires_costing` will not accept a completion
+   * without it, and `laborHours` is computed from the span. A formatted "9:22am" cannot be parsed
+   * back into an instant without inventing a date and a zone, and inventing a zone on a liability
+   * timestamp is the failure the `instant` validator in visits.schema.ts exists to prevent.
+   *
+   * It is a TIMESTAMP, not money: it passes `assertNoRestrictedFields` and there is still no field
+   * on this type able to hold a price.
+   */
+  arrivalAtIso: string | null
   elapsedMinutes: number | null
+  /**
+   * The crew this visit is assigned to, for the completion payload. Presentation-adjacent only —
+   * it never widens what is readable, which is `scope`'s job (src/db/queries/viewer.ts).
+   */
+  assignedCrew: string
   /** Geo URI for the native maps handoff — built by the query, not the component. */
   navigationHref: string
   crewNotes: readonly StandingCrewNote[]
