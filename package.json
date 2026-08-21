@@ -20,6 +20,7 @@
     "docker:up": "docker compose up"
   },
   "dependencies": {
+    "better-auth": "^1.7.1",
     "drizzle-orm": "^0.45.2",
     "next": "^16.3.1",
     "postgres": "^3.4.9",

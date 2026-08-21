@@ -2,6 +2,7 @@
 // the codebase: drizzle-kit needs a single schema entry, and ADR-0001's no-barrel rule
 // targets `domain/`, not the schema definition.
 
+export * from './auth'
 export * from './divisions'
 export * from './customers'
 export * from './properties'

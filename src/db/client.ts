@@ -1,6 +1,8 @@
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 
+import * as schema from './schema'
+
 // PORTABILITY BUDGET rule 1: a standard Postgres connection string and standard SQL through
 // Drizzle. No vendor-proprietary driver, no platform query layer — this connects identically
 // to a free tier, a $5/mo VPS, and a laptop. Changing hosts is changing DATABASE_URL.
@@ -27,5 +29,6 @@ function getSql() {
   return globalForDb.sql
 }
 
-// `bedrock` owns src/db/schema. Pass the schema object here once tables exist.
-export const db = drizzle(getSql())
+// The schema is passed so relational queries (`db.query.visits.findMany`) work; without it
+// only the SQL-builder API is available.
+export const db = drizzle(getSql(), { schema })
