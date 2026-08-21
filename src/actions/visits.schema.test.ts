@@ -63,6 +63,158 @@ describe('startVisitSchema', () => {
     expect(result.success).toBe(false)
   })
 
+  it('accepts an explicit non-UTC offset and normalises it to the same instant', () => {
+    const result = startVisitSchema.safeParse({
+      ...valid,
+      arrivalAt: '2026-01-15T04:30:00-05:00',
+    })
+    expect(result.success).toBe(true)
+    if (!result.success) return
+    expect(result.data.arrivalAt.toISOString()).toBe('2026-01-15T09:30:00.000Z')
+  })
+
+  it('accepts fractional seconds, which toISOString() always emits', () => {
+    const result = startVisitSchema.safeParse({ ...valid, arrivalAt: '2026-01-15T04:30:00.123Z' })
+    expect(result.success).toBe(true)
+  })
+
+  it('accepts a timestamp without seconds', () => {
+    expect(startVisitSchema.safeParse({ ...valid, arrivalAt: '2026-01-15T04:30Z' }).success).toBe(
+      true,
+    )
+  })
+})
+
+// redline finding 13. `instant` was `z.coerce.date()`, which calls `new Date(value)` and applies
+// the SERVER's timezone to any string lacking an offset. The same submitted value then means
+// different instants in development and on a UTC host:
+//
+//   TZ=America/Chicago   new Date('2026-01-15 04:30')  ->  2026-01-15T10:30:00Z
+//   TZ=UTC               new Date('2026-01-15 04:30')  ->  2026-01-15T04:30:00Z
+//
+// Arrival and departure on a snow visit ARE the liability documentation. A six-hour error
+// decided by an environment variable is worse than a missing timestamp, because it looks
+// authoritative in a dispute. The boundary now rejects anything ambiguous.
+describe('instant — the offset must be explicit (liability timestamps)', () => {
+  const base = { visitId: VISIT_ID, idempotencyKey: KEY }
+
+  const AMBIGUOUS = [
+    // Space-separated, no offset — the shape a datetime-local input or a hand-built payload sends.
+    '2026-01-15 04:30',
+    '2026-01-15 04:30:00',
+    // ISO-shaped but offset-less. `new Date` treats this as LOCAL time, unlike a date-only string.
+    '2026-01-15T04:30',
+    '2026-01-15T04:30:00',
+    '2026-01-15T04:30:00.000',
+    // Date-only: no time at all, silently midnight.
+    '2026-01-15',
+    // Implementation-defined `Date` parsing that happened to work.
+    'January 15, 2026 4:30 AM',
+    '1/15/2026',
+    'Thu Jan 15 2026 04:30:00 GMT-0500',
+  ]
+
+  it('rejects every offset-less or locale-shaped form', () => {
+    for (const arrivalAt of AMBIGUOUS) {
+      const result = startVisitSchema.safeParse({ ...base, arrivalAt })
+      expect(result.success, arrivalAt).toBe(false)
+      if (result.success) return
+      expect(fieldError(result).arrivalAt, arrivalAt).toMatch(/ISO 8601/)
+    }
+  })
+
+  it('is immune to the server timezone, which the old coercion was not', () => {
+    // Parsed under two hostile server zones; an explicit offset must yield one instant.
+    const original = process.env.TZ
+    const results: string[] = []
+    try {
+      for (const zone of ['UTC', 'America/Chicago', 'Asia/Tokyo']) {
+        process.env.TZ = zone
+        const result = startVisitSchema.safeParse({ ...base, arrivalAt: '2026-01-15T04:30:00Z' })
+        expect(result.success, zone).toBe(true)
+        if (!result.success) return
+        results.push(result.data.arrivalAt.toISOString())
+      }
+    } finally {
+      process.env.TZ = original
+    }
+    expect(new Set(results).size).toBe(1)
+    expect(results[0]).toBe('2026-01-15T04:30:00.000Z')
+  })
+
+  it('rejects a number, so an accidental epoch cannot bypass the offset rule', () => {
+    // z.coerce.date() accepted 1768451400000 and produced a valid Date. A client sending epoch
+    // millis is a contract mismatch we want reported, not silently honoured.
+    expect(startVisitSchema.safeParse({ ...base, arrivalAt: 1768451400000 }).success).toBe(false)
+  })
+
+  it('rejects a Date object, because a Server Action argument is serialized input', () => {
+    expect(startVisitSchema.safeParse({ ...base, arrivalAt: new Date() }).success).toBe(false)
+  })
+
+  it('rejects a well-formed timestamp for a date that does not exist', () => {
+    // The regex cannot catch this; the parse step must.
+    const result = startVisitSchema.safeParse({ ...base, arrivalAt: '2026-02-30T04:30:00Z' })
+    expect(result.success).toBe(false)
+  })
+
+  it('accepts an overnight push whose offset crosses into the next UTC day', () => {
+    // 8:30pm EST on the 15th IS 2026-01-16T01:30Z. An earlier version of this validation
+    // compared the parsed UTC day back to the submitted day and rejected exactly this — the
+    // overnight snow work the rule exists to protect. Both directions across midnight.
+    for (const [arrivalAt, expected] of [
+      ['2026-01-15T20:30:00-05:00', '2026-01-16T01:30:00.000Z'],
+      ['2026-01-15T02:30:00+09:00', '2026-01-14T17:30:00.000Z'],
+    ] as const) {
+      const result = startVisitSchema.safeParse({ ...base, arrivalAt })
+      expect(result.success, arrivalAt).toBe(true)
+      if (!result.success) return
+      expect(result.data.arrivalAt.toISOString()).toBe(expected)
+    }
+  })
+
+  it('accepts Feb 29 in a leap year and rejects it otherwise', () => {
+    expect(startVisitSchema.safeParse({ ...base, arrivalAt: '2028-02-29T04:30:00Z' }).success).toBe(
+      true,
+    )
+    expect(startVisitSchema.safeParse({ ...base, arrivalAt: '2026-02-29T04:30:00Z' }).success).toBe(
+      false,
+    )
+  })
+
+  it('rejects an out-of-range time component', () => {
+    for (const arrivalAt of ['2026-01-15T25:30:00Z', '2026-01-15T04:61:00Z']) {
+      expect(startVisitSchema.safeParse({ ...base, arrivalAt }).success, arrivalAt).toBe(false)
+    }
+  })
+
+  it('rejects trailing junk after a valid timestamp', () => {
+    expect(
+      startVisitSchema.safeParse({ ...base, arrivalAt: '2026-01-15T04:30:00Z; DROP TABLE' })
+        .success,
+    ).toBe(false)
+  })
+
+  it('tolerates surrounding whitespace, which a copy-paste introduces', () => {
+    const result = startVisitSchema.safeParse({ ...base, arrivalAt: '  2026-01-15T04:30:00Z  ' })
+    expect(result.success).toBe(true)
+  })
+
+  it('applies the same rule to departure, not just arrival', () => {
+    // A completed snow visit's departure is half the liability record. The rule must not be
+    // enforced on one timestamp and forgotten on the other.
+    const result = completeVisitSchema.safeParse({
+      ...base,
+      assignedCrew: 'Crew A',
+      arrivalAt: '2026-01-15T04:30:00Z',
+      departureAt: '2026-01-15 05:30',
+      laborHours: '1.0',
+    })
+    expect(result.success).toBe(false)
+    if (result.success) return
+    expect(fieldError(result).departureAt).toMatch(/ISO 8601/)
+  })
+
   it('rejects a completely non-object payload', () => {
     for (const payload of [null, undefined, 'string', 42, []]) {
       expect(startVisitSchema.safeParse(payload).success).toBe(false)

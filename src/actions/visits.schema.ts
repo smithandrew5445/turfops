@@ -34,13 +34,67 @@ const calendarDate = z
   }, 'That date does not exist.')
 
 /**
- * A timestamptz arriving from a form or a fetch. Accepts an ISO 8601 string only — a bare
- * 'YYYY-MM-DD HH:mm' has no offset, and guessing one is how a 4am snow event lands on the wrong
- * day. The field screen sends `new Date().toISOString()`.
+ * A timestamptz arriving from a form or a fetch. **The offset must be explicit.**
+ *
+ * NOT `z.coerce.date()`. That calls `new Date(value)`, which accepts an offset-less string and
+ * silently applies the SERVER's timezone:
+ *
+ *   TZ=America/Chicago   new Date('2026-01-15 04:30')  ->  2026-01-15T10:30:00Z
+ *   TZ=UTC               new Date('2026-01-15 04:30')  ->  2026-01-15T04:30:00Z
+ *
+ * The same submitted string therefore means different instants in development and on a UTC
+ * host — a six-hour swing decided by an environment variable. It also accepted
+ * '1/15/2026' and 'January 15, 2026 4:30 AM' through implementation-defined `Date` parsing.
+ *
+ * This matters most where it is least recoverable. Arrival and departure times on a snow visit
+ * ARE the liability documentation (CLAUDE.md § Domain rules): when a customer claims a fall at
+ * 6am, the record of when the lot was cleared is the evidence, and an hours-off timestamp is
+ * worse than a missing one because it looks authoritative. Rejecting the ambiguous input is the
+ * only safe direction — a crew tablet always has an offset to send, and a caller that omits one
+ * has a bug we want to hear about at the boundary rather than in a deposition.
+ *
+ * The field app sends `new Date().toISOString()`, which always carries 'Z'.
  */
-const instant = z.coerce
-  .date()
-  .refine((value) => !Number.isNaN(value.getTime()), 'That is not a valid time.')
+const ISO_INSTANT =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/
+
+const instant = z
+  .string({ message: 'That time is missing.' })
+  .trim()
+  .transform((value, context) => {
+    const match = ISO_INSTANT.exec(value)
+    if (match === null) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Send a full ISO 8601 timestamp with a UTC offset, e.g. 2026-01-15T04:30:00Z.',
+      })
+      return z.NEVER
+    }
+
+    // `Date` does not reject an unreal date — it ROLLS OVER. '2026-02-30T04:30:00Z' becomes
+    // March 2nd, so a typo would file the liability record on a day the crew was not there.
+    // The components are checked directly rather than by comparing the parsed UTC day back to
+    // the submitted one: an 8:30pm EST snow push is legitimately '2026-01-15T20:30:00-05:00',
+    // which IS 2026-01-16 in UTC, and a same-day comparison would reject exactly the overnight
+    // work this validation exists to protect.
+    const [, year, month, day, hour, minute, second = '0'] = match
+    const inRange =
+      Number(month) >= 1 &&
+      Number(month) <= 12 &&
+      Number(day) >= 1 &&
+      Number(day) <= new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate() &&
+      Number(hour) <= 23 &&
+      Number(minute) <= 59 &&
+      // 60 is a leap second, which `Date` silently rolls into the next minute.
+      Number(second) <= 59
+
+    const parsed = new Date(value)
+    if (!inRange || Number.isNaN(parsed.getTime())) {
+      context.addIssue({ code: 'custom', message: 'That is not a valid time.' })
+      return z.NEVER
+    }
+    return parsed
+  })
 
 /**
  * A trimmed, non-empty string. Trimming BEFORE the length check, because "   " is a blank crew
