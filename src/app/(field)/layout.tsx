@@ -7,8 +7,17 @@ import type { Metadata, Viewport } from 'next'
 // Server Component — the shell is a class name and a viewport declaration.
 //
 // TODO(TURF-011): requireRole('crew', 'office') here. A working owner runs a route, so office
-// is allowed in (src/lib/auth/route-policy.ts), but the reads below still strip financial
-// fields for the crew role via stripRestrictedFields.
+// is allowed in (src/lib/auth/route-policy.ts).
+//
+// WHAT KEEPS MONEY OFF THIS SCREEN — three mechanisms, none of them this layout:
+//   1. src/db/queries/todays-route.ts omits the money COLUMN from the SELECT for a viewer
+//      without `financials:read`. An unread column cannot leak.
+//   2. `FieldDay` (src/components/field/field-view-model.ts) has no field able to hold money,
+//      so adding one is a type error, not a review catch.
+//   3. src/db/queries/visits.ts calls assertNoRestrictedFields on the assembled payload before
+//      returning it — the runtime backstop for the two static guarantees above.
+// This layout is a class name and a viewport; it enforces nothing and must not be read as if
+// it did.
 
 export const metadata: Metadata = {
   // The crew installs this to the home screen; the short title is what fits under the icon.

@@ -209,9 +209,9 @@ export function visitScopeFor(
 //
 // Two layers, both cheap:
 //   1. an explicit list of known money columns from bedrock's schema, and
-//   2. a substring pattern, so a column added later is caught before anyone remembers this
-//      file exists. False positives fail closed (a field is hidden), which is the safe
-//      direction to be wrong in.
+//   2. a NAME RULE (unit suffix + whole-segment money vocabulary), so a column added later is
+//      caught before anyone remembers this file exists. See the long note above
+//      isRestrictedFinancialField for why this is not the substring match it used to be.
 // Money is MICRODOLLARS (`bigint`, 1 dollar = 1_000_000n) — see src/lib/money.ts. The
 // legacy `*Cents` spellings stay listed deliberately: they cost nothing, and a stale query
 // or a seed script still using the old name must not become a redaction hole.
@@ -239,12 +239,76 @@ const RESTRICTED_FIELD_NAMES: readonly string[] = [
   'invoice_delivery_method',
 ]
 
-const RESTRICTED_FIELD_PATTERN =
-  /(revenue|pricing|price|cost|margin|profit|invoice|billing|balance|payment|amount|total|subtotal|micros|cents)/i
+// WHY THIS IS NOT A SUBSTRING MATCH.
+//
+// It used to be: /(revenue|price|cost|...|total|...)/i tested against the raw field name. That
+// matched `totalStops` — the crew screen's "Stop 3 of 11" counter — so the stripper would have
+// silently deleted the stop count and the tripwire would have thrown on every field render.
+// "False positives fail closed" is only true when the field is genuinely unused; a false
+// positive on a REQUIRED crew field breaks the screen, which is not a safe direction to be
+// wrong in. So the heuristic is narrowed to two rules that money obeys and counters do not:
+//
+//   1. A unit suffix. Every money column in this schema ends in `Micros` / `_micros` (and the
+//      legacy `Cents` / `_cents`). This is the rule that catches a column added next year.
+//   2. A whole-SEGMENT match against money vocabulary. `unitPrice` splits to [unit, price];
+//      `totalStops` splits to [total, stops]. Segment matching, not substring, is what keeps
+//      `stops` from being read as part of a money word.
+//
+// `total` / `subtotal` are money words only in TRAILING position (`lineTotal`, `grandTotal`,
+// `invoiceTotal`), because in leading position they are quantifiers (`totalStops`,
+// `totalMinutes`). That distinction is the whole of finding 15.
+
+/** Money vocabulary, matched as a whole identifier segment in any position. */
+const MONEY_SEGMENTS: ReadonlySet<string> = new Set([
+  'revenue',
+  'pricing',
+  'price',
+  'prices',
+  'cost',
+  'costs',
+  'rate',
+  'rates',
+  'margin',
+  'profit',
+  'invoice',
+  'invoices',
+  'billing',
+  'billed',
+  'balance',
+  'payment',
+  'payments',
+  'amount',
+  'fee',
+  'fees',
+  'micros',
+  'cents',
+])
+
+/** Money vocabulary that only reads as money in TRAILING position. See the note above. */
+const TRAILING_ONLY_MONEY_SEGMENTS: ReadonlySet<string> = new Set(['total', 'totals', 'subtotal'])
+
+/** `revenueMicros`, `revenue_micros`, `totalCents` — the unit suffix, the durable rule. */
+const MONEY_UNIT_SUFFIX = /(micros|cents)$/i
+
+/** Split `perSqFtRateMicros` / `per_inch_price_micros` into lowercase segments. */
+function identifierSegments(fieldName: string): string[] {
+  return fieldName
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .split(/[^a-zA-Z0-9]+|\s+/)
+    .filter((part) => part !== '')
+    .map((part) => part.toLowerCase())
+}
 
 export function isRestrictedFinancialField(fieldName: string): boolean {
   if (RESTRICTED_FIELD_NAMES.includes(fieldName)) return true
-  return RESTRICTED_FIELD_PATTERN.test(fieldName)
+  if (MONEY_UNIT_SUFFIX.test(fieldName)) return true
+
+  const segments = identifierSegments(fieldName)
+  if (segments.some((segment) => MONEY_SEGMENTS.has(segment))) return true
+
+  const last = segments[segments.length - 1]
+  return last !== undefined && TRAILING_ONLY_MONEY_SEGMENTS.has(last)
 }
 
 // A role that may read financials sees everything; anyone else gets the field removed.
@@ -274,13 +338,21 @@ function strip(value: unknown, depth: number): unknown {
 // A tripwire, not a filter. Reaching this means a read path forgot to redact, which is a
 // programming bug — so it throws and reaches an error boundary rather than returning a
 // Result the caller might ignore (ADR-0003 § 2).
+//
+// WIRED AT: src/db/queries/visits.ts (getTodayForCrew), the only crew read boundary in the app.
+// The preferred fix when this throws is to stop SELECTING the column for a viewer without
+// `financials:read` — see the conditional column spread in src/db/queries/todays-route.ts and
+// src/db/queries/property-activity.ts. An unread column cannot leak, and it does not cost a
+// recursive walk on every render. stripRestrictedFields is the fallback for a payload whose
+// shape you do not control (a vendor response, a generic serializer).
 export function assertNoRestrictedFields(role: Role, payload: unknown): void {
   if (can(role, 'financials:read') && can(role, 'pricing:read')) return
   const found = findRestricted(payload, 0)
   if (found) {
     throw new Error(
       `Financial field "${found}" was about to be sent to role "${role}". ` +
-        'Wrap the read in stripRestrictedFields(). See docs/security-baseline.md.',
+        'Omit the column from the SELECT for a viewer without financials:read, or redact with ' +
+        'stripRestrictedFields(). See docs/security-baseline.md § 1.',
     )
   }
 }

@@ -258,6 +258,100 @@ describe('isRestrictedFinancialField', () => {
     expect(isRestrictedFinancialField('per_inch_price_micros')).toBe(true)
     expect(isRestrictedFinancialField('perSqFtRateMicros')).toBe(true)
   })
+
+  // -------------------------------------------------------------------------
+  // FINDING 15: the substring match was the bug.
+  // -------------------------------------------------------------------------
+
+  // The pattern used to be a raw substring test including /total/, so it matched `totalStops`
+  // — the crew screen's REQUIRED "Stop 3 of 11" counter. That made the whole redaction layer
+  // unwireable: the tripwire would throw on every field render and the stripper would silently
+  // delete the stop count. A false positive is only "safe" on a field nobody needs.
+  //
+  // This is the FieldDay key set from src/components/field/field-view-model.ts, flattened. If
+  // any name here starts being restricted, the crew screen breaks — so it is asserted, not
+  // reviewed.
+  const CREW_SCREEN_FIELDS = [
+    // FieldDay
+    'dayLabel',
+    'crewLabel',
+    'sequence',
+    'totalStops',
+    'remainingStops',
+    'paceLabel',
+    'isAheadOfPace',
+    'currentVisit',
+    'route',
+    'notePresets',
+    // RouteStop
+    'visitId',
+    'addressLine1',
+    'serviceLabel',
+    'division',
+    'status',
+    'contextLabel',
+    'skipLabel',
+    // CurrentVisit
+    'propertyId',
+    'city',
+    'serviceType',
+    'estimatedMinutes',
+    'startedAtLabel',
+    'elapsedMinutes',
+    'navigationHref',
+    'crewNotes',
+    'scope',
+    'lastVisit',
+    // ScopeItem / StandingCrewNote / LastVisitContext / preset
+    'id',
+    'label',
+    'qualifier',
+    'isDone',
+    'body',
+    'flag',
+    'dateLabel',
+    'crewNote',
+    'photos',
+    'url',
+    'alt',
+    // Other legitimate non-money names a naive pattern would eat.
+    'totalMinutes',
+    'stopCount',
+    'accumulationInches',
+    'materialsUsed',
+    'equipmentUsed',
+    'laborHours',
+  ]
+  for (const field of CREW_SCREEN_FIELDS) {
+    it(`does not restrict the legitimate crew-screen field ${field}`, () => {
+      expect(isRestrictedFinancialField(field)).toBe(false)
+    })
+  }
+
+  it('still restricts `total` in TRAILING position, where it does mean money', () => {
+    // The distinction the fix rests on: leading `total` quantifies, trailing `total` is a sum.
+    expect(isRestrictedFinancialField('lineTotal')).toBe(true)
+    expect(isRestrictedFinancialField('grandTotal')).toBe(true)
+    expect(isRestrictedFinancialField('invoice_total')).toBe(true)
+    expect(isRestrictedFinancialField('subtotal')).toBe(true)
+  })
+
+  it('restricts on the unit suffix, the rule that survives a vocabulary miss', () => {
+    // Even a money column whose name contains no money WORD is caught, because every money
+    // column in this schema carries the unit.
+    expect(isRestrictedFinancialField('mulchDeliveryMicros')).toBe(true)
+    expect(isRestrictedFinancialField('seasonal_flat_cents')).toBe(true)
+  })
+
+  it('restricts a money word as a whole segment in any position', () => {
+    expect(isRestrictedFinancialField('unitPrice')).toBe(true)
+    expect(isRestrictedFinancialField('priceBookId')).toBe(true)
+    expect(isRestrictedFinancialField('hourly_rate')).toBe(true)
+    expect(isRestrictedFinancialField('marginPct')).toBe(true)
+    expect(isRestrictedFinancialField('profitPerHour')).toBe(true)
+    expect(isRestrictedFinancialField('billingEmail')).toBe(true)
+    expect(isRestrictedFinancialField('amountDue')).toBe(true)
+  })
 })
 
 describe('stripRestrictedFields', () => {

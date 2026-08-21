@@ -76,16 +76,53 @@ This is not a comment. It is enforced by:
    permission, so a caller cannot forget to filter. A crew session with no crew assignment or
    no resolved date gets `{ kind: 'none' }` — never `all`. Failing open there would hand a
    tablet the entire route book.
-3. **Field redaction, `stripRestrictedFields()`** — row scoping is not enough. A crew member
-   legitimately reads a visit on their route, and that same row carries `revenue_micros` and
-   `labor_cost_micros`. Selecting the row is allowed; letting those columns reach the device
-   is not. Redaction is recursive (a visit nests a property which nests a customer with
-   `terms`) and matches both an explicit column list and a pattern
-   (`/revenue|price|cost|margin|profit|invoice|billing|micros|cents|.../i`), so a money column
-   added next year is caught before anyone remembers the file exists. False positives hide a
-   field — the safe direction to be wrong in.
-   `assertNoRestrictedFields()` is the tripwire: it **throws** (ADR-0003 § 2 — a forgotten
-   redaction is a bug, not an expected failure).
+3. **Column omission at the query, then a runtime tripwire.** Row scoping is not enough. A crew
+   member legitimately reads a visit on their route, and that same row carries `revenue_micros`
+   and `labor_cost_micros`. Selecting the row is allowed; letting those columns reach the device
+   is not. Three layers, in the order they fire:
+
+   **(a) The money columns are never SELECTed for a viewer without `financials:read`.** This is
+   the primary control and the cheapest one — an unread column cannot leak. See the conditional
+   column spread in `src/db/queries/todays-route.ts` (`ROUTE_MONEY_COLUMNS`) and
+   `src/db/queries/property-activity.ts` (`VISIT_MONEY_COLUMNS`). Money keys are typed
+   **optional and absent, not null**, so they cannot reach an RSC payload at all. This matters
+   more than it looks: a Server Component that *renders* a subset still **serializes the whole
+   object**, so an unrendered money column is still a money column shipped to a tablet.
+
+   **(b) The crew view model has no field able to hold money.** `FieldDay`
+   (`src/components/field/field-view-model.ts`) declares no revenue, price, rate, invoice, or
+   labor-cost field, so adding one is a compile error rather than a review catch.
+
+   **(c) `assertNoRestrictedFields()`, wired at the crew read boundary.** (a) and (b) are both
+   static: (a) is a conditional spread a refactor can flatten, and (b) only constrains code the
+   compiler sees — a `...row` spread, a `Record<string, unknown>`, or an `as` cast walks past it.
+   So `getTodayForCrew()` in `src/db/queries/visits.ts` asserts on the assembled payload as its
+   last statement before returning. It **throws** (ADR-0003 § 2 — a forgotten redaction is a bug,
+   not an expected failure). `stripRestrictedFields()` remains the filtering counterpart for a
+   payload whose shape we do not control.
+
+   **Why a throw is acceptable on a crew screen.** ADR-0003 § 3 says field failures queue rather
+   than fail — but § 3 governs a crew's *write* on a dead connection, not a server-side
+   programming bug. There is no honest degraded rendering of "we assembled a payload containing
+   the customer's revenue". The cost of throwing is an error boundary with a retry
+   (`src/app/(field)/today/error.tsx`); the cost of not throwing is per-job revenue on a tablet,
+   which `CLAUDE.md` makes office-only forever. That trade only holds because the assertion
+   cannot fire on well-formed data — see the name rule below.
+
+   **The name rule, and why it is not a substring match.** A money field is recognised by an
+   explicit column list, plus a **unit suffix** (`/(micros|cents)$/i` — every money column in
+   this schema carries the unit), plus **whole-segment** money vocabulary (`unitPrice` splits to
+   `[unit, price]`, so `stops` can never be read as part of a money word).
+   `total`/`subtotal` count only in **trailing** position (`lineTotal` is a sum; `totalStops` is
+   a quantifier).
+
+   > The pattern was previously a raw substring match including `/total/`, which matched
+   > **`totalStops`** — the crew screen's required "Stop 3 of 11" counter. That made the entire
+   > redaction layer unwireable: the tripwire would have thrown on every field render and the
+   > stripper would have silently deleted the stop count. **"False positives fail closed" is only
+   > true for a field nobody needs.** The full `FieldDay` key set is now asserted
+   > non-restricted by test (`src/lib/auth/roles.test.ts`), so this class of breakage is caught
+   > in CI rather than on a tablet at 6am.
 
 Money is **microdollars** (`bigint`, 1 dollar = `1_000_000n`) per `src/lib/money.ts`. Both
 the `*Micros` and legacy `*Cents` spellings stay in the restricted list: a stale query using
@@ -266,14 +303,26 @@ Non-negotiable. `sentinel` **will not sign off** without these:
 
 Stated plainly, per `sentinel`'s non-negotiable #5.
 
-**Verified in this pass:** the role model and its invariants (345 passing unit tests
-including the full role × permission denial matrix); that removing any guard fails the suite
+**Verified in this pass:** the role model and its invariants (637 passing unit tests including
+the full role × permission denial matrix); that removing any guard fails the suite
 (mutation-tested — deleting the permission check breaks 17 tests); `tsc --noEmit` and
 `eslint` clean; no secret present in the repository; `.env` gitignored and `.env.example`
 placeholder-only.
 
+**Verified for § 1 layer 3 specifically, by mutation, not by reading:**
+
+- Deleting `assertNoRestrictedFields(viewer.role, day)` from `getTodayForCrew()` fails
+  `src/db/queries/visits.redaction.test.ts` → "throws when the assembled crew payload carries a
+  money field". The wiring is therefore load-bearing rather than decorative.
+- Restoring the old substring pattern in `isRestrictedFinancialField()` fails two tests in the
+  same file ("does not throw on totalStops…", "does not throw on a fully populated day…"),
+  confirming both that finding 15 was real and that the fix is what prevents it.
+- A crew payload carrying money throws; the same payload for an `office` viewer does not.
+
 **NOT verified:** that Better Auth behaves as configured (not installed); that any Server
 Action calls these guards (no Actions exist yet); that RLS matches this model (not written);
-that a backup can be restored (no backups exist). Nothing above should be read as a claim
-that the running application is secure — it is a claim that the policy layer is correct and
-tested.
+that a backup can be restored (no backups exist); that the *row query* omits money columns
+against a real database — `todays-route.ts` needs Postgres, so its conditional column spread is
+verified by reading and by the mapper-level assertion, not by execution. Nothing above should be
+read as a claim that the running application is secure — it is a claim that the policy layer is
+correct and tested.

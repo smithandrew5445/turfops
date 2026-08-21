@@ -13,8 +13,9 @@
 
 import 'server-only'
 
-import type { Role } from '@/lib/auth'
-import type { VisitScope } from '@/lib/auth'
+import { assertNoRestrictedFields } from '@/lib/auth'
+
+import type { ScopedViewer } from './viewer'
 import {
   businessLocalDate,
   formatMinutes,
@@ -293,7 +294,7 @@ export type GetTodayForCrewDeps = {
  * tablet supplying its own date could ask for a different day's route.
  */
 export async function getTodayForCrew(
-  viewer: { role: Role; scope: VisitScope; crewLabel?: string },
+  viewer: ScopedViewer,
   deps: GetTodayForCrewDeps = {},
 ): Promise<FieldDay> {
   // businessLocalDate, NOT toISOString().slice(0,10): the latter is UTC, so from 8pm Eastern
@@ -353,7 +354,7 @@ export async function getTodayForCrew(
   const { paceLabel, isAheadOfPace } = derivePace(stops)
   const remaining = stops.filter((s) => s.status === 'scheduled' || s.status === 'in_progress').length
 
-  return {
+  const day: FieldDay = {
     dayLabel: formatWeekday(parseCalendarDate(localDate)),
     crewLabel: viewer.crewLabel ?? current?.assignedCrew ?? 'Unassigned',
     sequence: current?.sequence ?? stops.length,
@@ -365,4 +366,31 @@ export async function getTodayForCrew(
     route,
     notePresets: NOTE_PRESETS,
   }
+
+  // THE TRIPWIRE, AT THE ONLY CREW READ BOUNDARY THERE IS.
+  //
+  // Two things already stop money reaching a tablet: todays-route.ts omits the money COLUMN
+  // from the SELECT for a viewer without `financials:read`, and `FieldDay` has no field able to
+  // hold a price. Both are good. Neither is checked at runtime — the first is a conditional
+  // spread a refactor can flatten, and the second only constrains code that TypeScript sees
+  // (a `...stop` spread, a `Record<string, unknown>`, or a later `any` walks past it). This is
+  // the third layer: it inspects the object actually being handed to the render.
+  //
+  // WHY HERE. This is the last statement before the assembled payload leaves server code for
+  // an RSC serialization, and it is the ONLY function the field page calls. One call site
+  // covers every crew read of the day; putting it in the page instead would need re-adding on
+  // every future field route.
+  //
+  // WHY A THROW IS THE RIGHT CALL DESPITE ADR-0003 § 3. Field-app failures queue rather than
+  // fail — but § 3 is about a crew's WRITE on a dead connection, not about a server-side
+  // programming bug. This is § 2: a leak here means a read path is wrong, and there is no
+  // honest degraded rendering of "we assembled a payload containing the customer's revenue".
+  // The cost of throwing is a crew seeing /today/error.tsx with a retry; the cost of not
+  // throwing is per-job revenue on a tablet screen, which CLAUDE.md makes office-only forever
+  // and which cannot be un-seen. The false-positive class that made this dangerous — the old
+  // substring pattern matching `totalStops` — is fixed in roles.ts, and the full FieldDay key
+  // set is asserted clean by test, so this cannot throw on well-formed data.
+  assertNoRestrictedFields(viewer.role, day)
+
+  return day
 }

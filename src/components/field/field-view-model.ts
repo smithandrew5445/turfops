@@ -4,10 +4,17 @@ import type { ServiceType, StandingCrewNote, VisitStatus } from '@/components/of
 //
 // Note what is ABSENT and cannot be added: there is no revenue, price, rate, invoice, labor
 // cost or customer-terms field anywhere in this file. That is not an oversight to be filled in
-// later — crew must not read financials (docs/standards.md § Security, TURF-011), and
-// src/lib/auth/roles.ts enforces it server-side via stripRestrictedFields. Omitting the fields
-// from the view model makes "no pricing in the field view" a TYPE ERROR to violate rather than
-// a rule someone remembers.
+// later — crew must not read financials (docs/standards.md § Security, TURF-011).
+//
+// THIS FILE IS THE TYPE-LEVEL LAYER, and it is the one that does the most work: omitting the
+// fields makes "no pricing in the field view" a TYPE ERROR to violate rather than a rule someone
+// remembers. Two runtime layers sit under it, because a type only constrains code the compiler
+// sees — a `...row` spread, a `Record<string, unknown>`, or an `as` cast walks straight past it:
+//   - src/db/queries/todays-route.ts omits the money COLUMN from the SELECT for a viewer
+//     without `financials:read`, so the value is never fetched.
+//   - src/db/queries/visits.ts calls assertNoRestrictedFields on the assembled `FieldDay`
+//     before returning it, which throws if either of the above is ever broken.
+// See docs/security-baseline.md § 1.
 //
 // TODO(TURF-007): src/db/queries/visits.ts returns this, scoped to
 // { kind: 'assigned_today', assignedCrew, localDate } from visitScopeFor(). Delete the
