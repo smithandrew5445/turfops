@@ -354,11 +354,34 @@ describe('isRestrictedFinancialField', () => {
       'laborRate',
       'equipmentRate',
       'dailyRate',
+      'baseRate',
+      'minimumRate',
+      'contractRate',
+      'tripRate',
+      'callOutRate',
+      'manHourRate',
+      // Per QUANTITY SOLD — the rates this trade actually quotes. `perSqFtRate` escaped the first
+      // version of the qualifier list, which is the worst possible miss: per-square-foot pricing
+      // at ~$0.0035/sq ft is the reason money is microdollars at all (ADR-0005). Both spellings,
+      // because the segment splitter breaks `perSqFtRate` into [per, sq, ft, rate].
+      'perSqFtRate',
+      'sqFtRate',
+      'per_sq_ft_rate',
+      'sqftRate',
+      'yardRate',
+      'tonRate',
+      'bagRate',
+      'acreRate',
     ]) {
       expect(isRestrictedFinancialField(money), money).toBe(true)
     }
     for (const physical of ['applicationRate', 'spreadRate', 'snowfallRate', 'meltRate']) {
       expect(isRestrictedFinancialField(physical), physical).toBe(false)
+    }
+    // Adding sq/ft as money-rate qualifiers must not claim an AREA. These carry no `rate`
+    // segment, so the qualifier rule never fires on them.
+    for (const area of ['turfAreaSqft', 'areaSqFt', 'sqFtLabel']) {
+      expect(isRestrictedFinancialField(area), area).toBe(false)
     }
   })
 

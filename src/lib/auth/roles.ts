@@ -316,23 +316,55 @@ const TRAILING_ONLY_MONEY_SEGMENTS: ReadonlySet<string> = new Set(['total', 'tot
  * decides: a rate charged per unit of TIME or per JOB EVENT is a billing rate.
  */
 const MONEY_RATE_QUALIFIERS: ReadonlySet<string> = new Set([
+  // Per unit of time
   'hourly',
   'hour',
+  'hours',
   'daily',
   'day',
   'monthly',
   'seasonal',
   'season',
+  'annual',
+  'yearly',
+  // Per job event
   'push',
   'inch',
   'visit',
+  'trip',
+  'call',
+  'callout',
   'unit',
   'flat',
+  'base',
+  'minimum',
+  'contract',
+  // Per quantity of work SOLD. These are the rates this trade actually quotes — per-square-foot
+  // pricing around $0.0035/sq ft is the reason money is microdollars at all (ADR-0005), and
+  // `perSqFtRate` escaped the first version of this qualifier list entirely.
+  // Both spellings, because the segment splitter breaks `perSqFtRate` into [per, sq, ft, rate] —
+  // 'sqft' alone matches only the already-joined `sqftRate`.
+  'sqft',
+  'sq',
+  'ft',
+  'sf',
+  'yard',
+  'yards',
+  'yd',
+  'ton',
+  'tons',
+  'bag',
+  'bags',
+  'acre',
+  'acres',
+  // Per resource billed
   'labor',
   'labour',
   'crew',
   'equipment',
   'truck',
+  'man',
+  'worker',
 ])
 
 /** `revenueMicros`, `revenue_micros`, `totalCents` — the unit suffix, the durable rule. */
