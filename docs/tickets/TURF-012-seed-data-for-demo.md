@@ -1,7 +1,7 @@
 # TURF-012: Seed data for portfolio demo
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: done — 70 visits, idempotent, executed against real Postgres
 Size: S
 
 ## Why

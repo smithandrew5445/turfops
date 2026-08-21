@@ -1,7 +1,7 @@
 # TURF-006: Property details screen (office view)
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: partial — screen and query seam ship, 28 tests; contact fields unselected, no edit path (TURF-023)
 Size: L
 
 ## Why

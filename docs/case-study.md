@@ -191,6 +191,65 @@ a server-rendered route sheet disagree with itself after hydration. (ADR-0010.)
 
 ---
 
+---
+
+## The review loop found bugs in its own bug fixes. Twice.
+
+This is the part I would actually want to talk about in an interview, because it is not a
+story about being clever.
+
+An adversarial review agent — read-only, and explicitly not allowed to fix what it finds —
+ran three passes over the same code.
+
+- **Pass 1 found 4 severe bugs**, including the two above.
+- **Pass 2 found 5 defects introduced by pass 1's fixes.**
+- **Pass 3 found 3 more, in pass 2's fixes.**
+
+The clearest example runs through all three. Crew members must not see money, so a
+`isRestrictedFinancialField(name)` rule decides which columns get stripped before a payload
+reaches a tablet.
+
+1. **The original was a substring match** — `/(revenue|price|cost|total|…)/i` against the raw
+   field name. It matched `totalStops`, the crew screen's "Stop 3 of 11" counter. The
+   redaction would have deleted the stop count, and the tripwire that asserts no money
+   escaped would have thrown on every render.
+2. **The fix segmented the identifier** (`totalStops` → `[total, stops]`) and added `rate` to
+   the money vocabulary. That claimed `applicationRate` — lbs of salt per 1,000 sq ft, a
+   number that belongs *on* the crew screen, next to "apply material". Same bug class, worse
+   consequence: a blanked route mid-storm.
+3. **The next fix required a "money qualifier" beside `rate`** — per hour, per push, per sq
+   ft. It was wrong in *both* directions at once. It still claimed
+   `applicationRatePerSqFt`, because the qualifier only had to appear somewhere in the name.
+   And it let `mowingRate`, `weeklyRate` and `plowRate` through, because **a whitelist of
+   qualifiers cannot be completed, and an incomplete whitelist fails open.**
+
+Patching the list a third time would have been the same mistake a third time. So the third
+fix was to **stop guessing**: no name rule separates "$/hour" from "inches/hour", because
+both are genuinely rates and the unit is not in the identifier. The heuristic now declines to
+judge ambiguous head nouns — `rate`, `amount` — and keeps only the rule that is actually
+durable: *every money column in this schema carries its unit* (`perSqFtRateMicros`,
+`hourlyRateMicros`), so a suffix match catches them with no vocabulary at all. Unit-less
+money names go in an explicit list, which is the design rather than a workaround. (ADR-0013.)
+
+Two things generalise from this.
+
+**A fix deserves more suspicion than the original.** It was written by someone who had just
+convinced themselves they understood the problem, and that confidence is exactly what stops
+them re-testing the edges. Pass 1's fixes were reviewed less carefully than the code they
+replaced, which is precisely backwards.
+
+**"False positives fail safe" is a claim about the field, not about the filter.** Over-
+redacting is harmless only when the field is unused. A false positive on a *required* crew
+field breaks the screen — so for this rule, being wrong in the "too strict" direction is not
+the safe direction, and a heuristic that cannot tell which direction it is wrong in should
+decline to answer.
+
+Both fixes are mutation-verified: restoring `rate` to the vocabulary fails 9 tests, and
+restoring `amount` fails 1. A rule this easy to get wrong needs tests that fail when someone
+re-adds the wrong word, not just tests that pass today.
+
+---
+
 ## Two things I would have done differently
 
 **The money module should have been microdollars from the first commit.** The standards
@@ -199,30 +258,58 @@ while modelling job costing. The migration was cheap only because it happened in
 lesson is domain-specific and cheap to learn: **ask what the smallest real unit rate is before
 choosing a money representation**, not after.
 
-**The stubbed session provider should have shipped with the seed script.** Authentication is
-not wired yet — `denyAllSessionProvider` returns `null`, so every guard denies. That choice is
-right and I would make it again: a stub returning a fabricated office session would make every
-Server Action *look* authorized in development and would ship that way. But it means the demo
-currently renders its (designed, tested) signed-out state, and 24 of 32 end-to-end tests are
-`test.fixme`'d — each naming its exact unblocking condition rather than being made green
-dishonestly. Landing the deny-all stub and the seed data in the same slice would have avoided
-a period where the honest state of the app is worse than its actual state.
+**I should have written the auth schema against the installed library, not its
+documentation.** `src/db/schema/auth.ts` was written from a reading of Better Auth's core
+model *before* `better-auth` was installed, and a migration created those tables. When the
+time came to wire it, the installed library expected a different shape — boolean
+`emailVerified` where we had a timestamp, a raw session `token` where we had a hash, an
+`issuer` column we did not have at all. Its Drizzle adapter throws on any missing field, so
+the first sign-in would have failed hard.
+
+Finding it cost one command: running `getAuthTables()` against the installed package instead
+of trusting the docs. That command should have been the *first* thing done, before a single
+column was written. The upside is that going and looking surfaced a real bug in our own
+design — `verifications.value_hash` was hashing a user id rather than the reset token, so the
+one secret that genuinely needed hashing was stored in plaintext while a useless hash sat
+beside it. (ADR-0012.)
+
+**The stubbed session provider should have shipped with a sign-in page.**
+`denyAllSessionProvider` returns `null`, so every guard denies. That choice is right and I
+would make it again: a stub returning a fabricated office session would make every Server
+Action *look* authorized in development and would ship that way. But nothing in the ticket
+set named a route to sign in *on* — the work fell between two tickets and stayed invisible
+until an audit asked for it (now TURF-021). A deny-all stub with no path out of it is a
+demo that can only show its own locked door.
 
 ---
 
 ## Where it stands
 
-Slice 1 — property record and visit tracking — has landed. Schema for customers, properties,
-divisions, visits and photos; visit status transitions, money, and date/time as framework-free
-domain logic under **568 passing unit tests**; the role model, permissions and guards written
-and tested; office property record and field route screens wired to real queries; geocoder,
-storage and notifier adapters built. Authentication wiring and seed data are next
-(`docs/roadmap.md`).
+Honest version: **Slice 1's foundation is sound and Slice 1 is not done.**
+
+Built and verified: schema for customers, properties, divisions, visits, photos and auth in
+one migration with no drift; visit status transitions, money, and date/time as framework-free
+domain logic under **652 passing unit tests** across 17 files; the role model, permissions,
+guards and route policy written and tested; office property record and field route screens
+reading real queries; geocoder, storage and notifier adapters built; and a demo dataset
+(70 visits, 16 properties, 10 customers) that is idempotent and shaped so every screen state
+is reachable.
+
+Not built: the app has **three** routes — `/`, `/today`, `/properties/[id]`. There is no
+sign-in page, no customer list, no property create/edit, and no photo upload pipeline. The
+write paths are thin: `createVisit` is written and validated with **zero callers**, and crew
+Complete/Skip does not persist. Authentication is blocked on one migration.
+
+That gap is itself a finding. The third review pass asked "is the remaining work correctly
+captured by tickets?" and the answer was no — five things were unbuilt *and* unticketed. They
+are now TURF-021, TURF-022 and TURF-023. A roadmap that quietly overstates what shipped is the
+same failure as a green test suite certifying a bug: the record stops matching reality, and
+nothing forces it back.
 
 Deliberate non-goals, permanently: no multi-tenancy, no billing or subscription system, no
 white-labeling. It is not for sale. It is one operation's software that happens to be built
 well enough to show someone.
 
-**Worth reading next:** `docs/decisions/` — eleven ADRs, each with a Rejected section. They are
-the highest-signal thing in the repository, because code shows what was built and an ADR shows
-what was considered and declined.
+**Worth reading next:** `docs/decisions/` — thirteen ADRs, each with a Rejected section. They
+are the highest-signal thing in the repository, because code shows what was built and an ADR
+shows what was considered and declined.

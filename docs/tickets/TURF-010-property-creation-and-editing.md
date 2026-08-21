@@ -1,7 +1,7 @@
 # TURF-010: Property creation and editing
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: todo — no route, no action; the Census geocoder adapter consequently has no caller
 Size: M
 
 ## Why

@@ -20,10 +20,22 @@ One folder per capability under `src/adapters/`:
 
 | Capability | Interface | Phase 1 vendor | Phase 2 | Status |
 |---|---|---|---|---|
-| Geocoding | `Geocoder` | US Census Geocoder | unchanged | built |
-| Object storage | `FileStore` | Cloudflare R2 | MinIO on the VPS | built |
+| Geocoding | `Geocoder` | US Census Geocoder | unchanged | built and tested, **no caller yet** |
+| Object storage | `FileStore` | Cloudflare R2 | MinIO on the VPS | built; **read path wired, write path not** |
 | Notifications | `Notifier` | — | — | interface + composer built, **no vendor sender yet** |
 | Weather | — | NWS/NOAA (ADR-0008) | unchanged | **not built** |
+
+Read "built" as *the adapter exists, is tested against its fake, and is ready*. It does not mean
+the app exercises it. Verified as of 2026-08-21:
+
+- **Geocoding has no caller.** Nothing outside `src/adapters/geocoder/` constructs a `Geocoder`,
+  because there is no property create/edit route yet — geocoding happens once at creation
+  (ADR-0007) and creation is unbuilt (TURF-010, TURF-023). The seed data sets
+  `geocode_source: 'manual'` deliberately so seeding never calls the vendor.
+- **Object storage is wired for reads only.** `getSignedUrl` is called from
+  `src/db/queries/properties.ts` and `visits.ts` to present photo evidence. Nothing calls `put`:
+  there is no upload action, route handler, resize or compression step (TURF-022). So a seeded
+  photo row's `storage_key` resolves to a signed URL that 404s without real credentials.
 
 ## Rules
 
@@ -79,8 +91,8 @@ change on their side becomes a `noMatch`, not a crash on `undefined.x`.
 **Fake:** `createFakeGeocoder(seeds)` — seeded address→coordinate pairs; unseeded addresses
 return `noMatch`.
 
-**A swap touches:** one new `<vendor>.ts`, and the one call site that constructs it. Nothing
-else — see ADR-0007 for why the cached rows, columns, and the geocode-once rule are all
+**A swap touches:** one new `<vendor>.ts`, and the one call site that constructs it — which does
+not exist yet, because property creation is unbuilt (TURF-010). Nothing else — see ADR-0007 for why the cached rows, columns, and the geocode-once rule are all
 vendor-independent.
 
 ---
@@ -221,7 +233,7 @@ additive: `createChannelNotifier([email, push, sms])`.
 **Idempotency:** `Notification.idempotencyKey` against a `SentRegistry`.
 `createInMemorySentRegistry()` is the default and is honest about its limits — it stops the
 double-submit and the retry-within-one-process, **not** a duplicate across two server
-instances. `TODO(TURF-0xx)` in the file: back it with a `notification_deliveries` table when
+instances. `TODO(TURF-015)` in the file: back it with a `notification_deliveries` table when
 billing notifications ship, because a duplicate invoice email across instances is the case that
 needs durable storage.
 

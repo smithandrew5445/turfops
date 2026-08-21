@@ -1,7 +1,7 @@
 # TURF-003: Visits table with status transitions
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: done — table, transitions, visit_status_events with UNIQUE(visit_id, idempotency_key)
 Size: L
 
 ## Why

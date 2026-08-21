@@ -1,7 +1,7 @@
 # TURF-001: Core schema — customers, properties, divisions
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: done — schema, migration 0000, indexes and check constraints landed; live-probed
 Size: M
 
 ## Why

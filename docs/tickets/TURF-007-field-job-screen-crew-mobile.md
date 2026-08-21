@@ -1,14 +1,19 @@
 # TURF-007: Field job screen (crew mobile view)
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: partial — shipped at /today, NOT /field/visits/[id] (see Notes); writes do not persist (TURF-013, TURF-023)
 Size: L
 
 ## Why
 Crews work in sunlight, with gloves, often offline. This screen is the field-facing half of the portfolio demo and the most UX-constrained screen in the app.
 
 ## Acceptance criteria
-- [ ] Route at `/field/visits/[id]` per wireframes/field.html
+- [x] ~~Route at `/field/visits/[id]`~~ — **SUPERSEDED. Shipped at `/today`.** A crew works a
+      day, not a URL: the screen shows the current stop plus the route around it, and a per-visit
+      URL would make "what am I doing now" a navigation problem the crew has to solve with wet
+      gloves. The stop is selected by status (in_progress, else first scheduled), so the crew
+      never picks. Recorded here because the ticket otherwise names a route we deliberately did
+      not build (redline pass 3).
 - [ ] High contrast for sunlight (dark mode with bright accents)
 - [ ] Touch targets ≥48px per `docs/standards.md` accessibility rules
 - [ ] Current job card: address, division badge, estimated time, timer showing elapsed time, Navigate button
@@ -23,4 +28,12 @@ Crews work in sunlight, with gloves, often offline. This screen is the field-fac
 - [ ] Loading skeleton matches final layout (not a spinner)
 
 ## Notes
+
+**What shipped vs. what did not.** The screen, the query seam (`getTodayForCrew`), the route list,
+drive-time context, the scope checklist, standing crew notes and the pace figure are all built and
+covered by 53 tests plus 4 redaction tests. What does NOT work: Complete, Skip, the note presets
+and the checklist do not persist — the controls are inert. That is partly TURF-013's offline queue
+(the writes must be durable before they are wired) and partly plain action wiring, tracked in
+TURF-023.
+
 No pricing shown in crew view per CLAUDE.md § Job costing is the spine — crews capture the data (times, equipment, hours), but profitability is office-only. Offline queueing is required; a dead tablet due to continuous GPS is a crew with no software.

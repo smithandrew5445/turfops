@@ -1,7 +1,7 @@
 # TURF-002: Standing crew notes per property
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: partial — columns, flags and the read path ship; office EDITING is unbuilt (TURF-023)
 Size: S
 
 ## Why

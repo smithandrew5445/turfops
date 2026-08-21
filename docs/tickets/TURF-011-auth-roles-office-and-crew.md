@@ -1,7 +1,7 @@
 # TURF-011: Auth roles (office and crew)
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: partial — roles, permissions, guards and route policy done and tested; Better Auth NOT wired, blocked on ADR-0012, and no sign-in page (TURF-021)
 Size: M
 
 ## Why

@@ -1,7 +1,7 @@
 # TURF-005: Photo uploads with metadata
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: partial — table, metadata and the presigned READ path ship; no upload pipeline (TURF-022)
 Size: M
 
 ## Why

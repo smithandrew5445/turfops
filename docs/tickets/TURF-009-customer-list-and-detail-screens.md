@@ -1,7 +1,7 @@
 # TURF-009: Customer list and detail screens
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: todo — no /customers route, no query, no action
 Size: M
 
 ## Why

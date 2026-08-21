@@ -1,7 +1,7 @@
 # TURF-008: Visit creation and scheduling
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: partial — createVisit action written and validated, ZERO callers and no route (TURF-023)
 Size: M
 
 ## Why

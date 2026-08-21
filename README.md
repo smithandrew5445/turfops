@@ -20,35 +20,61 @@ Not for sale. No multi-tenancy, no billing/subscription system, no white-labelin
 
 ## Current status — honest version
 
-Slice 1 (property record + visit tracking) has landed. What that means concretely:
+Slice 1's spine (property record + visit tracking) is **sound but not complete**. What that
+means concretely:
 
 | Area | State |
 |---|---|
-| Schema | Customers, properties, divisions, visits, photos, auth tables. One migration: `drizzle/0000_slice1_core_schema.sql`. |
-| Domain logic | Visit status transitions, money, date/time, `Result` — 568 unit tests passing. |
+| Schema | Customers, properties, divisions, visits, photos, auth tables. One migration: `drizzle/0000_slice1_core_schema.sql`. `drizzle-kit check` reports no drift. |
+| Domain logic | Visit status transitions, money, date/time, `Result` — 652 unit tests in 17 files, passing. |
 | Authorization | Role model, permissions, guards, route policy: **written and tested.** |
-| Authentication | **Not wired.** See below. |
-| Screens | Office property record, field "today" screen, both wired to real queries. |
+| Authentication | **Not wired.** The blocker is a schema change, not a wiring step — see below. |
+| Screens | Three routes exist: `/`, `/today`, `/properties/[id]`. Both screens read real queries. |
+| Write paths | **Read-mostly.** `createVisit` exists as a Server Action with zero callers; crew Complete/Skip and the office crew-note edit do not persist yet (TURF-023). |
 | Adapters | Geocoder (US Census), storage (S3-compatible), notifier (email + push). No weather adapter yet. |
-| Seed data | **Not built** (TURF-012). |
+| Seed data | **Built and working** (`src/db/seed/`, `npm run db:seed`). |
+
+### Scope, stated plainly
+
+The app has exactly **three** routes. There is no sign-in page (TURF-021), no `/customers`
+list or detail route, no property create/edit route, and no photo upload pipeline
+(TURF-022). `createVisit` is written and validated but nothing calls it, so the property
+record's "Add job" button is a dead end. TURF-023 is the audit record of those gaps; every
+`TURF-001..012` ticket still reads `Status: todo`, because none of them is finished
+end to end.
+
+`/today` is also a deliberate substitution for the `/field/visits/[id]` route TURF-007
+specified — a crew works a day, not a URL — and TURF-023 records it.
 
 **Authentication is not wired, and every guard therefore denies.**
 `src/auth/session-provider.ts` ships `denyAllSessionProvider`, which returns `null`. That is
 deliberate: a stub returning a fabricated office session would make every Server Action look
-authorized in development and would ship that way. The consequence is that a freshly cloned,
-freshly migrated app renders the **designed denied state** on both screens — a signed-out
-panel with a way back in, not an error page. `src/auth/README.md` lists the remaining wiring
-steps.
+authorized in development and would ship that way.
 
-**There is no seed script yet.** TURF-012 covers it. Because there is no authenticated
-session and no data to read, the populated-state end-to-end tests are `test.fixme`'d rather
-than made green dishonestly: **24 of 32 Playwright tests are pending**, each naming its exact
-unblocking condition (TURF-011 for the session, TURF-012 for the data). The 8 that run cover
-the denied state and a home-page smoke check — which is what a real user hits today.
+The reason it is unwired **changed on 2026-08-21**, and the new reason is architectural.
+`better-auth@1.7.1` *is* installed, and `drizzle/0000_slice1_core_schema.sql` *does* create
+`users`, `accounts`, `sessions` and `verifications`. But the installed library expects a
+different table shape than we built — verified by running `getAuthTables()` against the
+installed package, not from documentation. Its Drizzle adapter calls `checkMissingFields()`
+on every insert and throws, so the first sign-in would fail hard. **ADR-0012**
+(`docs/decisions/0012-better-auth-owns-the-session-table-shape.md`) settles it: Better Auth
+owns the auth table shape, session-token hashing is dropped in favour of the library's
+HMAC-signed cookie, and hashing moves to `verification.storeIdentifier: 'hashed'` — where a
+password-reset token, which travels as a plain URL segment, actually needs it. That ADR also
+caught a live bug: `verifications.value_hash` was hashing a **user id** rather than the reset
+token, and its unique index would have broken a user's second concurrent verification.
 
-**No screenshot here yet, because there is no populated screen to shoot.** The visual design
-artifacts that do exist are the clickable HTML wireframes in `wireframes/` — open
-`wireframes/index.html` in a browser.
+So the remaining order is: `bedrock` lands the ADR-0012 column spec → `conduit` wires the
+library → TURF-021 adds a page to sign in on. `src/auth/README.md` carries the step list.
+
+**End-to-end tests reflect that.** 24 of 32 Playwright tests are `test.fixme`'d rather than
+made green dishonestly, each naming its exact unblocking condition. The 8 that run cover the
+denied state and a home-page smoke check — which is what a real user hits today. The seed
+data now exists, so the remaining blocker for those 24 is the session, not the data.
+
+**No screenshot here yet, because there is no populated screen to shoot** — the screens
+render their denied state until auth is wired. The visual design artifacts that do exist are
+the clickable HTML wireframes in `wireframes/` — open `wireframes/index.html` in a browser.
 
 ## Stack
 
@@ -81,6 +107,7 @@ npm install
 cp .env.example .env          # then read the comments in it
 npm run db:up                 # starts Postgres 17 in Docker on :5432
 npm run db:migrate            # applies drizzle/0000_slice1_core_schema.sql
+npm run db:seed               # loads the demo dataset
 npm run dev                   # http://localhost:3000
 ```
 
@@ -101,6 +128,33 @@ exercised.
 `src/lib/datetime.ts`. Every date and time in the app renders in that zone rather than the
 viewer's (ADR-0010).
 
+### Demo data
+
+```bash
+npm run db:seed        # tsx src/db/seed/index.ts — run after db:migrate
+```
+
+The dataset is **idempotent** — deterministic UUIDs from `src/db/seed/ids.ts` mean re-running
+upserts rather than duplicating, and it never deletes, so a row you created by hand survives a
+re-seed. Verified across three consecutive runs against real Postgres.
+
+What it loads: 3 divisions, 10 customers (one suspended for non-payment, one closed after the
+2025 season), 16 properties, 70 visits, 184 status events, 14 photo rows, 3 cross-crew assists,
+and 2 user accounts.
+
+It is shaped for the demo rather than for volume:
+
+- **"Today" is 2026-08-21** (`TODAY` in `src/db/seed/data.ts`), which carries a full 10-visit
+  route across both crews with exactly one visit `in_progress` — so `/today` shows completed
+  stops, one in flight, and stops still ahead.
+- **One property has 30 visits**, so the property record's "Load earlier activity" pagination
+  is demoable rather than theoretical.
+- Photo rows carry object keys that 404 without real S3 credentials. That is expected.
+
+**Demo credentials live in `src/db/seed/accounts.ts`** — an office user and a crew user
+assigned to "Crew A". They cannot be used yet: there is no sign-in page (TURF-021) and auth is
+not wired.
+
 ### What you will see
 
 The home page, then the two Slice 1 screens in their denied state:
@@ -109,14 +163,14 @@ The home page, then the two Slice 1 screens in their denied state:
 - `/today` — field route screen (mobile)
 
 Both return HTTP 200 with a designed signed-out panel. That is correct current behavior, not
-a bug.
+a bug — seeded data does not change it, because the guards deny before any query runs.
 
 ## Checks
 
 ```bash
 npm run typecheck      # tsc --noEmit
 npm run lint           # eslint (flat config, native to Next 16)
-npm test               # vitest run — 568 unit tests
+npm test               # vitest run — 652 unit tests in 17 files
 npm run test:watch     # vitest in watch mode
 npm run test:e2e       # playwright; starts `npm run dev` itself if needed
 ```
@@ -135,6 +189,7 @@ Unit tests are colocated (`money.ts` beside `money.test.ts`). End-to-end tests l
 npm run db:up          # docker compose up -d db
 npm run db:generate    # drizzle-kit generate — new migration from schema changes
 npm run db:migrate     # drizzle-kit migrate — apply pending migrations
+npm run db:seed        # load the demo dataset, idempotent
 npm run db:push        # drizzle-kit push — schema straight to DB, development only
 npm run db:studio      # drizzle-kit studio
 ```

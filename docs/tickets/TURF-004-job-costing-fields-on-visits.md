@@ -1,7 +1,7 @@
 # TURF-004: Job-costing fields on visits
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: partial — columns and assists ship; crew_size missing, so labor_hours is unauditable (TURF-020)
 Size: M
 
 ## Why

@@ -38,6 +38,50 @@ The spine, and the portfolio centerpiece. Everything else hangs off it.
 - Nullable `agreement_id` so recurrence is additive later, not a restructure.
 - Photos with explicit uploader and source (`crew` | `customer`).
 
+### Status as of 2026-08-21: sound, not done
+
+The spine is right. It is not finished, and the difference is checkable rather than a
+judgement call. **Every `TURF-001..012` ticket still reads `Status: todo`** — none of them is
+complete end to end.
+
+**Shipped and verified**
+
+- All Slice 1 tables in one migration, `drizzle/0000_slice1_core_schema.sql`, with
+  `drizzle-kit check` reporting no drift.
+- Visit status transitions, money (microdollars), date/time and `Result` as framework-free
+  domain logic. 652 unit tests in 17 files.
+- Role model, permissions, guards, route policy, crew field-level money redaction — written
+  and tested (ADR-0013).
+- Three routes: `/`, `/today`, `/properties/[id]`. Both screens read real queries.
+- Geocoder, file store and notifier adapters, each with a `fake.ts`.
+- Demo dataset, `npm run db:seed` — 3 divisions, 10 customers, 16 properties, 70 visits, 184
+  status events, 14 photos, 2 accounts. Idempotent, executed against real Postgres.
+- 8 of 32 Playwright tests green: the denied state and a home-page smoke check.
+
+**Remaining before "Slice 1 is done" is true**
+
+| Gap | Ticket |
+|---|---|
+| Better Auth schema change, then wiring — the current blocker | ADR-0012, TURF-011 |
+| No sign-in page exists anywhere in the app | **TURF-021** |
+| No photo upload path: no action, no route handler, no resize or compression | **TURF-022** |
+| `createVisit` has zero callers; "Add job" is a dead end | TURF-023, TURF-008 |
+| No `/customers` list or detail route, no customers query | TURF-023, TURF-009 |
+| No property create/edit route — so the geocoder adapter has no caller | TURF-023, TURF-010 |
+| Office crew-note editing does not persist | TURF-023, TURF-002 |
+| Crew Complete / Skip / note presets / scope checklist do not persist | TURF-023, TURF-007 |
+| No office landing page; `route-policy.ts` sends office users to a crew screen | TURF-023 |
+| 24 of 32 e2e tests are `test.fixme`, blocked on a real session | TURF-011, TURF-021 |
+
+**Recorded substitution:** TURF-007 specified `/field/visits/[id]`; we shipped `/today`. A crew
+works a day, not a URL, so the substitution stands — but the ticket now disagrees with the app,
+and TURF-023 carries the reconciliation.
+
+**Why this section exists.** `redline`'s third pass asked whether the remaining work was
+captured by tickets. It was not: five things were unbuilt *and* unticketed, which is how a
+roadmap starts overstating what shipped. TURF-021, TURF-022 and TURF-023 close that, and this
+table is the ledger they close against.
+
 ## Slice 2 — Suspended status, equipment, and assignment
 
 Small, immediately useful, no dependencies.
