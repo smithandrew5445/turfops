@@ -14,7 +14,6 @@
 
 import 'server-only'
 
-import type { Role } from '@/lib/auth'
 import { formatDate, formatMinutes, parseCalendarDate } from '@/lib/datetime'
 import type { FileStore } from '@/adapters/storage/types'
 import type {
@@ -34,6 +33,7 @@ import {
   type PropertyActivityVisit,
   type PropertyActivityThread,
 } from './property-activity'
+import type { Viewer } from './viewer'
 
 /** How long a photo read URL stays valid. Long enough to browse a thread, not to share. */
 const PHOTO_URL_TTL_SECONDS = 60 * 15
@@ -252,7 +252,7 @@ function toActivityEntry(
  */
 export async function getPropertyRecord(
   propertyId: string,
-  viewer: { role: Role },
+  viewer: Viewer,
   deps: GetPropertyRecordDeps = {},
 ): Promise<PropertyRecord | null> {
   const thread = await getPropertyActivityThread(propertyId, viewer)

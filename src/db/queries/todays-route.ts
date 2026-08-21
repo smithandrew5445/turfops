@@ -7,7 +7,9 @@ import { customers } from '@/db/schema/customers'
 import { divisions } from '@/db/schema/divisions'
 import { properties } from '@/db/schema/properties'
 import { visits } from '@/db/schema/visits'
-import { can, type Role, type VisitScope } from '@/lib/auth'
+import { can } from '@/lib/auth'
+
+import type { ScopedViewer } from './viewer'
 
 // The day's work — the single most-run query in the app. Serves both the crew field screen
 // (TURF-007) and the office route board, which are the same rows at different fidelities.
@@ -134,7 +136,7 @@ export type TodaysRouteOptions = {
  */
 export async function getRouteForDate(
   scheduledDate: string,
-  viewer: { role: Role; scope: VisitScope },
+  viewer: ScopedViewer,
   options: TodaysRouteOptions = {},
 ): Promise<readonly RouteStop[]> {
   // A crew session with no resolved crew or date arrives here as `none` (visitScopeFor).

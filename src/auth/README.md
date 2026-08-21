@@ -20,11 +20,13 @@ Why it is stubbed rather than half-installed:
 1. ~~`better-auth` is not in `package.json`.~~ **Resolved** — `better-auth@^1.7.1` is installed.
 2. ~~A Next 15 → 16 upgrade is imminent.~~ **Resolved** — the upgrade landed 2026-08-21 in
    `32e2e5d`. Wiring the auth route handler now crosses no pending major version.
-3. `src/db/schema/auth.ts` is written and **is** exported from `schema/index.ts` (`4778419`),
-   but still has **no migration generated** — that remains `bedrock`'s step.
+3. ~~`src/db/schema/auth.ts` has no migration generated.~~ **Resolved** — it is exported from
+   `schema/index.ts` (`4778419`), and `drizzle/0000_slice1_core_schema.sql` already creates all
+   four tables: `users`, `accounts`, `sessions`, `verifications`.
 
-Nothing above blocks the wiring any more. What remains is the work itself: the Better Auth
-route handler, a `/sign-in` page, the auth migration, and flipping `IS_AUTH_WIRED`.
+**Nothing above blocks the wiring any more.** All three original reasons are gone. What remains
+is the work itself: the Better Auth route handler, a `/sign-in` page, and flipping
+`IS_AUTH_WIRED` in `src/auth/config.ts`.
 
 The stub is `denyAllSessionProvider`: it returns `null`, so **every guard denies**. That is
 deliberate. A stub returning a fake office session would make every Action look authorized

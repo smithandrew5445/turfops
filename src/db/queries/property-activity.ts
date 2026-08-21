@@ -8,7 +8,9 @@ import { divisions } from '@/db/schema/divisions'
 import { photos } from '@/db/schema/photos'
 import { properties } from '@/db/schema/properties'
 import { visits } from '@/db/schema/visits'
-import { can, type Role } from '@/lib/auth'
+import { can } from '@/lib/auth'
+
+import type { Viewer } from './viewer'
 
 // The property record page (TURF-006): the property, its crew notes, and its visit activity
 // thread with photo thumbnails, newest first.
@@ -155,7 +157,7 @@ const VISIT_MONEY_COLUMNS = {
  */
 export async function getPropertyActivityThread(
   propertyId: string,
-  viewer: { role: Role },
+  viewer: Viewer,
   options: { limit?: number } = {},
 ): Promise<PropertyActivityThread | null> {
   const canReadMoney = can(viewer.role, 'financials:read')
