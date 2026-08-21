@@ -321,12 +321,71 @@ describe('isRestrictedFinancialField', () => {
     'materialsUsed',
     'equipmentUsed',
     'laborHours',
+    // PHYSICAL rates. This trade is full of them, and an application rate belongs ON the crew
+    // screen next to "Apply material (if permitted)" — restricting it would either blank the
+    // route mid-storm or silently delete the number that decides how much salt goes down. The
+    // first version of this rule put `rate` in the money vocabulary and claimed all of these,
+    // which was finding 15's bug class reintroduced on the columns this trade actually needs.
+    'applicationRate',
+    'spreadRate',
+    'flowRate',
+    'snowfallRate',
+    'accumulationRate',
+    'meltRate',
+    'completionRate',
+    'rateLimit',
   ]
   for (const field of CREW_SCREEN_FIELDS) {
     it(`does not restrict the legitimate crew-screen field ${field}`, () => {
       expect(isRestrictedFinancialField(field)).toBe(false)
     })
   }
+
+  it('tells a BILLING rate from a PHYSICAL rate by its qualifier', () => {
+    // `rate` cannot be money vocabulary outright — this trade's rates are mostly physical and
+    // belong on the crew screen. But hourlyRate and perPushRate are money, and TURF-017 makes an
+    // hourly rate a real column. The qualifier decides: per unit of TIME or per JOB EVENT bills.
+    for (const money of [
+      'hourlyRate',
+      'hourly_rate',
+      'perPushRate',
+      'perInchRate',
+      'seasonalFlatRate',
+      'laborRate',
+      'equipmentRate',
+      'dailyRate',
+    ]) {
+      expect(isRestrictedFinancialField(money), money).toBe(true)
+    }
+    for (const physical of ['applicationRate', 'spreadRate', 'snowfallRate', 'meltRate']) {
+      expect(isRestrictedFinancialField(physical), physical).toBe(false)
+    }
+  })
+
+  it("restricts this codebase's own money vocabulary, not just the schema's column names", () => {
+    // The gap redline found in the first version: the unit-suffix rule was sold as "the rule that
+    // catches a column added next year", but `laborDollars` is the likeliest non-Micros money name
+    // anyone here would write — dollarsToMicros / microsToDollarString / MICROS_PER_DOLLAR are
+    // this module's own words. Payment STATUS matters just as much: whether an account has paid is
+    // exactly the financial fact a crew must not read off a suspended customer.
+    for (const field of [
+      'laborDollars',
+      'revenueDollars',
+      'budget_dollars',
+      'materialSpend',
+      'isPaid',
+      'paidAt',
+      'amountPayable',
+      'accountsReceivable',
+      'crewWages',
+      'payrollRun',
+      'salaryBand',
+      'commissionPct',
+      'priceUsd',
+    ]) {
+      expect(isRestrictedFinancialField(field), field).toBe(true)
+    }
+  })
 
   it('still restricts `total` in TRAILING position, where it does mean money', () => {
     // The distinction the fix rests on: leading `total` quantifies, trailing `total` is a sum.

@@ -165,7 +165,17 @@ export type ActivityEntry = {
   photos: readonly VisitPhoto[]
   materials: VisitMaterials | null
   /** Null on a seasonal-flat snow push that is not separately billed — not "missing". */
-  revenueMicros: Micros | null
+  /**
+   * `null` means "no separate revenue on purpose" — a seasonal-flat snow push bills the season, so
+   * the row says so rather than showing $0.00.
+   *
+   * The key is **ABSENT** when the viewer may not read money. Those are different facts and must
+   * not collapse: the renderer states the null case as an assertion ("Seasonal contract — not
+   * separately billed"), so a redacted row rendered as null tells a crew member a false thing
+   * about the business. TURF-018 will give crew a scoped property view, which is when that
+   * becomes reachable.
+   */
+  revenueMicros?: Micros | null
   invoice: { id: string; number: string } | null
   accumulationInches: string | null
   /** "Driveway + walk" — snow only. */

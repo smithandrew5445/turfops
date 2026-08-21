@@ -77,8 +77,21 @@ const instant = z
     // the submitted one: an 8:30pm EST snow push is legitimately '2026-01-15T20:30:00-05:00',
     // which IS 2026-01-16 in UTC, and a same-day comparison would reject exactly the overnight
     // work this validation exists to protect.
-    const [, year, month, day, hour, minute, second = '0'] = match
+    const [, year, month, day, hour, minute, second = '0', offset = 'Z'] = match
+
+    // The OFFSET needs bounding too, and this was missed on the first pass: the regex accepts any
+    // [+-]HH:MM, so '+23:00' parsed fine and shifted a liability timestamp 19 hours from where the
+    // crew stood — the exact failure this validator exists to prevent, arriving through the one
+    // component it did not check. Real offsets span -12:00 to +14:00.
+    const offsetMinutes =
+      offset === 'Z'
+        ? 0
+        : (offset.startsWith('-') ? -1 : 1) *
+          (Number(offset.slice(1, 3)) * 60 + Number(offset.slice(4, 6)))
+    const offsetInRange = offsetMinutes >= -12 * 60 && offsetMinutes <= 14 * 60
+
     const inRange =
+      offsetInRange &&
       Number(month) >= 1 &&
       Number(month) <= 12 &&
       Number(day) >= 1 &&

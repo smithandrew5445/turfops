@@ -91,20 +91,26 @@ export function microsToRateString(micros: Micros): string {
 }
 
 /**
- * Micros to a display currency string: 62_500_000n -> "$62.50".
+ * An AMOUNT, for display: 62_500_000n -> "$62.50". **Always exactly two decimals.**
  *
- * NO FLOAT PATH. An earlier version did `Intl.format(Number(...))`, which both round-tripped
- * money through a double — the thing this module exists to forbid — and silently truncated to
- * two decimals, so a $0.0035/sq-ft rate rendered as "$0.00". The digits are assembled from the
- * integer here and grouped by hand.
+ * NO FLOAT PATH. An early version did `Intl.format(Number(...))`, which both round-tripped money
+ * through a double — the thing this module exists to forbid — and truncated to two decimals, so a
+ * $0.0035/sq-ft rate rendered as "$0.00". The digits are assembled from the integer and grouped
+ * by hand.
  *
- * Amounts render at exactly two decimals. A value carrying sub-cent precision keeps it, because
- * a unit rate that displays as $0.00 reads as "the rate was never saved" — see `formatRate`
- * when you know you are showing a rate.
+ * THE FIX FOR THAT OVERSHOT, AND THIS IS THE CORRECTION. The replacement kept full precision
+ * whenever a value had sub-cent digits, so an amount could render as "$29.5295" — and
+ * `activity-thread.tsx` calls this on a visit's revenue, on the page whose own comment says it
+ * gets turned around and screen-shared with a customer during a billing dispute. "$0.00" reads as
+ * "the rate was never saved"; "$29.5295" reads as "these people cannot produce an invoice."
+ * Both are wrong, in opposite directions.
+ *
+ * An amount is two decimals, because that is what an amount IS — a per-8,437-sq-ft price of
+ * 29_529_500n is $29.53. When the number is per-unit, call `formatRate`, which exists precisely
+ * so this function does not have to guess which kind it was handed.
  */
 export function formatMicros(micros: Micros): string {
-  const hasSubCent = micros % MICROS_PER_CENT !== 0n
-  const body = hasSubCent ? microsToRateString(micros) : microsToDollarString(micros)
+  const body = microsToDollarString(micros)
   const negative = body.startsWith('-')
   const unsigned = negative ? body.slice(1) : body
 

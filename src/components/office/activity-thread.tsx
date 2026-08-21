@@ -228,7 +228,11 @@ function ActivityRow({ entry }: { entry: ActivityEntry }) {
             contract bills the season, so the row says so rather than showing $0.00. */}
         {entry.status === 'complete' || entry.status === 'skipped' ? (
           <p className="mt-1.5 text-xs text-ink-subtle">
-            {entry.revenueMicros === null ? (
+            {/* ABSENT means redacted — render nothing. Only an explicit null is the seasonal-flat
+                claim. Collapsing the two would tell a viewer who cannot read money that the
+                account is on a seasonal contract, which is a false statement rather than a
+                withheld one. */}
+            {entry.revenueMicros === undefined ? null : entry.revenueMicros === null ? (
               <span>Seasonal contract — not separately billed</span>
             ) : (
               <span className="tabular font-medium text-ink">

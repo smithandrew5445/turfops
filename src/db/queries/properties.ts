@@ -226,7 +226,11 @@ function toActivityEntry(
     crewNote: visit.crewNote,
     photos,
     materials: deriveMaterials(visit),
-    revenueMicros: 'revenueMicros' in visit ? (visit.revenueMicros ?? null) : null,
+    // Spread, so the KEY stays absent when the row query omitted it for a viewer without
+    // financials:read. Flattening to `null` would make a redacted row indistinguishable from a
+    // seasonal-flat push, and the renderer states that case as fact — "Seasonal contract — not
+    // separately billed" — which would be a false claim about the business, not a hidden number.
+    ...('revenueMicros' in visit ? { revenueMicros: visit.revenueMicros ?? null } : {}),
     // Invoicing is not in Slice 1 (visits.invoice_id is a nullable seam with no FK yet).
     invoice: null,
     accumulationInches: visit.accumulationInches,

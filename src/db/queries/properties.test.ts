@@ -267,11 +267,28 @@ describe('money visibility', () => {
     expect(record?.activity[0]?.revenueMicros).toBe(52_000_000n)
   })
 
-  it('yields null revenue when the key is absent for a crew caller', async () => {
+  it('keeps the revenue key ABSENT for a viewer who may not read money', async () => {
     // property-activity.ts omits the KEY, not just the value, for a viewer without
-    // financials:read. The mapper must not invent a zero.
+    // financials:read — and the mapper must preserve that rather than flattening to null.
+    //
+    // The two are different facts and the UI states one of them as an assertion: a null revenue
+    // on a completed push renders "Seasonal contract — not separately billed". Collapse them and
+    // a redacted row tells the viewer something FALSE about the business rather than simply
+    // withholding a number. TURF-018 makes this reachable by giving crew a scoped property view.
     getPropertyActivityThread.mockResolvedValue(thread([visit()]))
     const record = await getPropertyRecord('prop-1', { role: 'crew' })
+    expect('revenueMicros' in record!.activity[0]!).toBe(false)
+    expect(record?.activity[0]?.revenueMicros).toBeUndefined()
+  })
+
+  it('distinguishes a genuine seasonal-flat null from a redacted absence', async () => {
+    // An office viewer on a seasonal-flat push: the key is PRESENT and null, which is the only
+    // case that may render the seasonal-contract line.
+    getPropertyActivityThread.mockResolvedValue(
+      thread([visit({ revenueMicros: null } as never)]),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect('revenueMicros' in record!.activity[0]!).toBe(true)
     expect(record?.activity[0]?.revenueMicros).toBeNull()
   })
 })

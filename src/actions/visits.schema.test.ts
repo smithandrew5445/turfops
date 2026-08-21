@@ -188,6 +188,33 @@ describe('instant — the offset must be explicit (liability timestamps)', () =>
     }
   })
 
+  it('rejects a UTC offset outside the range real timezones occupy', () => {
+    // Missed on the first pass: the shape check accepts any [+-]HH:MM, so '+23:00' parsed and
+    // shifted the instant 19 hours from where the crew stood — the exact failure this validator
+    // exists to prevent, through the one component it did not range-check. A tablet with a
+    // corrupt zone database is the realistic source.
+    for (const arrivalAt of [
+      '2026-01-15T04:30:00+23:00',
+      '2026-01-15T04:30:00-23:59',
+      '2026-01-15T04:30:00+15:00',
+      '2026-01-15T04:30:00-13:00',
+    ]) {
+      expect(startVisitSchema.safeParse({ ...base, arrivalAt }).success, arrivalAt).toBe(false)
+    }
+  })
+
+  it('accepts the real offset range, including the half-hour and quarter-hour zones', () => {
+    for (const arrivalAt of [
+      '2026-01-15T04:30:00+14:00', // Line Islands, the eastern extreme
+      '2026-01-15T04:30:00-12:00', // Baker Island, the western extreme
+      '2026-01-15T04:30:00+05:30', // India
+      '2026-01-15T04:30:00+05:45', // Nepal
+      '2026-01-15T04:30:00-05:00', // our own business zone in winter
+    ]) {
+      expect(startVisitSchema.safeParse({ ...base, arrivalAt }).success, arrivalAt).toBe(true)
+    }
+  })
+
   it('rejects trailing junk after a valid timestamp', () => {
     expect(
       startVisitSchema.safeParse({ ...base, arrivalAt: '2026-01-15T04:30:00Z; DROP TABLE' })

@@ -211,11 +211,25 @@ describe('formatMicros', () => {
     expect(formatMicros(12_500_000_000n)).toBe('$12,500.00')
   })
 
-  it('does NOT flatten a sub-cent value to $0.00', () => {
-    // The previous implementation truncated to two decimals, so a $0.0035/sq-ft rate rendered
-    // as "$0.00" — which an operator reads as "the rate was never saved".
-    expect(formatMicros(3_500n)).not.toBe('$0.00')
-    expect(formatMicros(3_500n)).toBe('$0.0035')
+  it('rounds an amount to two decimals rather than leaking sub-cent digits', () => {
+    // An earlier fix overshot. Truncating a $0.0035/sq-ft rate to "$0.00" was wrong, so the
+    // replacement kept full precision for anything sub-cent — which made an AMOUNT render as
+    // "$29.5295" on the customer-shared property page. Both are wrong. An amount is two
+    // decimals; `formatRate` is the sub-cent path, and this test asserts the boundary between
+    // them rather than just "not the old bug".
+    expect(formatMicros(29_529_500n)).toBe('$29.53')
+    expect(formatMicros(1_005_000n)).toBe('$1.01')
+    expect(formatMicros(3_500n)).toBe('$0.00')
+    // ...and the rate formatter is what preserves it, so no precision is actually lost.
+    expect(formatRate(3_500n, 'sq ft')).toBe('$0.0035/sq ft')
+  })
+
+  it('never renders more than two decimals, whatever the sub-cent remainder', () => {
+    for (const micros of [1n, 3_500n, 29_529_500n, 62_500_001n, 999_999n]) {
+      const out = formatMicros(micros)
+      const decimals = out.split('.')[1] ?? ''
+      expect(decimals.length, `${micros} -> ${out}`).toBe(2)
+    }
   })
 })
 

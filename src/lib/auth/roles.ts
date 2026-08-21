@@ -261,13 +261,12 @@ const RESTRICTED_FIELD_NAMES: readonly string[] = [
 /** Money vocabulary, matched as a whole identifier segment in any position. */
 const MONEY_SEGMENTS: ReadonlySet<string> = new Set([
   'revenue',
+  'revenues',
   'pricing',
   'price',
   'prices',
   'cost',
   'costs',
-  'rate',
-  'rates',
   'margin',
   'profit',
   'invoice',
@@ -277,15 +276,64 @@ const MONEY_SEGMENTS: ReadonlySet<string> = new Set([
   'balance',
   'payment',
   'payments',
+  'paid',
+  'payable',
+  'receivable',
+  'wage',
+  'wages',
+  'salary',
+  'payroll',
+  'commission',
   'amount',
   'fee',
   'fees',
+  // This codebase's own money vocabulary — dollarsToMicros, microsToDollarString,
+  // MICROS_PER_DOLLAR. `laborDollars` is the likeliest non-`Micros` money name anyone here would
+  // write, and the unit-suffix rule alone does not catch it.
+  'dollars',
+  'usd',
+  'spend',
   'micros',
   'cents',
+  // NOT 'rate' / 'rates'. This trade is full of PHYSICAL rates — application rate (lbs per 1,000
+  // sq ft), spread rate, snowfall rate, melt rate — and an application rate belongs ON the crew
+  // screen, right next to "Apply material (if permitted)". Restricting it would silently delete
+  // the number that decides how much salt goes down, or throw and blank the route mid-storm.
+  // That is finding 15's bug class exactly, and `rate` is a likelier collision here than `total`
+  // was: no money column in this schema is named a bare `*Rate` — every one ends in `Micros`.
+  // A money rate is therefore already caught by the unit suffix (`perSqFtRateMicros`).
 ])
 
 /** Money vocabulary that only reads as money in TRAILING position. See the note above. */
 const TRAILING_ONLY_MONEY_SEGMENTS: ReadonlySet<string> = new Set(['total', 'totals', 'subtotal'])
+
+/**
+ * A `rate` qualified by MONEY units is money; a `rate` qualified by anything physical is not.
+ *
+ * `rate` cannot go in `MONEY_SEGMENTS` — this trade's rates are mostly physical (application rate
+ * in lbs/1,000 sq ft, spread rate, snowfall rate) and belong on the crew screen. But `hourlyRate`
+ * and `perPushRate` ARE money, and TURF-017 makes an hourly rate a real column. So the qualifier
+ * decides: a rate charged per unit of TIME or per JOB EVENT is a billing rate.
+ */
+const MONEY_RATE_QUALIFIERS: ReadonlySet<string> = new Set([
+  'hourly',
+  'hour',
+  'daily',
+  'day',
+  'monthly',
+  'seasonal',
+  'season',
+  'push',
+  'inch',
+  'visit',
+  'unit',
+  'flat',
+  'labor',
+  'labour',
+  'crew',
+  'equipment',
+  'truck',
+])
 
 /** `revenueMicros`, `revenue_micros`, `totalCents` — the unit suffix, the durable rule. */
 const MONEY_UNIT_SUFFIX = /(micros|cents)$/i
@@ -306,6 +354,15 @@ export function isRestrictedFinancialField(fieldName: string): boolean {
 
   const segments = identifierSegments(fieldName)
   if (segments.some((segment) => MONEY_SEGMENTS.has(segment))) return true
+
+  // A rate is money only when qualified by time or a job event: hourlyRate and perPushRate bill,
+  // applicationRate and snowfallRate measure a physical quantity.
+  if (
+    segments.some((segment) => segment === 'rate' || segment === 'rates') &&
+    segments.some((segment) => MONEY_RATE_QUALIFIERS.has(segment))
+  ) {
+    return true
+  }
 
   const last = segments[segments.length - 1]
   return last !== undefined && TRAILING_ONLY_MONEY_SEGMENTS.has(last)
