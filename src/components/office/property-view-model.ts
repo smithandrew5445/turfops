@@ -96,7 +96,26 @@ export type VisitPhoto = {
 export type VisitMaterials = {
   /** "50 lbs salt" — free text in Slice 1, structured line items later. */
   summary: string
-  costMicros: Micros | null
+  /**
+   * What the customer was CHARGED. Deliberately the only money here.
+   *
+   * There is no `costMicros`. What we PAID for the salt does not belong on this page, for the
+   * same reason `labor_cost_micros` is not selected here: the property record gets turned
+   * around and screen-shared with the customer during a billing dispute. Billed is a number
+   * the customer already has on their invoice and can check our math against; cost is our
+   * purchase price, and "$12 cost, $45 billed" on a shared screen ends the relationship, not
+   * the dispute — the markup is legitimate (spreader, the 2am trip to the pile, bagged-salt
+   * premium in a shortage year) but nobody wins that argument at a kitchen table.
+   *
+   * The margin question is real and belongs on the Slice 6 account keep/drop roll-up, per
+   * ACCOUNT per SEASON — one visit's salt margin is noise, because the load was bought at a
+   * bulk price and spread across a night. `visits.materials_cost_micros` is still written
+   * today so that report has data when it ships (green-thumb; CLAUDE.md § Job costing).
+   *
+   * This field was previously present and hardcoded null, which is a trap: a permanently-null
+   * field with a real name reads as an oversight, and the next reader "fixes" it by wiring the
+   * column in. Absence reads as a decision.
+   */
   billedMicros: Micros | null
 }
 
@@ -137,8 +156,11 @@ export type ActivityEntry = {
   serviceType: ServiceType
   /** Pre-formatted in the business timezone by the caller — see src/lib/datetime.ts. */
   occurredAtLabel: string
-  /** Sortable instant, for stable ordering independent of the label. */
-  sortKey: string
+  // No sortKey. The thread arrives already ordered by the SQL `order by scheduled_date desc,
+  // created_at desc`, and re-sorting in the client on a derived string would be a second
+  // ordering to keep in agreement with the first. When a second `kind` joins the feed and
+  // entries from two sources must interleave, the merge will need a comparable instant — add
+  // it then, with the merge that uses it, rather than carrying an unread field until.
   crewNote: string | null
   photos: readonly VisitPhoto[]
   materials: VisitMaterials | null

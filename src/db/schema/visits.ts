@@ -125,8 +125,17 @@ export const visits = pgTable(
     // on a crew screen (CLAUDE.md).
     laborCostMicros: bigint('labor_cost_micros', { mode: 'bigint' }),
 
-    // "accumulation" is the trade term (§7). Snow only — it decides billing on a per-inch
-    // tiered contract, so it is measured, not estimated.
+    /**
+     * "accumulation" is the trade term (§7). Snow only — it decides billing on a per-inch
+     * tiered contract, so it is measured, not estimated.
+     *
+     * INCHES CLEARED ON THIS PASS, never the storm total. On a long storm the crew plows at
+     * 11pm, 3am, and 7am — three visits. Recording 2/3/2 (this pass) rather than 7/7/7 (storm
+     * total) is the difference between three low-tier pushes and three top-tier pushes on a
+     * per-inch contract, which is several hundred dollars per account. The next reader will
+     * assume storm total, so it is stated here (green-thumb). Consistent with the check
+     * constraint below: 0 inches means a below-trigger skip, not a push.
+     */
     accumulationInches: numeric('accumulation_inches', { precision: 4, scale: 1 }),
 
     // Interim text capture: mowing uses no billable materials, but snow always does (salt)
@@ -134,6 +143,29 @@ export const visits = pgTable(
     // are a later, additive table; a nullable text column plus the two cost columns keeps
     // "50 lbs salt — $8 cost, $35 billed" recordable today without guessing that schema.
     materialsUsed: text('materials_used'),
+    /**
+     * An ESTIMATED cost, not a measured one — and the distinction has to survive into the
+     * report that reads it (green-thumb).
+     *
+     * Nobody runs a scale on a spreader. The operator buys a pallet of bagged salt or three
+     * tons off the pile in November, then on a Feb 3 storm empties "about a hopper and a half"
+     * across 14 driveways. What the foreman genuinely knows per stop is QUANTITY to the nearest
+     * bag; the dollar figure is quantity x the season's unit cost, computed in the office.
+     *
+     * Two consequences to design the Slice 6 report around rather than discover:
+     *  1. Summing this across a season will NOT equal the salt invoice. Bags get spread on our
+     *     own lot, some is wasted, some is still on the pallet in April, and "half hopper"
+     *     estimates do not add up to a ton. The report must show the per-visit estimate AND the
+     *     actual purchase total with the variance VISIBLE — an operator who sees "estimated
+     *     $198, actually bought $4,200 across 62 pushes" learns something; one shown a single
+     *     tidy wrong number learns to ignore the software.
+     *  2. Unit cost moves mid-season ($6.50/bag in November, $11 in a January shortage).
+     *     Freezing the cost per visit at write time is therefore CORRECT history. Never
+     *     recompute past visits from a current price.
+     *
+     * Reconciling properly needs a materials-purchase/inventory table that does not exist yet.
+     * Not built now, deliberately (TURF-016) — recorded so it is not a surprise in January.
+     */
     materialsCostMicros: bigint('materials_cost_micros', { mode: 'bigint' }),
     materialsBilledMicros: bigint('materials_billed_micros', { mode: 'bigint' }),
 

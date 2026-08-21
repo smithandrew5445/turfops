@@ -76,22 +76,27 @@ const DOT_CLASS = {
  * not a per-job line item). CONDITIONAL — when `materials` is null nothing renders, so a
  * mowing row does not carry an empty "Materials: —".
  *
- * Cost and billed amounts render only when tracked, and go through formatMicros because
- * money is bigint microdollars (src/lib/money.ts).
+ * BILLED ONLY — never what the material cost us. This page gets turned around and
+ * screen-shared with a customer during a billing dispute; billed is a number they already have
+ * on their invoice, cost is our purchase price. This component previously rendered
+ * "$12 cost, $45 billed" whenever a cost was present, so it would have leaked the markup the
+ * first time a query selected the column. `VisitMaterials` no longer has the field at all,
+ * which makes it a type error rather than a review item (green-thumb).
+ *
+ * Materials margin is a Slice 6 office report, per account per season.
+ *
+ * Amounts go through formatMicros because money is bigint microdollars (src/lib/money.ts).
  */
 function MaterialsLine({ materials }: { materials: NonNullable<ActivityEntry['materials']> }) {
-  const parts: string[] = []
-  if (materials.costMicros !== null) parts.push(`${formatMicros(materials.costMicros)} cost`)
-  if (materials.billedMicros !== null) {
-    parts.push(`${formatMicros(materials.billedMicros)} billed`)
-  }
+  const billed =
+    materials.billedMicros === null ? null : `${formatMicros(materials.billedMicros)} billed`
   return (
     <p className="mt-1 text-sm text-ink-muted">
       <span className="font-medium text-ink">Materials:</span> {materials.summary}
-      {parts.length > 0 ? (
+      {billed !== null ? (
         <>
           <span aria-hidden="true"> — </span>
-          <span className="tabular">{parts.join(', ')}</span>
+          <span className="tabular">{billed}</span>
         </>
       ) : null}
     </p>

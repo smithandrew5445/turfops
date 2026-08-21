@@ -80,8 +80,12 @@ function visit(overrides: Partial<PropertyActivityVisit> = {}): PropertyActivity
   }
 }
 
-function thread(visits: PropertyActivityVisit[], propOverrides = {}): PropertyActivityThread {
-  return { property: property(propOverrides), visits }
+function thread(
+  visits: PropertyActivityVisit[],
+  propOverrides = {},
+  limit = 25,
+): PropertyActivityThread {
+  return { property: property(propOverrides), visits, limit }
 }
 
 beforeEach(() => {
@@ -161,6 +165,34 @@ describe('average actual service time (CORRECTION 2)', () => {
   })
 })
 
+describe('load-earlier affordance', () => {
+  it('offers it when the thread came back full', async () => {
+    getPropertyActivityThread.mockResolvedValue(
+      thread(Array.from({ length: 25 }, (_, i) => visit({ id: `v${i}` })), {}, 25),
+    )
+    expect((await getPropertyRecord('prop-1', OFFICE))?.hasEarlierActivity).toBe(true)
+  })
+
+  it('hides it on a partial page', async () => {
+    getPropertyActivityThread.mockResolvedValue(thread([visit()], {}, 25))
+    expect((await getPropertyRecord('prop-1', OFFICE))?.hasEarlierActivity).toBe(false)
+  })
+
+  it("respects the limit the QUERY used, not a duplicated literal", async () => {
+    // The mapper previously compared against a hardcoded 25. A caller passing its own limit
+    // would then either hide the button over a full page or offer it over a partial one.
+    getPropertyActivityThread.mockResolvedValue(
+      thread(Array.from({ length: 5 }, (_, i) => visit({ id: `v${i}` })), {}, 5),
+    )
+    expect((await getPropertyRecord('prop-1', OFFICE))?.hasEarlierActivity).toBe(true)
+
+    getPropertyActivityThread.mockResolvedValue(
+      thread(Array.from({ length: 5 }, (_, i) => visit({ id: `v${i}` })), {}, 50),
+    )
+    expect((await getPropertyRecord('prop-1', OFFICE))?.hasEarlierActivity).toBe(false)
+  })
+})
+
 describe('drive time (CORRECTION 1)', () => {
   it('has no drive-time field on the property record at all', async () => {
     getPropertyActivityThread.mockResolvedValue(thread([visit()]))
@@ -189,9 +221,34 @@ describe('materials (CORRECTION 7)', () => {
     const record = await getPropertyRecord('prop-1', OFFICE)
     expect(record?.activity[0]?.materials).toEqual({
       summary: '40 lbs traction sand',
-      costMicros: null,
       billedMicros: 6_400_000n,
     })
+  })
+
+  it('carries what we BILLED and never what the material cost us', async () => {
+    // The property page is screen-shared with customers during a billing dispute. Billed is a
+    // number they already have on their invoice; cost is our purchase price, and "$12 cost,
+    // $45 billed" on a shared screen ends the relationship rather than the dispute. Asserted as
+    // absence of any cost-shaped key, so re-adding one to the view model fails here
+    // (green-thumb). Materials margin is a Slice 6 per-account, per-season report.
+    getPropertyActivityThread.mockResolvedValue(
+      thread([
+        visit({
+          serviceType: 'snow',
+          divisionName: 'Snow',
+          materialsUsed: '80 lbs treated salt',
+          materialsBilledMicros: 45_000_000n,
+          materialsCostMicros: 12_000_000n,
+        } as never),
+      ]),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    const materials = record!.activity[0]!.materials!
+    expect(Object.keys(materials)).toEqual(['summary', 'billedMicros'])
+    expect(JSON.stringify(materials, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))).not.toMatch(
+      /cost/i,
+    )
+    expect(materials.billedMicros).toBe(45_000_000n)
   })
 
   it('omits the line entirely on a mowing visit rather than rendering an empty row', async () => {

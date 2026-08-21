@@ -24,8 +24,13 @@ import { can, type Role } from '@/lib/auth'
 
 /** How many visits the activity thread shows before "load more". A property with four years of
  *  weekly mowing has ~200 visits; rendering all of them is a slow page and a large payload for
- *  rows nobody scrolls to. */
-const ACTIVITY_THREAD_LIMIT = 25
+ *  rows nobody scrolls to.
+ *
+ *  EXPORTED because the mapper decides "is there earlier activity?" by comparing the row count
+ *  against this limit. That comparison used a hardcoded 25 in the other file, so changing the
+ *  limit here would have silently broken the "Load earlier activity" button — either hiding it
+ *  when there was more, or offering it when there was not. */
+export const ACTIVITY_THREAD_LIMIT = 25
 
 export type PropertyActivityPhoto = {
   id: string
@@ -100,6 +105,14 @@ export type PropertyActivityThread = {
     customerStatus: 'active' | 'suspended' | 'inactive'
   }
   visits: readonly PropertyActivityVisit[]
+  /**
+   * The row limit this query actually applied.
+   *
+   * Returned rather than re-derived by the caller: `getPropertyRecord` decides whether to offer
+   * "Load earlier activity" by checking whether the thread came back full, and a caller that
+   * passed its own `limit` would make a comparison against the module default wrong.
+   */
+  limit: number
 }
 
 // The columns every caller gets. Money is deliberately not in here.
@@ -211,6 +224,7 @@ export async function getPropertyActivityThread(
       ...visit,
       photos: photosByVisit.get(visit.id) ?? [],
     })),
+    limit,
   }
 }
 

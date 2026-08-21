@@ -38,9 +38,6 @@ import {
 /** How long a photo read URL stays valid. Long enough to browse a thread, not to share. */
 const PHOTO_URL_TTL_SECONDS = 60 * 15
 
-/** Below this, an "average" is an anecdote. Reported anyway, with the sample size visible. */
-const MIN_SAMPLE_FOR_AVERAGE = 1
-
 /** Actual labor over estimate by this fraction earns a warning on the entry. */
 const OVERAGE_THRESHOLD = 0.15
 
@@ -64,14 +61,22 @@ function deriveAverageActualMinutes(visits: readonly PropertyActivityVisit[]): {
   averageActualMinutes: number | null
   sampleSize: number
 } {
-  const spans = visits
-    .filter((v) => v.status === 'complete' && v.arrivalAt !== null && v.departureAt !== null)
-    .map((v) => (v.departureAt!.getTime() - v.arrivalAt!.getTime()) / 60_000)
-    // A negative or absurd span means bad data, not a fast crew. Excluded rather than
-    // averaged in, where one bad row would skew the figure a quote gets built from.
-    .filter((minutes) => minutes > 0 && minutes < 24 * 60)
+  // flatMap rather than filter().map(): a filter cannot narrow the type of a LATER map, so the
+  // previous version re-asserted both timestamps with `!` — two unchecked assertions guarded
+  // only by a predicate the compiler had already forgotten. Narrowing in one pass means the
+  // non-null-ness is proven where it is used.
+  const spans = visits.flatMap((v) => {
+    if (v.status !== 'complete' || v.arrivalAt === null || v.departureAt === null) return []
+    const minutes = (v.departureAt.getTime() - v.arrivalAt.getTime()) / 60_000
+    // A negative or absurd span means bad data, not a fast crew. Excluded rather than averaged
+    // in, where one bad row would skew the figure a quote gets built from.
+    return minutes > 0 && minutes < 24 * 60 ? [minutes] : []
+  })
 
-  if (spans.length < MIN_SAMPLE_FOR_AVERAGE) {
+  // One completed visit is a legitimate average with a sample size of 1 — the screen shows the
+  // sample size next to it, so the operator judges the weight. There is no minimum threshold;
+  // an earlier MIN_SAMPLE_FOR_AVERAGE = 1 constant expressed a rule it did not actually impose.
+  if (spans.length === 0) {
     return { averageActualMinutes: null, sampleSize: 0 }
   }
 
@@ -134,13 +139,17 @@ function deriveMaterials(visit: PropertyActivityVisit): VisitMaterials | null {
   // (CORRECTION 7). Money keys are absent entirely for a crew caller, so `in` — not a
   // null check — decides whether they are readable.
   const hasSummary = visit.materialsUsed !== null && visit.materialsUsed.trim() !== ''
-  const costMicros = 'materialsBilledMicros' in visit ? (visit.materialsBilledMicros ?? null) : null
-  if (!hasSummary && costMicros === null) return null
+  // Named for what it holds. This was `costMicros` while carrying the BILLED value, which is
+  // probably how a `costMicros: null` field ended up on the view model beside it.
+  const billedMicros =
+    'materialsBilledMicros' in visit ? (visit.materialsBilledMicros ?? null) : null
+  if (!hasSummary && billedMicros === null) return null
 
+  // No cost figure. `visits.materials_cost_micros` is written but deliberately never selected
+  // for this page — see the comment on `VisitMaterials`. Materials margin is a Slice 6 report.
   return {
     summary: visit.materialsUsed?.trim() ?? 'Materials used',
-    costMicros: null,
-    billedMicros: costMicros,
+    billedMicros,
   }
 }
 
@@ -214,7 +223,6 @@ function toActivityEntry(
     status: visit.status as VisitStatus,
     serviceType: visit.serviceType as ServiceType,
     occurredAtLabel: formatDate(occurredAt),
-    sortKey: occurredAt.toISOString(),
     crewNote: visit.crewNote,
     photos,
     materials: deriveMaterials(visit),
@@ -250,7 +258,7 @@ export async function getPropertyRecord(
   const thread = await getPropertyActivityThread(propertyId, viewer)
   if (thread === null) return null
 
-  const { property, visits } = thread
+  const { property, visits, limit } = thread
   const { averageActualMinutes, sampleSize } = deriveAverageActualMinutes(visits)
 
   const photosByVisit = await Promise.all(
@@ -323,7 +331,11 @@ export async function getPropertyRecord(
     agreements: [],
     crewNotes: deriveStandingNotes(property),
     activity,
-    hasEarlierActivity: visits.length >= 25,
+    // A full page means there is probably more behind it. Compared against the limit the query
+    // REPORTS rather than a literal 25 duplicated from the other module: the two could drift,
+    // and the failure is silent either way — a hidden button over a property with four years of
+    // history, or a button that loads nothing.
+    hasEarlierActivity: visits.length >= limit,
     earlierActivityRangeLabel: null,
   }
 }
