@@ -210,10 +210,87 @@ so adding a screen cannot expose it by omission.
   (ADR-0003 § 2).
 - **Anything ever committed is permanently compromised.** Rotate it and treat git history as
   public, forever. Rewriting history does not un-clone the repo.
-- Session **tokens are stored hashed** (SHA-256) in `sessions.token_hash`. A leaked database
-  dump then does not hand an attacker a set of live sessions.
 - Password hashes and OAuth tokens live on `accounts`, never on `users`, so a query selecting
   a user for display cannot serialize a credential into a Server Component payload.
+
+### Session tokens are stored raw. This is deliberate — see ADR-0012.
+
+`sessions.token_hash` originally held a SHA-256 of the cookie token, so that a leaked database
+dump would not hand an attacker live sessions. **That column is being renamed to `token` and
+will hold the raw value**, because Better Auth finds sessions by equality on the token.
+
+The control that replaces it is the **cookie signature**. Better Auth does not put the raw
+token in the cookie: it HMAC-signs with `AUTH_SECRET`
+(`node_modules/better-auth/dist/cookies/index.mjs:172`, verified by reading), and an
+unverifiable cookie is rejected before any database lookup. So:
+
+- **Attacker with the database only** (leaked backup, old snapshot, SQL injection, psql
+  access) cannot mint a usable cookie without `AUTH_SECRET`, which lives in the environment,
+  not the database. Hashing added nothing they were not already stopped by.
+- **Attacker with the database *and* `AUTH_SECRET`** (host compromise, `.env` committed, leaked
+  CI env) can *forge* a cookie for any token, or insert their own session row. Hashing would
+  cost them one SQL statement. They also already hold every address, gate code and payment
+  record, so the session token is not the asset.
+
+Hashing therefore defended a threat that is either already covered or already lost. The full
+reasoning, including why this does *not* contradict the defence-in-depth call on the crew money
+tripwire (§ 1 layer 3), is in ADR-0012.
+
+**The consequence to hold onto: `AUTH_SECRET` is now load-bearing for session *integrity*, not
+just confidentiality.** It is the single control between a database dump and live sessions.
+Rotating it invalidates every session, which is the correct incident response to a suspected
+dump. It is already validated at boot by `requireAuthSecret()`.
+
+### Password-reset tokens ARE hashed — and previously the wrong column was
+
+`verification.storeIdentifier: 'hashed'` is required in the Better Auth config. It routes every
+verification identifier through SHA-256 + base64url
+(`node_modules/better-auth/dist/db/verification-token-storage.mjs:4-13`) on both write and
+read.
+
+This matters more than session-token hashing did. A password-reset token grants **account
+takeover in one HTTP request**, and unlike a session token it is *not* protected by a cookie
+signature — it arrives as a plain URL path segment (`/reset-password/:token`). An attacker
+holding only a database dump with one unexpired reset row walks straight into the office
+account.
+
+Our old `verifications.value_hash` did **not** protect this. Verified by reading
+`node_modules/better-auth/dist/api/routes/password.mjs:75-78`: the library puts the random
+token in **`identifier`** (`reset-password:<token>`) and puts the **user id** in `value`. We
+were hashing a user id. The unique index on it was also a latent bug — two concurrent
+verifications for one user would collide. Both are corrected in ADR-0012's column spec.
+
+---
+
+## 3a. Rate limiting on auth endpoints — decided, ships with the wiring
+
+**Ruling: use Better Auth's built-in limiter with `storage: 'database'`, and include the
+`rate_limits` table in the same migration as the ADR-0012 auth changes.** Not a follow-up
+ticket. It is one table and one config block, and the alternative is shipping a login the
+owner's own credentials can be stuffed against.
+
+Verified by reading `node_modules/better-auth/dist/api/rate-limiter/index.mjs:302-317`
+(`getDefaultSpecialRules`), the defaults already cover the paths that matter:
+
+| Paths | Limit |
+|---|---|
+| `/sign-in`, `/sign-up`, `/change-password`, `/change-email` | 3 per 10s |
+| `/request-password-reset`, `/send-verification-email`, `/forget-password` | 3 per 60s |
+
+Rate limiting is enabled in production by default (`enabled?: boolean` — "By default, rate
+limiting is only enabled on production", `init-options.d.mts:199-202`).
+
+**Why `storage: 'database'` and not the `'memory'` default.** Memory is per-instance. On
+Vercel each lambda gets its own counter and loses it when the instance recycles, so under
+concurrency — precisely the condition credential stuffing creates — a memory counter is close
+to no counter. Postgres is the only shared state we have, and ADR-0011 rule 1 rules out adding
+Redis. Cost is one narrow table with a `text` primary key.
+
+Column spec for `rate_limits` is in ADR-0012. The one trap: `last_request` must be **bigint**,
+not integer — the library declares `bigint: true` and stores `Date.now()` epoch milliseconds.
+
+This does **not** cover paid external calls. Better Auth only limits its own routes; geocoding,
+email and push need their own throttle (TURF-019).
 
 ---
 
@@ -262,8 +339,8 @@ Recorded honestly. These are accepted risks for a seeded demo, **not** oversight
 
 | Not done | Why acceptable now | Exploit if phase 2 ships without it |
 |---|---|---|
-| Better Auth not wired (`denyAllSessionProvider` stub) | Policy, guards, and tests are complete; the library is one file away (`src/auth/README.md`) | No login at all — blocking, must be done |
-| Rate limiting on auth endpoints | No real accounts exist | Unthrottled credential stuffing against the owner's login; also an unmetered cost path |
+| Better Auth not wired (`denyAllSessionProvider` stub) | Policy, guards, and tests are complete. **The auth tables exist but do not match the installed library's expected shape** — see ADR-0012 for the exact column spec `bedrock` must apply first | No login at all — blocking, must be done |
+| Rate limiting on **paid external calls** (geocoding, email, push) | None are wired yet | An unthrottled geocoding or email endpoint is a billing incident as well as a security hole. Tracked as TURF-019 |
 | Postgres RLS | App-layer guards are the only enforcement | A single missed `where` in a query layer leaks the whole book of business. `bedrock` owns the policies; the role model here is what they key off |
 | Session revocation on role change | No admin UI exists to change a role | A demoted office user keeps office access for up to 30 days, because role is denormalised into the session row (TURF-011's "no per-request DB lookup") |
 | Audit log of sensitive reads/writes | Demo data | No answer to "who looked at this customer, and when" — the first question in any real incident |
@@ -287,7 +364,8 @@ Non-negotiable. `sentinel` **will not sign off** without these:
    is the single highest-value reliability item in the project — the failure it prevents is
    losing the operating record of a real business, which no amount of code recovers.
 2. Better Auth actually wired, with a real session provider.
-3. Rate limiting on `/api/auth/**` and on every paid external call (geocoding, email, push).
+3. Rate limiting on every paid external call (geocoding, email, push) — TURF-019. Auth
+   endpoints are covered by Better Auth's own limiter, landing with the wiring (see below).
 4. Postgres RLS policies keyed to the role model in this document.
 5. Session revocation on role change and on user disable.
 6. MFA on the office account.
@@ -319,9 +397,35 @@ placeholder-only.
   confirming both that finding 15 was real and that the fix is what prevents it.
 - A crew payload carrying money throws; the same payload for an `office` viewer does not.
 
+**Verified for the ADR-0012 auth-schema decision, by execution and by reading:**
+
+- **Executed** `getAuthTables({ emailAndPassword: { enabled: true } })` from
+  `@better-auth/core/db` against the installed `better-auth@1.7.1`, and again with
+  `rateLimit.storage: 'database'` and our `session.additionalFields`. The required-field lists
+  and the `rate_limits` field types in ADR-0012 are that output, not a reading of the docs.
+- **Confirmed the additional fields survive:** with `session.additionalFields`, `getAuthTables`
+  reports `role` and `assignedCrew` on the session model, so the NOT NULL invariant is
+  compatible with the library's shape.
+- **Read** `@better-auth/drizzle-adapter/dist/index.mjs:253,301` — `checkMissingFields()` throws
+  on every `create`, so the mismatch is a hard failure at first sign-in, not a warning. It keys
+  off the Drizzle **property** name, which is why ADR-0012 specifies property names as well as
+  SQL columns.
+- **Read** `better-auth/dist/cookies/index.mjs:172` — the session cookie is HMAC-signed with
+  `AUTH_SECRET`. This is the fact the token-hashing decision turns on.
+- **Read** `better-auth/dist/api/routes/password.mjs:75-78,126,157` — the reset secret is in
+  `identifier`, and `value` holds the user id. This is how the misplaced hash and the bad unique
+  index were found.
+- **Read** `better-auth/dist/db/verification-token-storage.mjs:4-13` — `storeIdentifier:
+  'hashed'` is SHA-256 + base64url applied on both write and read paths.
+
 **NOT verified:** that Better Auth behaves as configured — it IS installed (`better-auth@^1.7.1`)
-and the auth tables DO exist in `drizzle/0000_slice1_core_schema.sql`, but no session has been
-round-tripped through it; that the six Server Actions in `src/actions/visits.ts` behave correctly
+and the auth tables DO exist in `drizzle/0000_slice1_core_schema.sql`, **but they do not match
+the installed version's expected shape** (ADR-0012) and no session has been round-tripped
+through it. Nothing here was executed against a database: the column spec is derived from the
+library's own schema output plus reading its query paths, and it stays unverified until a real
+sign-in round-trips. In particular the claim "the cookie signature is checked before the
+database lookup" is from reading the cookie and session code, not from observing a rejected
+forged cookie — that test should exist once the route handler lands. Also not verified: that the six Server Actions in `src/actions/visits.ts` behave correctly
 against a real database — each one DOES call `requirePermission` as its first statement, which is
 unit-tested, but the action-to-Postgres path has not been executed; that RLS matches this model
 (not written); that a backup can be
