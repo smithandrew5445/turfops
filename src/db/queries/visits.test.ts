@@ -1,0 +1,620 @@
+// Tests for the field-day mapper — the seam between the route row query and the crew screen's
+// view model. redline finding 9: this file did not exist, and THREE of the bugs shipped in this
+// module came from that gap (a UTC date, drive time on a completed stop, an unguarded longitude).
+//
+// The row query itself is not exercised here; it needs a database. These tests drive the pure
+// derivations through getTodayForCrew's public surface by stubbing getRouteForDate.
+//
+// Two invariants are load-bearing and asserted directly rather than left to review:
+//   1. NO MONEY reaches the field day, whatever the row query hands over.
+//   2. The date comes from the viewer's resolved scope, never from a caller parameter.
+
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { RouteStop } from './todays-route'
+
+const getRouteForDate = vi.hoisted(() => vi.fn())
+
+vi.mock('./todays-route', () => ({
+  getRouteForDate,
+  getDivisionsWithWorkOnDate: vi.fn(),
+}))
+
+const { getTodayForCrew } = await import('./visits')
+
+const CREW = {
+  role: 'crew' as const,
+  scope: { kind: 'assigned_today' as const, assignedCrew: 'Crew A', localDate: '2026-08-20' },
+}
+
+const OFFICE = { role: 'office' as const, scope: { kind: 'all' as const } }
+
+function stop(overrides: Partial<RouteStop> = {}): RouteStop {
+  return {
+    visitId: 'visit-1',
+    sequence: 1,
+    status: 'scheduled',
+    serviceType: 'mowing',
+    scheduledDate: '2026-08-20',
+    assignedCrew: 'Crew A',
+    arrivalAt: null,
+    departureAt: null,
+    completedAt: null,
+    equipmentUsed: null,
+    crewNote: null,
+
+    divisionId: 'div-1',
+    divisionName: 'Lawncare',
+
+    propertyId: 'prop-1',
+    propertyLabel: null,
+    addressLine1: '1418 Kestrel Ridge Ln',
+    addressLine2: null,
+    city: 'Westfield',
+    state: 'IN',
+    postalCode: '46074',
+    latitude: '39.998000',
+    longitude: '-86.127000',
+    estimatedServiceMinutes: 45,
+    routeSortOrder: 3,
+
+    requiresAccessCode: false,
+    hasAnimalWarning: false,
+    isNoSalt: false,
+    crewNotes: null,
+    gateDetails: null,
+    parkingNotes: null,
+
+    customerId: 'cust-1',
+    customerName: 'Marge Hollen',
+    customerStatus: 'active',
+    ...overrides,
+  }
+}
+
+/** Re-sequences so `sequence` always matches position, as the row query guarantees. */
+function route(stops: Partial<RouteStop>[]): RouteStop[] {
+  return stops.map((s, i) => stop({ ...s, sequence: i + 1 }))
+}
+
+beforeEach(() => {
+  getRouteForDate.mockReset()
+  getRouteForDate.mockResolvedValue([])
+})
+
+describe('the date the day is built from', () => {
+  it("uses the crew scope's resolved local date, not the server clock", async () => {
+    await getTodayForCrew(CREW)
+    expect(getRouteForDate).toHaveBeenCalledWith('2026-08-20', CREW)
+  })
+
+  it('uses the business local date for an office viewer, never a UTC date', async () => {
+    // The shipped bug: new Date().toISOString().slice(0,10) is UTC, so from 8pm Eastern onward
+    // an owner reviewing the evening's work was shown TOMORROW's route with today's completed
+    // stops missing. 2026-08-21T01:30Z is Aug 20 in America/New_York.
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-08-21T01:30:00Z'))
+    try {
+      await getTodayForCrew(OFFICE)
+      expect(getRouteForDate).toHaveBeenCalledWith('2026-08-20', OFFICE)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('labels the day from the route date, not from the local clock', async () => {
+    await getTodayForCrew(CREW)
+    const day = await getTodayForCrew(CREW)
+    // 2026-08-20 is a Thursday. Parsed as a calendar day, so it cannot slip a day westward.
+    expect(day.dayLabel).toBe('Thursday, Aug 20')
+  })
+})
+
+describe('no money on the field day', () => {
+  it('exposes no price, rate, revenue or cost even when the row carries one', async () => {
+    // A row query bug or a future column addition must not leak through this mapper. The view
+    // model has no field able to hold money; this asserts the mapper does not add one.
+    getRouteForDate.mockResolvedValue(
+      route([{ revenueMicros: 52_000_000n }, { visitId: 'visit-2', revenueMicros: 61_000_000n }]),
+    )
+    const day = await getTodayForCrew(CREW)
+    const serialized = JSON.stringify(day, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))
+    expect(serialized).not.toMatch(/revenue|price|rate|invoice|cost|micros/i)
+    expect(serialized).not.toContain('52000000')
+  })
+
+  it('shows the estimate and never an average-actual (CORRECTION 2)', async () => {
+    getRouteForDate.mockResolvedValue(route([{ estimatedServiceMinutes: 45 }]))
+    const day = await getTodayForCrew(CREW)
+    expect(day.currentVisit?.estimatedMinutes).toBe(45)
+    expect(Object.keys(day.currentVisit!)).not.toContain('averageActualMinutes')
+  })
+})
+
+describe('the current stop', () => {
+  it('is the in-progress stop when one exists, even if it is not first', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        { visitId: 'a', status: 'complete', completedAt: new Date('2026-08-20T12:00:00Z') },
+        { visitId: 'b', status: 'in_progress', arrivalAt: new Date('2026-08-20T13:00:00Z') },
+        { visitId: 'c', status: 'scheduled' },
+      ]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.currentVisit?.visitId).toBe('b')
+  })
+
+  it('falls back to the first scheduled stop when nothing is in progress', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        { visitId: 'a', status: 'complete', completedAt: new Date('2026-08-20T12:00:00Z') },
+        { visitId: 'b', status: 'scheduled' },
+      ]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.currentVisit?.visitId).toBe('b')
+  })
+
+  it('skips over a skipped stop rather than sending the crew back to it', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        { visitId: 'a', status: 'skipped' },
+        { visitId: 'b', status: 'scheduled' },
+      ]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.currentVisit?.visitId).toBe('b')
+  })
+
+  it('is null on a fully closed-out day, so the screen renders its empty state', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([{ status: 'complete', completedAt: new Date('2026-08-20T12:00:00Z') }]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.currentVisit).toBeNull()
+    expect(day.remainingStops).toBe(0)
+  })
+
+  it('is null on an empty day without throwing', async () => {
+    const day = await getTodayForCrew(CREW)
+    expect(day.currentVisit).toBeNull()
+    expect(day.totalStops).toBe(0)
+    expect(day.route).toEqual([])
+  })
+
+  it('reports elapsed minutes from arrival, and never a negative number', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-08-20T13:30:00Z'))
+    try {
+      getRouteForDate.mockResolvedValue(
+        route([{ status: 'in_progress', arrivalAt: new Date('2026-08-20T13:00:00Z') }]),
+      )
+      expect((await getTodayForCrew(CREW)).currentVisit?.elapsedMinutes).toBe(30)
+
+      // A tablet clock ahead of the server would otherwise show "-4 min on site".
+      getRouteForDate.mockResolvedValue(
+        route([{ status: 'in_progress', arrivalAt: new Date('2026-08-20T13:34:00Z') }]),
+      )
+      expect((await getTodayForCrew(CREW)).currentVisit?.elapsedMinutes).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('the context label under a route stop (CORRECTION 1)', () => {
+  it('shows drive time from the previous stop on an upcoming stop', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        { visitId: 'a', latitude: '39.998000', longitude: '-86.127000' },
+        // ~4.8 miles north at 25 mph -> ~12 min.
+        { visitId: 'b', latitude: '40.068000', longitude: '-86.127000' },
+      ]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.route[1]?.contextLabel).toMatch(/^\d+ min drive$/)
+  })
+
+  it('says "Next door" for two houses on the same street', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        { visitId: 'a', latitude: '39.998000', longitude: '-86.127000' },
+        { visitId: 'b', latitude: '39.998200', longitude: '-86.127100' },
+      ]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.route[1]?.contextLabel).toBe('Next door')
+  })
+
+  it('never shows drive time on the first stop, which has no predecessor', async () => {
+    getRouteForDate.mockResolvedValue(route([{}]))
+    const day = await getTodayForCrew(CREW)
+    expect(day.route[0]?.contextLabel).toBeNull()
+  })
+
+  it('shows the finish time on a completed stop, not drive time to somewhere already visited', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        { visitId: 'a' },
+        { visitId: 'b', status: 'complete', completedAt: new Date('2026-08-20T13:58:00Z') },
+      ]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.route[1]?.contextLabel).toBe('9:58am')
+    expect(day.route[1]?.contextLabel).not.toMatch(/drive/)
+  })
+
+  it('shows the start time on an in-progress stop', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        { visitId: 'a' },
+        { visitId: 'b', status: 'in_progress', arrivalAt: new Date('2026-08-20T13:12:00Z') },
+      ]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.route[1]?.contextLabel).toBe('Started 9:12am')
+  })
+
+  it('omits drive time when either property has not been geocoded yet', async () => {
+    // redline finding 7: the guard checked latitude and then asserted longitude non-null. A row
+    // with a latitude but no longitude is possible and must not throw on a crew screen.
+    for (const partial of [
+      { latitude: null, longitude: null },
+      { latitude: '40.068000', longitude: null },
+      { latitude: null, longitude: '-86.127000' },
+    ]) {
+      getRouteForDate.mockResolvedValue(
+        route([{ visitId: 'a' }, { visitId: 'b', ...partial }]),
+      )
+      const day = await getTodayForCrew(CREW)
+      expect(day.route[1]?.contextLabel, JSON.stringify(partial)).toBeNull()
+    }
+  })
+
+  it('omits drive time when a stored coordinate is unparseable', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([{ visitId: 'a' }, { visitId: 'b', latitude: 'NaN', longitude: '-86.127000' }]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.route[1]?.contextLabel).toBeNull()
+  })
+
+  it('labels a skipped stop so the crew sees why without opening it', async () => {
+    getRouteForDate.mockResolvedValue(route([{ status: 'skipped' }]))
+    const day = await getTodayForCrew(CREW)
+    expect(day.route[0]?.skipLabel).toBe('Skipped')
+  })
+
+  it('leaves skipLabel null on work that was not skipped', async () => {
+    getRouteForDate.mockResolvedValue(route([{}]))
+    const day = await getTodayForCrew(CREW)
+    expect(day.route[0]?.skipLabel).toBeNull()
+  })
+})
+
+describe('standing crew notes', () => {
+  it('surfaces the three high-stakes flags before free text', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        {
+          requiresAccessCode: true,
+          gateDetails: 'Gate code 4417. Latch sticks — lift, do not pull.',
+          hasAnimalWarning: true,
+          isNoSalt: true,
+          crewNotes: 'Do not blow clippings toward the pool.',
+          parkingNotes: 'Park on the street, not the apron.',
+        },
+      ]),
+    )
+    const notes = (await getTodayForCrew(CREW)).currentVisit!.crewNotes
+    expect(notes.slice(0, 3).map((n) => n.flag)).toEqual([
+      'access_code',
+      'animal_warning',
+      'no_salt',
+    ])
+    expect(notes[0]?.body).toContain('4417')
+    expect(notes.filter((n) => n.flag === null)).toHaveLength(2)
+  })
+
+  it('states the access-code requirement even when no gate details were recorded', async () => {
+    // "Access code required" with no code is still actionable — the crew calls the office.
+    // Silence reads as "walk straight in", which is how a truck ends up idling at a locked gate.
+    getRouteForDate.mockResolvedValue(route([{ requiresAccessCode: true, gateDetails: null }]))
+    const notes = (await getTodayForCrew(CREW)).currentVisit!.crewNotes
+    expect(notes[0]?.flag).toBe('access_code')
+    expect(notes[0]?.body).not.toBe('')
+  })
+
+  it('states the no-salt rule in the imperative, because salting is the liability event', async () => {
+    getRouteForDate.mockResolvedValue(route([{ isNoSalt: true }]))
+    const notes = (await getTodayForCrew(CREW)).currentVisit!.crewNotes
+    expect(notes[0]?.body).toMatch(/NO SALT/)
+  })
+
+  it('drops whitespace-only notes rather than rendering an empty panel', async () => {
+    getRouteForDate.mockResolvedValue(route([{ crewNotes: '   ', parkingNotes: '' }]))
+    expect((await getTodayForCrew(CREW)).currentVisit!.crewNotes).toEqual([])
+  })
+
+  it('gives every note a distinct id, so a keyed list does not collapse rows', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        {
+          requiresAccessCode: true,
+          hasAnimalWarning: true,
+          isNoSalt: true,
+          crewNotes: 'a',
+          parkingNotes: 'b',
+        },
+      ]),
+    )
+    const ids = (await getTodayForCrew(CREW)).currentVisit!.crewNotes.map((n) => n.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+
+describe('the scope checklist', () => {
+  it('gives a mowing visit its three tasks with the estimate as a qualifier', async () => {
+    getRouteForDate.mockResolvedValue(route([{ serviceType: 'mowing' }]))
+    const scope = (await getTodayForCrew(CREW)).currentVisit!.scope
+    expect(scope.map((s) => s.id)).toEqual(['mow', 'trim', 'blow'])
+    expect(scope[0]?.qualifier).toBe('45 min')
+    expect(scope.every((s) => s.isDone === false)).toBe(true)
+  })
+
+  it('phrases snow material as a decision, because the property may be no-salt', async () => {
+    getRouteForDate.mockResolvedValue(route([{ serviceType: 'snow', divisionName: 'Snow' }]))
+    const scope = (await getTodayForCrew(CREW)).currentVisit!.scope
+    expect(scope.map((s) => s.id)).toEqual(['drive', 'walk', 'material'])
+    expect(scope[2]?.label).toMatch(/if permitted/i)
+  })
+
+  it('gives both cleanup types the same haul-away checklist', async () => {
+    for (const serviceType of ['cleanup_spring', 'cleanup_fall'] as const) {
+      getRouteForDate.mockResolvedValue(route([{ serviceType }]))
+      const scope = (await getTodayForCrew(CREW)).currentVisit!.scope
+      expect(scope.map((s) => s.id), serviceType).toEqual(['beds', 'leaves', 'haul'])
+    }
+  })
+
+  it('falls back to a single labelled item for a service without a preset', async () => {
+    getRouteForDate.mockResolvedValue(route([{ serviceType: 'landscape' }]))
+    const scope = (await getTodayForCrew(CREW)).currentVisit!.scope
+    expect(scope).toHaveLength(1)
+    expect(scope[0]?.label).toBe('Landscape')
+  })
+
+  it('omits the qualifier rather than rendering "null min" without an estimate', async () => {
+    getRouteForDate.mockResolvedValue(route([{ estimatedServiceMinutes: null }]))
+    const scope = (await getTodayForCrew(CREW)).currentVisit!.scope
+    expect(scope[0]?.qualifier).toBeNull()
+  })
+})
+
+describe('navigation handoff', () => {
+  it('builds a geo: URI from cached coordinates', async () => {
+    getRouteForDate.mockResolvedValue(route([{}]))
+    const href = (await getTodayForCrew(CREW)).currentVisit!.navigationHref
+    expect(href).toBe(
+      'geo:39.998000,-86.127000?q=39.998000,-86.127000(412%20Ridgeway%20Dr)',
+    )
+  })
+
+  it('falls back to the address so an ungeocoded property is still navigable', async () => {
+    getRouteForDate.mockResolvedValue(route([{ latitude: null, longitude: null }]))
+    const href = (await getTodayForCrew(CREW)).currentVisit!.navigationHref
+    expect(href).toContain('geo:0,0?q=')
+    expect(href).toContain('412%20Ridgeway%20Dr')
+    expect(href).toContain('Westfield')
+    expect(href).not.toContain('null')
+  })
+
+  it('escapes an address so a "#" in it cannot truncate the query', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([{ latitude: null, longitude: null, addressLine1: '12 Main St #4 & Rear' }]),
+    )
+    const href = (await getTodayForCrew(CREW)).currentVisit!.navigationHref
+    expect(href).not.toContain('#')
+    expect(href).not.toContain(' & ')
+  })
+})
+
+describe('division colour mapping', () => {
+  it('maps the seeded division names to their field scheme keys', async () => {
+    const cases: [string, string][] = [
+      ['Snow', 'snow'],
+      ['Snow Removal', 'snow'],
+      ['Landscape', 'landscape'],
+      ['Landscaping', 'landscape'],
+      ['Treatments', 'treatment'],
+      ['Fertilization', 'treatment'],
+      ['Lawncare', 'lawncare'],
+    ]
+    for (const [divisionName, expected] of cases) {
+      getRouteForDate.mockResolvedValue(route([{ divisionName }]))
+      expect((await getTodayForCrew(CREW)).route[0]?.division, divisionName).toBe(expected)
+    }
+  })
+
+  it('is case- and whitespace-insensitive, since division names are user-editable', async () => {
+    getRouteForDate.mockResolvedValue(route([{ divisionName: '  SNOW  ' }]))
+    expect((await getTodayForCrew(CREW)).route[0]?.division).toBe('snow')
+  })
+
+  it('falls back to lawncare for a division it does not recognise', async () => {
+    // A custom division ("Hardscape") must render in some colour rather than crash the screen.
+    getRouteForDate.mockResolvedValue(route([{ divisionName: 'Hardscape' }]))
+    expect((await getTodayForCrew(CREW)).route[0]?.division).toBe('lawncare')
+  })
+})
+
+describe('pace against the day (never productivity)', () => {
+  const completed = (arrival: string, departure: string, estimate: number) => ({
+    status: 'complete' as const,
+    arrivalAt: new Date(arrival),
+    departureAt: new Date(departure),
+    completedAt: new Date(departure),
+    estimatedServiceMinutes: estimate,
+  })
+
+  it('is null before anything is finished, so an unstarted day makes no claim', async () => {
+    getRouteForDate.mockResolvedValue(route([{}, {}]))
+    expect((await getTodayForCrew(CREW)).paceLabel).toBeNull()
+  })
+
+  it('reports time in hand when the crew ran faster than estimated', async () => {
+    // 45 estimated, 30 actual -> +15.
+    getRouteForDate.mockResolvedValue(
+      route([completed('2026-08-20T13:00:00Z', '2026-08-20T13:30:00Z', 45)]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.paceLabel).toBe('+15 min')
+    expect(day.isAheadOfPace).toBe(true)
+  })
+
+  it('reports the deficit when the crew ran long', async () => {
+    // 45 estimated, 70 actual -> -25.
+    getRouteForDate.mockResolvedValue(
+      route([completed('2026-08-20T13:00:00Z', '2026-08-20T14:10:00Z', 45)]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.paceLabel).toBe('-25 min')
+    expect(day.isAheadOfPace).toBe(false)
+  })
+
+  it('says "On pace" inside a five-minute band instead of "+1 min"', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([completed('2026-08-20T13:00:00Z', '2026-08-20T13:43:00Z', 45)]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.paceLabel).toBe('On pace')
+  })
+
+  it('sums across the finished stops rather than reporting only the last', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        completed('2026-08-20T13:00:00Z', '2026-08-20T13:30:00Z', 45),
+        completed('2026-08-20T14:00:00Z', '2026-08-20T14:30:00Z', 45),
+      ]),
+    )
+    expect((await getTodayForCrew(CREW)).paceLabel).toBe('+30 min')
+  })
+
+  it('ignores a completed stop that has no estimate to compare against', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        completed('2026-08-20T13:00:00Z', '2026-08-20T13:30:00Z', 45),
+        { ...completed('2026-08-20T14:00:00Z', '2026-08-20T15:30:00Z', 45), estimatedServiceMinutes: null },
+      ]),
+    )
+    expect((await getTodayForCrew(CREW)).paceLabel).toBe('+15 min')
+  })
+
+  it('makes no claim when no completed stop carried an estimate', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        { ...completed('2026-08-20T13:00:00Z', '2026-08-20T13:30:00Z', 45), estimatedServiceMinutes: null },
+      ]),
+    )
+    expect((await getTodayForCrew(CREW)).paceLabel).toBeNull()
+  })
+
+  it('ignores a completed stop missing a timestamp rather than counting it as instant', async () => {
+    // departureAt null on a complete visit is an offline-sync artifact. Treating it as a
+    // zero-minute stop would report a wildly optimistic pace.
+    getRouteForDate.mockResolvedValue(
+      route([
+        completed('2026-08-20T13:00:00Z', '2026-08-20T13:30:00Z', 45),
+        { status: 'complete', arrivalAt: new Date('2026-08-20T14:00:00Z'), departureAt: null, estimatedServiceMinutes: 45 },
+      ]),
+    )
+    expect((await getTodayForCrew(CREW)).paceLabel).toBe('+15 min')
+  })
+
+  it('does not count skipped work against the crew', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        completed('2026-08-20T13:00:00Z', '2026-08-20T13:30:00Z', 45),
+        { status: 'skipped', estimatedServiceMinutes: 45 },
+      ]),
+    )
+    expect((await getTodayForCrew(CREW)).paceLabel).toBe('+15 min')
+  })
+})
+
+describe('the day header counts', () => {
+  it('counts scheduled and in-progress stops as remaining, and nothing else', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        { status: 'complete', completedAt: new Date('2026-08-20T12:00:00Z') },
+        { status: 'skipped' },
+        { status: 'in_progress', arrivalAt: new Date('2026-08-20T13:00:00Z') },
+        { status: 'scheduled' },
+      ]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.totalStops).toBe(4)
+    expect(day.remainingStops).toBe(2)
+  })
+
+  it("reports the current stop's position, so the crew reads 'Stop 3 of 4'", async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        { status: 'complete', completedAt: new Date('2026-08-20T12:00:00Z') },
+        { status: 'complete', completedAt: new Date('2026-08-20T12:40:00Z') },
+        { status: 'in_progress', arrivalAt: new Date('2026-08-20T13:00:00Z') },
+        { status: 'scheduled' },
+      ]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.sequence).toBe(3)
+    expect(day.totalStops).toBe(4)
+  })
+
+  it('shows the total as the position on a finished day, not one past the end', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        { status: 'complete', completedAt: new Date('2026-08-20T12:00:00Z') },
+        { status: 'complete', completedAt: new Date('2026-08-20T12:40:00Z') },
+      ]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.sequence).toBe(2)
+    expect(day.totalStops).toBe(2)
+  })
+
+  it("prefers the viewer's crew label over whichever crew owns the current stop", async () => {
+    getRouteForDate.mockResolvedValue(route([{ assignedCrew: 'Crew B' }]))
+    const day = await getTodayForCrew({ ...CREW, crewLabel: 'Crew A' })
+    expect(day.crewLabel).toBe('Crew A')
+  })
+
+  it("falls back to the stop's crew, then to Unassigned", async () => {
+    getRouteForDate.mockResolvedValue(route([{ assignedCrew: 'Crew B' }]))
+    expect((await getTodayForCrew(CREW)).crewLabel).toBe('Crew B')
+
+    getRouteForDate.mockResolvedValue(route([{ assignedCrew: null }]))
+    expect((await getTodayForCrew(CREW)).crewLabel).toBe('Unassigned')
+  })
+})
+
+describe('note presets', () => {
+  it('offers tappable presets, because typing with wet gloves does not happen', async () => {
+    const day = await getTodayForCrew(CREW)
+    expect(day.notePresets.length).toBeGreaterThan(0)
+    expect(day.notePresets.every((p) => p.id !== '' && p.label !== '')).toBe(true)
+  })
+})
+
+describe('last-visit context (TURF-007 seam)', () => {
+  it('renders no panel until the lookback query exists, rather than inventing one', async () => {
+    getRouteForDate.mockResolvedValue(route([{}]))
+    expect((await getTodayForCrew(CREW)).currentVisit?.lastVisit).toBeNull()
+  })
+
+  it('builds the day without a storage adapter configured', async () => {
+    getRouteForDate.mockResolvedValue(route([{}]))
+    const day = await getTodayForCrew(CREW, {})
+    expect(day.currentVisit).not.toBeNull()
+  })
+})

@@ -49,11 +49,17 @@ const SERVICE_LABELS: Record<RouteStop['serviceType'], string> = {
   treatment: 'Treatment',
 }
 
-/** Division name → the field scheme's colour key. Unknown divisions fall back to lawncare. */
+/**
+ * Division name → the field scheme's colour key. Unknown divisions fall back to lawncare.
+ *
+ * Matched on stems, not whole words: division names are user-editable, and "Landscaping" — the
+ * likelier thing an owner types than "Landscape" — does not contain the string "landscape".
+ * A mismatch here silently paints a whole division the wrong colour on the crew screen.
+ */
 function toFieldDivision(divisionName: string): FieldDivision {
   const key = divisionName.trim().toLowerCase()
   if (key.includes('snow')) return 'snow'
-  if (key.includes('landscape')) return 'landscape'
+  if (key.includes('landscap')) return 'landscape'
   if (key.includes('treat') || key.includes('fert')) return 'treatment'
   return 'lawncare'
 }
@@ -66,11 +72,17 @@ function toFieldDivision(divisionName: string): FieldDivision {
  * a float back into storage.
  */
 function milesBetween(
-  aLat: string,
-  aLon: string,
-  bLat: string,
-  bLon: string,
+  aLat: string | null,
+  aLon: string | null,
+  bLat: string | null,
+  bLon: string | null,
 ): number | null {
+  // All four accepted as nullable and checked HERE, rather than guarded at the call site. A
+  // partially-geocoded row (latitude stored, longitude null) is reachable, and the previous
+  // version checked only latitude before asserting longitude non-null with `!` — Number(null)
+  // is 0, so a missing longitude produced a confident "10454 min drive" on the crew screen.
+  if (aLat === null || aLon === null || bLat === null || bLon === null) return null
+
   const lat1 = Number(aLat)
   const lon1 = Number(aLon)
   const lat2 = Number(bLat)
@@ -102,13 +114,13 @@ function deriveContextLabel(stop: RouteStop, previous: RouteStop | undefined): s
   if (stop.status === 'in_progress' && stop.arrivalAt !== null) {
     return `Started ${formatTime(stop.arrivalAt)}`
   }
-  if (!previous || previous.latitude === null || stop.latitude === null) return null
+  if (!previous) return null
 
   const miles = milesBetween(
     previous.latitude,
-    previous.longitude!,
+    previous.longitude,
     stop.latitude,
-    stop.longitude!,
+    stop.longitude,
   )
   if (miles === null) return null
 
