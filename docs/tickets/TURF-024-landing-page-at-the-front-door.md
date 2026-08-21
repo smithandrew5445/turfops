@@ -1,7 +1,7 @@
 # TURF-024: `/` is the framework's scaffold placeholder
 
 Slice: 1 — the first screen anyone sees
-Status: review
+Status: done
 Size: S
 
 ## Why
@@ -41,14 +41,10 @@ any further.
 
 ## Left open, deliberately
 
-**`/` is not in `PUBLIC_PREFIXES`.** `src/lib/auth/route-policy.ts` treats any path outside that
-list as in-app, so `src/proxy.ts` redirects a visitor with no session cookie to `/sign-in?next=/`
-— which means the landing page is currently unreachable by exactly the audience it was written
-for. The page itself is correct and prerenders; the routing is not.
-
-Not fixed in this change because `route-policy.ts` was another agent's file this pass. The fix is
-one array element plus a case in `route-policy.test.ts`, whose `privatePaths` fixture currently
-asserts `/` is private and must be updated with it.
+~~**`/` is not in `PUBLIC_PREFIXES`.**~~ **Closed.** `/` is now declared public as an exact match
+in `src/lib/auth/route-policy.ts:28`, so a signed-out visitor reaches the landing page instead of
+being redirected to `/sign-in?next=/`. This was the one thing standing between the page existing
+and the page being reachable by the audience it was written for.
 
 **Links are paths, not anchors.** `docs/case-study.md` and `docs/decisions/` are printed as
 repository paths rather than hyperlinks, because the repository is not published yet and a 404 on

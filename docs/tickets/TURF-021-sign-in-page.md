@@ -1,7 +1,7 @@
 # TURF-021: There is no sign-in page, and no ticket said so
 
 Slice: 1 — blocks the demo and 24 of 32 e2e tests
-Status: review
+Status: done
 Size: S
 
 ## Why

@@ -26,28 +26,29 @@ means concretely:
 | Area | State |
 |---|---|
 | Schema | Customers, properties, divisions, visits, photos, auth tables. Three migrations in `drizzle/`, starting with `0000_slice1_core_schema.sql`. `drizzle-kit check` reports no drift. |
-| Domain logic | Visit status transitions, money, date/time, `Result` — 747 unit tests in 20 files, passing. |
+| Domain logic | Visit status transitions, money, date/time, `Result` — 790 unit tests in 21 files, passing. |
 | Authorization | Role model, permissions, guards, route policy: **written and tested.** |
 | Authentication | **Wired.** Better Auth, email + password, real sessions. Both demo logins work. |
-| Screens | Four routes exist: `/` (landing), `/sign-in`, `/today`, `/properties/[id]`. Both app screens read real queries. |
+| Screens | Five routes exist: `/` (landing), `/sign-in`, `/today`, `/properties`, `/properties/[id]`. Every app screen reads real queries. |
+| Equipment (Slice 2) | Schema, migration and seed rows only. **No route, query or action touches the equipment tables** — the fleet list is unbuilt (TURF-032, TURF-033). |
 | Write paths | **Thin but real.** Crew Complete/Skip persists through a durable offline outbox and survives a reload (TURF-013). `createVisit` still has zero callers, and the office crew-note edit does not persist (TURF-023). |
 | Adapters | Geocoder (US Census), storage (S3-compatible), notifier (email + push). No weather adapter yet. |
 | Seed data | **Built and working** (`src/db/seed/`, `npm run db:seed`). |
 
 ### Scope, stated plainly
 
-The app has exactly **four** routes: `/`, `/sign-in`, `/today`, `/properties/[id]`. There is no
-`/customers` list or detail route, no property create/edit route, no photo upload pipeline
-(TURF-022), and no service worker (TURF-027). `createVisit` is written and validated but nothing
-calls it, so the property record's "Add job" button is a dead end. TURF-023 is the audit record
-of those gaps.
+The app has exactly **five** routes: `/`, `/sign-in`, `/today`, `/properties`,
+`/properties/[id]`. There is no `/customers` list or detail route, no property create/edit route,
+no equipment route, no photo upload pipeline (TURF-022), and no service worker (TURF-027).
+`createVisit` is written and validated but nothing calls it, so the property record's "Add job"
+button is a dead end. TURF-023 is the audit record of those gaps.
+
+**Nothing is deployed anywhere.** Everything above is verified locally against real Postgres.
 
 `/` is a real landing page as of TURF-024 — the problem statement, the demo credentials, and an
-honest status, because it is the first unauthenticated screen anyone sees. **It is currently
-unreachable while signed out:** `/` is not listed in `PUBLIC_PREFIXES`
-(`src/lib/auth/route-policy.ts`), so `src/proxy.ts` redirects a visitor with no session cookie
-to `/sign-in?next=/`. Adding `/` to that list is the fix; it is recorded in `docs/roadmap.md`
-rather than done here, because the route policy is not this change's file.
+honest status, because it is the first unauthenticated screen anyone sees. It is now declared
+public in `src/lib/auth/route-policy.ts`, so a signed-out visitor reaches it instead of being
+redirected to `/sign-in?next=/`.
 
 `/today` is also a deliberate substitution for the `/field/visits/[id]` route TURF-007
 specified — a crew works a day, not a URL — and TURF-023 records it.
@@ -172,10 +173,12 @@ is no test enforcing the pairing.
 
 ### What you will see
 
-- `/` — the landing page. **While signed out the proxy redirects it to `/sign-in?next=/`**; see
-  the route-policy note above.
+- `/` — the landing page, reachable while signed out.
 - `/sign-in` — real sign-in, either demo account.
-- `/today` — field route screen (mobile). 10 stops on the seeded "today", one `in_progress`.
+- `/today` — field route screen (mobile). 10 stops on the seeded "today", one `in_progress`. Stop 4
+  is the suspended account: the hold renders and **Start** is absent, with no money on the screen.
+- `/properties` — office master address list (desktop). Colour-coded by crew, two filter axes as
+  plain links, no revenue column. Office only; signed out it redirects to `/sign-in`.
 - `/properties/412-ridgeway` — office property record (desktop).
 
 Signed out, the two app screens return HTTP 200 with a designed signed-out panel rather than an
@@ -186,10 +189,14 @@ error. That is correct behavior, not a bug: the guards deny before any query run
 ```bash
 npm run typecheck      # tsc --noEmit
 npm run lint           # eslint (flat config, native to Next 16)
-npm test               # vitest run — 747 unit tests in 20 files
+npm test               # vitest run — 790 unit tests in 21 files
 npm run test:watch     # vitest in watch mode
 npm run test:e2e       # playwright; starts `npm run dev` itself if needed
 ```
+
+The e2e suite currently reports **37 passed, 19 skipped** — the skips are the cross-project cases
+that only make sense in one of the two viewports, plus one `test.fixme` on activity-thread
+pagination.
 
 Playwright runs two projects: `office-desktop` (Desktop Chrome) and `field-mobile`
 (Pixel 7) — crew screens are mobile-first, so they get their own project rather than a

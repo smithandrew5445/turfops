@@ -49,20 +49,22 @@ complete end to end.
 - All Slice 1 tables in one migration, `drizzle/0000_slice1_core_schema.sql`, with
   `drizzle-kit check` reporting no drift.
 - Visit status transitions, money (microdollars), date/time and `Result` as framework-free
-  domain logic. 747 unit tests in 20 files.
+  domain logic. **790 unit tests in 21 files** as of c509de8.
 - Role model, permissions, guards, route policy, crew field-level money redaction — written
   and tested (ADR-0013).
-- Four routes: `/` (landing), `/sign-in`, `/today`, `/properties/[id]`. Both app screens read
-  real queries. `/` is a real landing page as of TURF-024 — it was the Next scaffold
-  placeholder until then, which meant the first unauthenticated screen said nothing about an
-  app that works.
+- **Five routes** as of c509de8: `/` (landing), `/sign-in`, `/today`, `/properties` (the Slice 2
+  master address list), `/properties/[id]`. Every app screen reads real queries. `/` is a real
+  landing page as of TURF-024 — it was the Next scaffold placeholder until then, which meant the
+  first unauthenticated screen said nothing about an app that works — and it is now declared
+  public, so a signed-out visitor actually reaches it.
 - Geocoder, file store and notifier adapters, each with a `fake.ts`.
 - Demo dataset, `npm run db:seed` — 3 divisions, 10 customers, 16 properties, 70 visits, 184
-  status events, 14 photos, 2 accounts. Idempotent, executed against real Postgres.
-- 32 Playwright test declarations, of which **2 remain `test.fixme`** — both waiting on the
-  office landing page that does not exist. The rest cover sign-in, the denied state, both
-  screens on real data, and the offline queue. (Declarations, not runs: each executes in both
-  the `office-desktop` and `field-mobile` projects.)
+  status events, 14 photos, 2 accounts, plus Slice 2's 16 equipment rows and their assignment
+  history. Idempotent, executed against real Postgres.
+- Playwright: **37 passed, 19 skipped**, and exactly **one** remaining `test.fixme`
+  (`e2e/screens.spec.ts:71`), blocked on activity-thread pagination rather than on the office
+  landing page. Coverage includes sign-in, the denied state, every screen on real data, and the
+  offline queue.
 
 **Remaining before "Slice 1 is done" is true**
 
@@ -70,7 +72,7 @@ complete end to end.
 |---|---|
 | Better Auth schema change, then wiring — the current blocker | ADR-0012, TURF-011 |
 | ~~No sign-in page exists anywhere in the app~~ — done: `/sign-in` on real Better Auth | TURF-021 |
-| `/` is **not** in `PUBLIC_PREFIXES` (`src/lib/auth/route-policy.ts`), so the proxy redirects a signed-out visitor off the new landing page to `/sign-in?next=/`. The page renders correctly; it is unreachable until `/` is declared public | **TURF-024** |
+| ~~`/` is not in `PUBLIC_PREFIXES`, so the proxy redirects a signed-out visitor off the landing page~~ — done: `/` is public at `route-policy.ts:28` | TURF-024 |
 | No photo upload path: no action, no route handler, no resize or compression | **TURF-022** |
 | `createVisit` has zero callers; "Add job" is a dead end | TURF-023, TURF-008 |
 | No `/customers` list or detail route, no customers query | TURF-023, TURF-009 |
@@ -81,8 +83,8 @@ complete end to end.
 | A permanently rejected write can be seen but not cleared; the outbox has no discard operation | **TURF-026** |
 | No service worker — a crew who force-closes in a dead zone cannot reopen the app at all | **TURF-027** |
 | High-stakes flags (`no_salt`, animal, gate code) are displayed but never acknowledged or recorded | **TURF-028** |
-| No office landing page; `route-policy.ts` sends office users to a crew screen | TURF-023 |
-| 2 of 32 e2e tests remain `test.fixme`, both blocked on the missing office landing page | TURF-023 |
+| No signed-in office landing page; `ROLE_HOME` still sends office users to `/today`, a crew screen. The public `/` is the signed-out front door, not this. `/properties` is now the obvious candidate | TURF-023 |
+| 1 e2e test remains `test.fixme` (`e2e/screens.spec.ts:71`), blocked on activity-thread pagination — **not** on the office landing page, which was the earlier diagnosis | — |
 
 **Recorded substitution:** TURF-007 specified `/field/visits/[id]`; we shipped `/today`. A crew
 works a day, not a URL, so the substitution stands — but the ticket now disagrees with the app,
@@ -103,6 +105,35 @@ Small, immediately useful, no dependencies.
 - Crew↔equipment assignment **with reassignment history** — needed to compare
   before/after when testing whether a crew does better on a smaller or larger mower.
 - Master address list, color-coded by crew, filterable by status.
+
+### Status as of 2026-08-21: three of four bullets done
+
+Shipped in **c509de8**. Verified live against seeded data, not inferred from tests.
+
+| Bullet | State |
+|---|---|
+| 1. Suspended status + hard field block | **Done.** The block removes **Start** rather than disabling it, and blocks *starting only* — a crew mid-lawn has already done the work, and refusing that write would destroy the only copy of the liability timestamps. The way past it is a phone call to the office. No money crosses into the field view model: the hold is three literal strings, so there is no seam for "owes $840". Verified live — crew sign-in renders the hold at Stop 4 with zero money in visible text |
+| 2. Equipment list, easily edited | **NOT DONE.** Schema, migration 0002 and 16 seeded rows exist and are correct. **Nothing in the app reads or writes either equipment table** — no route, no query, no action. It was also untracked until now: **TURF-032** (fleet list + editing) and **TURF-033** (assignment UI) |
+| 3. Crew↔equipment assignment with history | **Done at the data layer, no UI.** `crew_equipment_assignments` with `assigned_on` / `released_on` / `reason`. Assignments close when a machine physically **moves**, with no season logic — so trucks and trailers stay open across the season boundary while plows close. The payoff query runs: Crew A is 13% faster per 1,000 sq ft on the 52" stander (0.172 hrs) than the 36" walk-behind (0.197), and that comparison exists **only** because the assignment row closed when the machine moved on 5/31. Writable by the seed alone (TURF-033) |
+| 4. Master address list, colour-coded by crew, filterable by status | **Done.** `/properties`, office-only. Two separately named filter axes — `account` defaults to *all* so suspended rows are flagged rather than hidden, `service` defaults to *active*. Crew colour is a pure function of the normalised crew label, never of which crews happen to be present, so a colour does not shift when a crew has no work. Filters are plain links: zero client JS, and the view is shareable by URL. Deliberately no revenue column |
+
+**Equipment questions settled before migration 0002 was applied anywhere.** `green-thumb` ruled and
+`bedrock` applied: `hourly_ownership_cost_micros` dropped entirely (**ADR-0014** — hours are never
+measured, so the figure was price ÷ guessed life ÷ guessed hours, three guesses erring in one
+direction, and a 2–3x error *flips* the decision it existed to inform); `plow_truck` dropped in
+favour of a nullable self-FK `parent_equipment_id` (`set null`), because an operator says "Truck 3",
+not "the plow truck", and a plow has its own price, its own failures, and moves between trucks
+mid-season; `blower` split into leaf and `snow_blower`; `hand_tool` dropped for `cutting_tool`,
+`spreader` and `leaf_loader`. The enum is 21 values.
+
+**A seed defect worth remembering.** The suspended-customer feature was fully built and fully
+tested while being **invisible in the running app**: the suspended customer's only visit was
+`canceled` and dated 2026-06-26, so the hold banner had nowhere to render. The seed comment claimed
+that customer row "was added to make that demoable" — it was not. Fixed by adding a `scheduled`
+visit at 86 Wrenfield Ct on Crew A's live route, because the case worth showing is a crew
+**arriving** at a stop they must not work, not the office having already handled it. The general
+trap, recorded in `docs/case-study.md`: a feature can be green in CI and unreachable by a human
+clicking through, and for a portfolio piece unreachable is indistinguishable from unbuilt.
 
 ## Slice 3 — Information section
 
@@ -146,13 +177,27 @@ Email + web push only — SMS is out of scope.
 Last, because it needs a season of accumulated data to be anything but noise.
 Build the capture in slices 1–2; build the dashboards here.
 
-- Revenue per hour by crew, property, equipment, and division — drive time included.
+- Revenue per hour by crew, property, equipment, and division — drive time included. Note this is
+  **revenue** per hour, which is measured. There is no cost per machine-hour to pair it with; see
+  the right-sizing bullet and ADR-0014.
 - **Account keep/drop analysis:** is a property worth servicing given a slower crew's
   time plus drive time? Should a different crew take it, or should it be dropped?
 - **Dual-service optimization:** flag addresses where lawn and landscape work could be
   done in one trip, saving time and fuel. Needs reliable per-visit duration data first.
 - **Equipment right-sizing:** does this crew do better with a smaller or larger mower?
-  Requires the reassignment history from slice 2.
+  **The reassignment history now exists** (`crew_equipment_assignments`, Slice 2, migration 0002)
+  and the query is **proven against seeded data** — Crew A at 0.172 hrs per 1,000 sq ft on the 52"
+  stander versus 0.197 on the 36" walk-behind, a 13% difference, and it only computes because the
+  assignment row closed when the machine moved on 5/31. **It is surfaced in no UI**: the tables have
+  no readers at all, so the insight is reachable only by running SQL by hand (TURF-032, TURF-033).
+  What ships here is the screen, not the capture.
+
+  **This ships on the speed number and the trailer-fit constraint alone.** There is deliberately no
+  cost per machine-hour: `hourly_ownership_cost_micros` was dropped before migration 0002 was
+  applied anywhere, because hours are never measured in this operation and a figure built from
+  guessed inputs, stored as an exact integer, launders a guess into an authority (**ADR-0014**).
+  Do not plan a dashboard around a cost-per-hour column; it does not exist and is not coming back
+  unless hour meters start being read (TURF-030, which does not assume they will).
 
 ### Two cautions on the per-worker metric
 

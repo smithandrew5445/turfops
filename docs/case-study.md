@@ -250,6 +250,39 @@ re-adds the wrong word, not just tests that pass today.
 
 ---
 
+## A feature can be green in CI and invisible to a human
+
+Slice 2's headline is that non-payment blocks work in the field. It was built, tested, and
+reviewed. Every assertion passed. It was also **unreachable by anyone clicking through the app.**
+
+The suspended customer existed in the seed. His only visit was `canceled` and dated two months
+before the seeded "today" — so on the route screen, where the hold is supposed to appear, there was
+no stop to render it on. The seed's own comment said that customer row was what made the block
+demoable. It did not. Nothing caught this, and nothing *could* have: the unit tests exercised the
+hold rule directly with a suspended customer and a scheduled visit, which is the correct way to
+test a rule, and the e2e tests visited a route that legitimately contained no suspended stop. Both
+layers were right about what they asserted. Neither asserted the thing that mattered, which was
+that a human signing in as the crew would see it.
+
+The fix was one seeded row: a `scheduled` visit at 86 Wrenfield Ct, on Crew A's live route. Which
+stop it goes on turned out to be a design decision rather than a data one — the case worth showing
+is a crew **arriving** at an address they must not work, not the office having already dealt with
+it. A canceled visit is the aftermath; the scheduled one is the moment the software earns its keep.
+
+Two things generalise, and the second is the one I actually care about.
+
+**A demo dataset is part of the feature, not scaffolding around it.** A rule that keys off a status
+needs a row in the state that triggers it, *on the screen where it fires, on the current day*.
+Otherwise the feature ships as an assertion about code rather than a thing anyone can be shown.
+
+**For a portfolio piece, unreachable and unbuilt are the same outcome.** This is the sharper version
+of the money-unit bug earlier in this document. There, a green suite certified wrong behavior; here,
+a green suite certified behavior nobody could reach. In both cases the tests were not lying — they
+were answering a narrower question than the one being asked of them, and the gap between those two
+questions is invisible from inside the suite. The only thing that closes it is opening the app and
+looking, which is why the verification pass for this slice was a human signing in as a crew member
+rather than a report of passing tests.
+
 ## Two things I would have done differently
 
 **The money module should have been microdollars from the first commit.** The standards
@@ -287,24 +320,30 @@ demo that can only show its own locked door.
 
 Honest version: **Slice 1's foundation is sound and Slice 1 is not done.**
 
-Built and verified: schema for customers, properties, divisions, visits, photos and auth in
-one migration with no drift; visit status transitions, money, and date/time as framework-free
-domain logic under **747 passing unit tests** across 20 files; the role model, permissions,
-guards and route policy written and tested; office property record and field route screens
-reading real queries; geocoder, storage and notifier adapters built; and a demo dataset
-(70 visits, 16 properties, 10 customers) that is idempotent and shaped so every screen state
-is reachable.
+Built and verified: schema for customers, properties, divisions, visits, photos and auth, across
+three migrations with no drift; visit status transitions, money, and date/time as framework-free
+domain logic under **790 passing unit tests** across 21 files, with **37 e2e passing** (19 skipped);
+the role model, permissions, guards and route policy written and tested; office property record,
+office master address list and field route screens reading real queries; geocoder, storage and
+notifier adapters built; and a demo dataset (70 visits, 16 properties, 10 customers) that is
+idempotent and shaped so every screen state is reachable.
 
-Since then, three things closed: authentication is wired on Better Auth with a real `/sign-in`
+Since then, four things closed: authentication is wired on Better Auth with a real `/sign-in`
 (TURF-021), crew Complete/Skip persists through a durable offline outbox that survives a reload
-(TURF-013), and `/` is a landing page rather than the framework's scaffold placeholder
-(TURF-024).
+(TURF-013), `/` is a landing page rather than the framework's scaffold placeholder and is now
+actually reachable while signed out (TURF-024), and Slice 2 landed the suspended-account field
+block and the master address list.
 
-Not built: the app has **four** routes — `/`, `/sign-in`, `/today`, `/properties/[id]`. There is
-no customer list, no property create/edit, no photo upload pipeline, and no service worker, so a
-crew who force-closes the app in a dead zone cannot reopen it. `createVisit` is written and
-validated with **zero callers**. There is no office landing page, so `route-policy.ts` sends an
-office user to a crew screen — a knowing compromise recorded in the code, not an oversight.
+Not built: the app has **five** routes — `/`, `/sign-in`, `/today`, `/properties`,
+`/properties/[id]`. There is no customer list, no property create/edit, no photo upload pipeline,
+and no service worker, so a crew who force-closes the app in a dead zone cannot reopen it.
+`createVisit` is written and validated with **zero callers**. There is no *signed-in* office
+landing page, so `ROLE_HOME` sends an office user to a crew screen — a knowing compromise recorded
+in the code, not an oversight. **Slice 2's equipment tables have no readers at all:** the schema,
+migration and seed rows are correct and nothing in the app queries them, so the equipment
+right-sizing insight is reachable only by typing SQL (TURF-032, TURF-033).
+
+**Nothing is deployed.** Every claim above is verified locally against real Postgres.
 
 That gap is itself a finding. The third review pass asked "is the remaining work correctly
 captured by tickets?" and the answer was no — five things were unbuilt *and* unticketed. They
@@ -316,6 +355,6 @@ Deliberate non-goals, permanently: no multi-tenancy, no billing or subscription 
 white-labeling. It is not for sale. It is one operation's software that happens to be built
 well enough to show someone.
 
-**Worth reading next:** `docs/decisions/` — thirteen ADRs, each with a Rejected section. They
+**Worth reading next:** `docs/decisions/` — fourteen ADRs, each with a Rejected section. They
 are the highest-signal thing in the repository, because code shows what was built and an ADR
 shows what was considered and declined.

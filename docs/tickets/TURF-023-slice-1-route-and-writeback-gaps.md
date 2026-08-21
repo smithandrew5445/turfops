@@ -9,12 +9,42 @@ Size: L (split before working it)
 tickets?** It was not. This ticket records the gaps found, so the roadmap stops overstating what
 Slice 1 delivered.
 
-Verified: the app has exactly **three** routes — `/`, `/today`, `/properties/[id]`. Every
-`TURF-001..012` ticket still reads `Status: todo`.
+When written, the app had **three** routes and every `TURF-001..012` ticket read `Status: todo`.
 
-### Dead Server Action
-`createVisit` exists in `src/actions/visits.ts` and has **zero callers**. The property screen's
-"Add job" button goes nowhere. An action nobody calls is untested in the only way that matters.
+## Re-verified against c509de8 — 2026-08-21
+
+Several items below are now closed by later commits, and two are not. Each line was checked
+against the tree rather than against my memory of it; the method is stated so the next re-check is
+cheap.
+
+**Closed since this ticket was written**
+
+| Item | Evidence |
+|---|---|
+| No sign-in page | `src/app/(public)/sign-in/page.tsx` exists on real Better Auth (TURF-021, now `done`) |
+| Auth not wired | `src/instrumentation.ts` installs the Better Auth session provider; both demo logins work |
+| `/today` Complete / Skip do not persist | They do, through the durable outbox in `src/offline/` (TURF-013, `in-progress` for the discard gap only) |
+| `/` is the scaffold placeholder | Real landing page, and now reachable — `/` is public at `route-policy.ts:28` (TURF-024, `done`) |
+| Route count is three | **Five** pages: `/`, `/sign-in`, `/today`, `/properties`, `/properties/[id]` |
+| No office landing page | **Partly closed.** The public landing page at `/` exists (TURF-024), but `ROLE_HOME` still sends a signed-in office user to `/today`, a crew screen. The signed-in office home is still missing |
+
+**Still open — verified, not assumed**
+
+- **`createVisit` still has zero UI callers.** Defined at `src/actions/visits.ts:677`. Every other
+  mention in the repo is a schema, a test, a comment at `src/offline/outbox-entry.ts:17`, or a
+  string in the outbox's permission test list (`src/offline/outbox.test.ts:157`, which asserts the
+  outbox *rejects* it for crew). Method: grepped `createVisit` across `src/` and `e2e/`; no `.tsx`,
+  no route, no e2e caller. The property screen's "Add job" button still goes nowhere.
+- **There is still no crew-note update action.** `src/actions/` contains only `sign-in.ts` and
+  `visits.ts`. `visits.ts` exports `startVisit`, `completeVisit`, `skipVisit`, `cancelVisit`,
+  `rescheduleVisit`, `createVisit` — and nothing that writes a property or a crew note. Method:
+  listed every export in `src/actions/` and grepped for `updateCrewNote` / `updateProperty`, zero
+  hits. `property:write` exists in `roles.ts` and is consumed nowhere, so the laminated-card notes
+  can still be read and never changed.
+
+Items below that this re-check did **not** independently verify (no `/customers` route, no property
+create/edit route) are retained as written; they were true at authoring and nothing in c509de8
+claimed to address them.
 
 ### Missing routes, each already in scope of a ticket that defers something else
 - **TURF-008** (visit creation) defers *recurring agreements* only. Manual one-off creation is in
@@ -25,18 +55,20 @@ Verified: the app has exactly **three** routes — `/`, `/today`, `/properties/[
   Census geocoder adapter that was built has no caller as a result.
 
 ### Missing write-backs
-- **TURF-002** requires office users to edit crew notes. `properties/[id]/page.tsx:195` is a TODO;
-  no update action exists. So the laminated-card notes can be read and never changed.
-- **TURF-007**'s Complete / Skip / note presets / scope checklist do not persist
-  (`visit-action-bar.tsx:27`). Partly TURF-013's offline queue, but the *action wiring* is separate
-  and is not that ticket's job.
+- **TURF-002** requires office users to edit crew notes. No update action exists. So the
+  laminated-card notes can be read and never changed. **Still open — see the re-check above.**
+- ~~**TURF-007**'s Complete / Skip / note presets / scope checklist do not persist~~ — **closed.**
+  They persist through the outbox (TURF-013). Note presets and the scope checklist persist only as
+  text on `crew_note`, which is TURF-025's concern, not this one.
 
 ### Undocumented substitutions
 - **TURF-007 specifies `/field/visits/[id]`; we shipped `/today`.** The substitution is
   defensible — a crew works a day, not a URL — but it is recorded nowhere, and the ticket now
   disagrees with the app.
-- **No office landing page.** `route-policy.ts:19` sends an office user to `/today`, a crew screen,
-  and attributes the gap to TURF-009, which never mentions an office home.
+- **No office landing page.** `ROLE_HOME` still sends an office user to `/today`, a crew screen,
+  and attributes the gap to TURF-009, which never mentions an office home. The public landing page
+  at `/` (TURF-024) is not this — it is the signed-out front door, not a signed-in office home.
+  `/properties` is now the strongest candidate for `ROLE_HOME`.
 
 ## The failure this prevents
 Not a runtime bug — a planning one, which is why it is worth a ticket rather than a comment. Every

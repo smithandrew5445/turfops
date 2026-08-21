@@ -19,8 +19,13 @@ Lightweight, local ticket tracking for TurfOps. One markdown file per ticket, co
 
 ## Current slice
 
-**Slice 1 — Property record + visit tracking** (TURF-001 through TURF-012)
+**Slice 2 — Suspended status, equipment, and assignment.** Three of its four roadmap bullets are
+done; "equipment list, easily edited" is not, and is tracked by **TURF-032** and **TURF-033**.
 
-The portfolio centerpiece. Delivers customers, properties, visits with full job-costing capture, and both the office property screen and the field crew screen.
+Slice 1 (TURF-001 through TURF-012) is sound but not closed out — `docs/roadmap.md` carries the
+ledger of what shipped versus what moved, and TURF-023 is the audit record.
 
 Later slices are sequenced in `docs/roadmap.md`.
+
+Tickets numbered above TURF-012 are audit findings and gap records rather than planned slice work;
+each names the slice it belongs to in its header.

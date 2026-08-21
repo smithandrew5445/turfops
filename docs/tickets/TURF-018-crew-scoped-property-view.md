@@ -51,6 +51,32 @@ correct if they do not. `field-scout` should decide which, since it owns field c
 - [ ] If (A): the crew view carries no money-capable field, consistent with `FieldDay`
 - [ ] An e2e assertion that the crew's own route screen is reachable and its controls resolve
 
+## Amendment — the office `/properties` list does not resolve this (2026-08-21)
+
+Slice 2 shipped an office master address list at `/properties` (c509de8). It is worth stating
+plainly that **this ticket is unaffected and still open**, because "there is a property list now"
+is the natural wrong conclusion.
+
+- The new list is **office-only** and the crew boundary is intact. `route-policy.ts` default-denies
+  by shape: the field prefix is `/today` alone, and every other in-app path is gated on
+  `visit:read:all` (line 68), which is in `CREW_FORBIDDEN_PERMISSIONS` (`roles.ts:143`) and
+  enforced at module load by `assertGrantInvariants()`. The page and query check
+  `property:read:list` on top of that. Verified live: `/properties` returns **307 to `/sign-in`**
+  with no session cookie.
+- So the new list is the *opposite* of what this ticket asks for. It is a wide, office-facing,
+  cross-customer view — exactly the thing a crew must not reach — whereas TURF-018 asks for a
+  narrow read of the one property a crew is standing at.
+- The dead-end button described above is unchanged: the crew screen still links to
+  `/properties/${propertyId}`, still guarded, still bounces.
+- `property:read:for_assigned_visit` is **still consumed nowhere.** Its only occurrences are the
+  declaration and grant in `roles.ts:54,85` and two tests. The permission remains decorative,
+  which is the tell that resolution (A) was never built.
+
+One thing does change: an office property list existing makes resolution **(B)** slightly more
+attractive, because the office now has a real screen for the wide view, so the crew-facing case no
+longer has to carry any of that weight. It can be as narrow as `field-scout` wants. The decision
+between (A) and (B) is still open and still `field-scout`'s.
+
 ## Notes
 Related: `redline` findings 14/15 fixed the money-redaction wiring on this screen. This ticket is
 the navigation half of the same audit and is not a security defect — the guards hold.
