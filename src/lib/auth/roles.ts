@@ -237,6 +237,25 @@ const RESTRICTED_FIELD_NAMES: readonly string[] = [
   'terms',
   'invoiceDeliveryMethod',
   'invoice_delivery_method',
+  // Money names the heuristic deliberately does NOT try to infer, listed explicitly because that
+  // is the design: `amount` and `rate` are ambiguous head nouns (saltAmount, applicationRate), so
+  // guessing costs a crew screen either way. Anything money-bearing that omits its unit belongs
+  // here. Adding the unit instead (`amountDueMicros`) is the better fix at the column.
+  'amountDue',
+  'amount_due',
+  'hourlyRate',
+  'hourly_rate',
+  'dayRate',
+  'day_rate',
+  'flatRate',
+  'flat_rate',
+  'taxRate',
+  'tax_rate',
+  'discountRate',
+  'discount_rate',
+  'markup',
+  'markupPct',
+  'markup_pct',
 ]
 
 // WHY THIS IS NOT A SUBSTRING MATCH.
@@ -276,7 +295,6 @@ const MONEY_SEGMENTS: ReadonlySet<string> = new Set([
   'balance',
   'payment',
   'payments',
-  'paid',
   'payable',
   'receivable',
   'wage',
@@ -284,9 +302,11 @@ const MONEY_SEGMENTS: ReadonlySet<string> = new Set([
   'salary',
   'payroll',
   'commission',
-  'amount',
   'fee',
   'fees',
+  // NOT 'amount' or 'paid' — see TRAILING_ONLY_MONEY_SEGMENTS. Both quantify something physical in
+  // leading position (`amountApplied`, `paidTimeOffHours`) and mean money in trailing position
+  // (`feeAmount`, `isPaid`).
   // This codebase's own money vocabulary — dollarsToMicros, microsToDollarString,
   // MICROS_PER_DOLLAR. `laborDollars` is the likeliest non-`Micros` money name anyone here would
   // write, and the unit-suffix rule alone does not catch it.
@@ -304,68 +324,50 @@ const MONEY_SEGMENTS: ReadonlySet<string> = new Set([
   // A money rate is therefore already caught by the unit suffix (`perSqFtRateMicros`).
 ])
 
-/** Money vocabulary that only reads as money in TRAILING position. See the note above. */
-const TRAILING_ONLY_MONEY_SEGMENTS: ReadonlySet<string> = new Set(['total', 'totals', 'subtotal'])
+/**
+ * Money vocabulary that only reads as money in TRAILING position.
+ *
+ * `lineTotal` is a sum; `totalStops` is a quantifier. `feeAmount` is money; `amountApplied` is
+ * 40 lbs of salt. `isPaid` is a payment fact; `paidTimeOffHours` is a leave balance. In every
+ * pair the trailing word is the noun the field IS, and the leading word merely qualifies what
+ * follows — which is why position, not presence, is what decides.
+ */
+const TRAILING_ONLY_MONEY_SEGMENTS: ReadonlySet<string> = new Set([
+  'total',
+  'totals',
+  'subtotal',
+  'paid',
+  'unpaid',
+  // NOT 'amount'. `saltAmount` and `feeAmount` are the same shape — `amount` IS the head noun in
+  // both, and only the qualifier says which one is money. That qualifier space is unbounded (salt,
+  // sand, water, fuel, mulch...), so no positional rule can separate them, and guessing wrong
+  // deletes a material quantity off a crew screen. A money amount that matters carries its unit
+  // (`feeAmountMicros`) and is caught by the suffix; otherwise name it explicitly.
+])
 
 /**
- * A `rate` qualified by MONEY units is money; a `rate` qualified by anything physical is not.
+ * `rate` IS NOT DECIDED BY A WHITELIST. Two attempts at one failed in opposite directions.
  *
- * `rate` cannot go in `MONEY_SEGMENTS` — this trade's rates are mostly physical (application rate
- * in lbs/1,000 sq ft, spread rate, snowfall rate) and belong on the crew screen. But `hourlyRate`
- * and `perPushRate` ARE money, and TURF-017 makes an hourly rate a real column. So the qualifier
- * decides: a rate charged per unit of TIME or per JOB EVENT is a billing rate.
+ * Attempt 1 put `rate` in `MONEY_SEGMENTS`, which claimed `applicationRate` and `snowfallRate` —
+ * finding 15's bug reintroduced on the crew screen. Attempt 2 required a qualifier from a list of
+ * money units, which (a) still claimed `snowfallRatePerHour` and `applicationRatePerSqFt`, because
+ * the qualifier only had to appear SOMEWHERE in the name, and (b) let `mowingRate`, `weeklyRate`
+ * and `plowRate` through, because a whitelist of qualifiers cannot be completed and **fails open**.
+ *
+ * The lesson is that no name rule can reliably separate "$/hour" from "inches/hour" — both are
+ * genuinely rates, and the unit is not in the identifier. So this stops guessing:
+ *
+ *   A bare `*Rate` is NOT restricted by the heuristic.
+ *
+ * That is deliberate, and it is safe because the durable rule already covers real money columns:
+ * every money column in this schema ends in `Micros` (`perSqFtRateMicros`, `hourlyRateMicros`), so
+ * the unit suffix catches them without any vocabulary at all. A money rate that omits the unit is
+ * violating `docs/standards.md` § Money and time — "carry the unit in the name" — which is a
+ * naming bug to fix at the column, not a case for a heuristic to rescue.
+ *
+ * Anything genuinely money-bearing whose name resists the rule goes in `RESTRICTED_FIELD_NAMES`
+ * explicitly. An explicit list that says what it means beats a heuristic that is wrong twice.
  */
-const MONEY_RATE_QUALIFIERS: ReadonlySet<string> = new Set([
-  // Per unit of time
-  'hourly',
-  'hour',
-  'hours',
-  'daily',
-  'day',
-  'monthly',
-  'seasonal',
-  'season',
-  'annual',
-  'yearly',
-  // Per job event
-  'push',
-  'inch',
-  'visit',
-  'trip',
-  'call',
-  'callout',
-  'unit',
-  'flat',
-  'base',
-  'minimum',
-  'contract',
-  // Per quantity of work SOLD. These are the rates this trade actually quotes — per-square-foot
-  // pricing around $0.0035/sq ft is the reason money is microdollars at all (ADR-0005), and
-  // `perSqFtRate` escaped the first version of this qualifier list entirely.
-  // Both spellings, because the segment splitter breaks `perSqFtRate` into [per, sq, ft, rate] —
-  // 'sqft' alone matches only the already-joined `sqftRate`.
-  'sqft',
-  'sq',
-  'ft',
-  'sf',
-  'yard',
-  'yards',
-  'yd',
-  'ton',
-  'tons',
-  'bag',
-  'bags',
-  'acre',
-  'acres',
-  // Per resource billed
-  'labor',
-  'labour',
-  'crew',
-  'equipment',
-  'truck',
-  'man',
-  'worker',
-])
 
 /** `revenueMicros`, `revenue_micros`, `totalCents` — the unit suffix, the durable rule. */
 const MONEY_UNIT_SUFFIX = /(micros|cents)$/i
@@ -387,17 +389,23 @@ export function isRestrictedFinancialField(fieldName: string): boolean {
   const segments = identifierSegments(fieldName)
   if (segments.some((segment) => MONEY_SEGMENTS.has(segment))) return true
 
-  // A rate is money only when qualified by time or a job event: hourlyRate and perPushRate bill,
-  // applicationRate and snowfallRate measure a physical quantity.
-  if (
-    segments.some((segment) => segment === 'rate' || segment === 'rates') &&
-    segments.some((segment) => MONEY_RATE_QUALIFIERS.has(segment))
-  ) {
-    return true
-  }
+  // No `rate` branch, on purpose — see the long note above. A money rate carries its unit
+  // (`hourlyRateMicros`) and is caught by MONEY_UNIT_SUFFIX; one that does not is a naming bug.
 
-  const last = segments[segments.length - 1]
-  return last !== undefined && TRAILING_ONLY_MONEY_SEGMENTS.has(last)
+  // A position-sensitive word counts only as the HEAD NOUN — the thing the field is, rather than a
+  // qualifier of something else. `feeAmount` is money; `amountApplied` is 40 lbs of salt.
+  //
+  // Structural suffixes are stripped first, because they name the field's FORM, not its subject:
+  // `paidAt` is a timestamp OF a payment fact and must still restrict, while `saltAmount` must not
+  // — so "is it last?" is too crude a question and "is it the head noun?" is the right one.
+  const STRUCTURAL = new Set(['at', 'on', 'by', 'id', 'ids', 'label', 'status', 'flag', 'micros', 'cents'])
+  const meaningful = segments.filter((segment) => !STRUCTURAL.has(segment))
+  const head = meaningful[meaningful.length - 1]
+  if (head !== undefined && TRAILING_ONLY_MONEY_SEGMENTS.has(head)) return true
+
+  // ...but a qualifier BEFORE the head still counts when the head is itself generic: `paidLeave`
+  // is leave, whereas `paidInvoice` is money. Only the explicit list decides those, deliberately.
+  return false
 }
 
 // A role that may read financials sees everything; anyone else gets the field removed.

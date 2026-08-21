@@ -341,47 +341,64 @@ describe('isRestrictedFinancialField', () => {
     })
   }
 
-  it('tells a BILLING rate from a PHYSICAL rate by its qualifier', () => {
-    // `rate` cannot be money vocabulary outright — this trade's rates are mostly physical and
-    // belong on the crew screen. But hourlyRate and perPushRate are money, and TURF-017 makes an
-    // hourly rate a real column. The qualifier decides: per unit of TIME or per JOB EVENT bills.
-    for (const money of [
-      'hourlyRate',
-      'hourly_rate',
-      'perPushRate',
-      'perInchRate',
-      'seasonalFlatRate',
-      'laborRate',
-      'equipmentRate',
-      'dailyRate',
-      'baseRate',
-      'minimumRate',
-      'contractRate',
-      'tripRate',
-      'callOutRate',
-      'manHourRate',
-      // Per QUANTITY SOLD — the rates this trade actually quotes. `perSqFtRate` escaped the first
-      // version of the qualifier list, which is the worst possible miss: per-square-foot pricing
-      // at ~$0.0035/sq ft is the reason money is microdollars at all (ADR-0005). Both spellings,
-      // because the segment splitter breaks `perSqFtRate` into [per, sq, ft, rate].
-      'perSqFtRate',
-      'sqFtRate',
-      'per_sq_ft_rate',
-      'sqftRate',
-      'yardRate',
-      'tonRate',
-      'bagRate',
-      'acreRate',
+  it('does NOT guess whether a bare `*Rate` is money — that is the point', () => {
+    // Two whitelist attempts failed in opposite directions before this. Putting `rate` in the
+    // money vocabulary claimed applicationRate and snowfallRate. Requiring a "money qualifier"
+    // still claimed snowfallRatePerHour and applicationRatePerSqFt (the qualifier only had to
+    // appear somewhere) while letting mowingRate and weeklyRate through — a qualifier whitelist
+    // cannot be completed, and it fails OPEN.
+    //
+    // No name rule separates "$/hour" from "inches/hour": both are rates and the unit is not in
+    // the identifier. So the heuristic stays out of it, and the two rules that DO hold cover it:
+    // a real money column carries its unit, and anything else is named explicitly.
+    for (const physical of [
+      'applicationRate',
+      'spreadRate',
+      'snowfallRate',
+      'meltRate',
+      'flowRate',
+      'completionRate',
+      'rateLimit',
+      // Qualified physical rates — the spellings the previous fix wrongly claimed. An
+      // application rate in lbs per 1,000 sq ft is exactly what belongs on a crew screen.
+      'snowfallRatePerHour',
+      'applicationRatePerSqFt',
+      'applicationRatePerAcre',
+      'spreadRatePerBag',
+      'meltRatePerHour',
     ]) {
-      expect(isRestrictedFinancialField(money), money).toBe(true)
-    }
-    for (const physical of ['applicationRate', 'spreadRate', 'snowfallRate', 'meltRate']) {
       expect(isRestrictedFinancialField(physical), physical).toBe(false)
     }
-    // Adding sq/ft as money-rate qualifiers must not claim an AREA. These carry no `rate`
-    // segment, so the qualifier rule never fires on them.
-    for (const area of ['turfAreaSqft', 'areaSqFt', 'sqFtLabel']) {
-      expect(isRestrictedFinancialField(area), area).toBe(false)
+
+    // A money rate carrying its unit is caught by the durable rule, with no vocabulary involved.
+    for (const money of ['perSqFtRateMicros', 'hourlyRateMicros', 'per_push_rate_micros']) {
+      expect(isRestrictedFinancialField(money), money).toBe(true)
+    }
+
+    // And the unit-less money rates that really exist are in the explicit list, which is the
+    // design rather than a workaround: an explicit name says what it means.
+    for (const money of ['hourlyRate', 'hourly_rate', 'taxRate', 'flatRate', 'markup']) {
+      expect(isRestrictedFinancialField(money), money).toBe(true)
+    }
+  })
+
+  it('does not claim a physical AMOUNT, which is the same shape as a money amount', () => {
+    // `saltAmount` and `feeAmount` are structurally identical — `amount` is the head noun in both
+    // and only the qualifier says which is money. That qualifier space is unbounded (salt, sand,
+    // water, fuel, mulch), so the heuristic does not try; guessing wrong deletes a material
+    // quantity off a crew screen.
+    for (const physical of [
+      'saltAmount',
+      'amountApplied',
+      'waterAmountGallons',
+      'paidTimeOffHours',
+      'paidLeaveDays',
+    ]) {
+      expect(isRestrictedFinancialField(physical), physical).toBe(false)
+    }
+    // Money amounts are covered by the unit suffix or the explicit list.
+    for (const money of ['feeAmountMicros', 'amountDue', 'amount_due', 'isPaid', 'paidAt']) {
+      expect(isRestrictedFinancialField(money), money).toBe(true)
     }
   })
 
