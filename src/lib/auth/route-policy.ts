@@ -16,8 +16,11 @@ const PUBLIC_PREFIXES = ['/sign-in', '/sign-out', '/api/auth', '/calculator'] as
 // of which was ever built, so a redirect delivered a 404 — and because the crew screen is
 // /today, a crew member opening their own home screen was redirected away from it.
 export const ROLE_HOME: Readonly<Record<Role, string>> = {
-  // TODO(TURF-009): an office landing page does not exist yet; the property record is the
-  // only office screen, so send the owner to their route board instead of a 404.
+  // TODO(TURF-023): an office landing page does not exist yet. The office user is therefore sent
+  // to /today — a CREW screen — because the only alternative is a 404. That is a knowing
+  // compromise, not an oversight: the property record is the only other office screen and it needs
+  // an id. Re-attributed from TURF-009, which never mentioned an office home; redline pass 3
+  // caught that the gap was assigned to a ticket that did not cover it.
   office: '/today',
   crew: '/today',
   // Deferred; the guards reject the role, so this exists only so the map is total.

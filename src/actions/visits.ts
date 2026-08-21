@@ -640,6 +640,11 @@ export async function rescheduleVisit(input: unknown): Promise<Result<Reschedule
 /**
  * Create a one-off job (TURF-008). Recurring agreements will generate visits automatically in a
  * later slice; `agreement_id` stays null here, which is also permanently correct for one-offs.
+ *
+ * NO CALLER YET (TURF-023). There is no visit-creation route, so this Action is reachable only by
+ * its generated endpoint — which means the one thing that would actually exercise it, a form
+ * posting real input, has never run. Its unit tests cover the guard, the validation and the
+ * transition; they do not prove the round trip. Treat it as unproven until TURF-008 ships a route.
  */
 export async function createVisit(input: unknown): Promise<Result<CreatedVisit>> {
   const auth = await requirePermission('visit:write:schedule')
