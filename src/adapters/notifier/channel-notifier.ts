@@ -19,7 +19,7 @@ import {
  * Idempotency for sends. In-memory by default, which is honest about its limits: it stops the
  * double-submit and the retry-within-one-process, not a duplicate across two server instances.
  *
- * TODO(TURF-0xx): back this with a `notification_deliveries` table when billing notifications
+ * TODO(TURF-015): back this with a `notification_deliveries` table when billing notifications
  * ship — a duplicate invoice email across instances is the case that needs durable storage.
  */
 export type SentRegistry = {

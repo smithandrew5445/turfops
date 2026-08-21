@@ -29,8 +29,15 @@ owns this vocabulary — ask rather than invent.
 
 ## Money and time — the two bug magnets
 
-- **Money is integer cents or `numeric`. Never floating point.** All conversion goes through
-  `src/lib/money.ts`. `0.1 + 0.2 !== 0.3` will otherwise appear on a customer invoice.
+- **Money is integer MICRODOLLARS in `bigint`. Never floating point, and never cents.** All
+  conversion goes through `src/lib/money.ts`; see ADR-0005. `0.1 + 0.2 !== 0.3` will otherwise
+  appear on a customer invoice, and cents are too coarse for the sub-cent unit rates this trade
+  actually quotes (~$0.0035/sq ft rounds to 0 or 1 in cents — a 3x pricing error).
+- **Carry the unit in the name and never mix units in one function.** A column is
+  `revenueMicros`, not `revenue`. `allocateMicros` returned *cents* from a micros-typed
+  signature once, and its own tests asserted the wrong unit as correct — a green suite
+  certified a 10,000x under-bill. Rounding to cents happens once, at the invoice boundary,
+  via `microsToCents`/`allocateCents`.
 - **Timestamps are `timestamptz`, always.** Store UTC, render local, through one helper.
   Crews work across DST boundaries and 4am snow events.
 - Never construct a date from parts without an explicit timezone.

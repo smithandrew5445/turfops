@@ -9,7 +9,9 @@ One folder per capability, each with:
 - `<vendor>.ts` — the implementation
 - `fake.ts` — an in-memory version so tests never hit the network or spend money
 
-Planned capabilities: `geocoder/`, `weather/`, `storage/`, `notifier/`.
+Capabilities. Built: `geocoder/`, `storage/`, `notifier/` (interface + fake; no vendor
+transport yet). Not built: `weather/` — NWS/NOAA is the decided vendor (ADR-0008) but no code
+exists, because nothing consumes weather until snow visits land (TURF-014).
 
 ## Belongs here
 
