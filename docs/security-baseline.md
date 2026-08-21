@@ -319,9 +319,13 @@ placeholder-only.
   confirming both that finding 15 was real and that the fix is what prevents it.
 - A crew payload carrying money throws; the same payload for an `office` viewer does not.
 
-**NOT verified:** that Better Auth behaves as configured (not installed); that any Server
-Action calls these guards (no Actions exist yet); that RLS matches this model (not written);
-that a backup can be restored (no backups exist); that the *row query* omits money columns
+**NOT verified:** that Better Auth behaves as configured — it IS installed (`better-auth@^1.7.1`)
+and the auth tables DO exist in `drizzle/0000_slice1_core_schema.sql`, but no session has been
+round-tripped through it; that the six Server Actions in `src/actions/visits.ts` behave correctly
+against a real database — each one DOES call `requirePermission` as its first statement, which is
+unit-tested, but the action-to-Postgres path has not been executed; that RLS matches this model
+(not written); that a backup can be
+restored (no backups exist); that the *row query* omits money columns
 against a real database — `todays-route.ts` needs Postgres, so its conditional column spread is
 verified by reading and by the mapper-level assertion, not by execution. Nothing above should be
 read as a claim that the running application is secure — it is a claim that the policy layer is
