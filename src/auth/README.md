@@ -9,99 +9,87 @@ without a request.
 | `guard.ts` | `requirePermission` / `requireRole` / `requireSession`. **The first statement of every Server Action.** |
 | `session-provider.ts` | The one seam that knows how a session is retrieved. Fails closed. |
 | `config.ts` | Cookie name and attributes, session lifetime, secret validation. |
+| `better-auth.ts` | The Better Auth instance. Email+password only, constructed **lazily**. |
+| `better-auth-session-provider.ts` | The real `SessionProvider`. Maps Better Auth's session onto our `Session`. |
+| `rate-limit-storage.ts` | Atomic Postgres rate-limit counter. Exists because `storage: 'database'` is broken — see below. |
 
-## Status: interface complete, Better Auth not yet wired
+## Status: wired and verified by execution. Step 3 (the sign-in page) is outstanding.
 
-The role model, the guards, the route policy, the crew-restriction invariants, and their
-tests are **finished and correct**. What is not done is the Better Auth library itself.
+The role model, the guards, the route policy and the crew-restriction invariants were already
+finished. Better Auth is now wired to them: `bedrock` landed the ADR-0012 schema in `ef14c9e`,
+and `conduit` wired the library on top of it.
 
-Why it is stubbed rather than half-installed:
+**Every claim below was verified by RUNNING the library against live Postgres**, not by reading
+it — a throwaway database, `drizzle/0000_slice1_core_schema.sql` applied, `npm run db:seed`, then
+a real sign-in. That distinction matters here: ADR-0012 was written from a careful reading, and
+one of its conclusions turned out to be wrong in practice (see the rate-limit note below).
 
-1. ~~`better-auth` is not in `package.json`.~~ **Resolved** — `better-auth@^1.7.1` is installed.
-2. ~~A Next 15 → 16 upgrade is imminent.~~ **Resolved** — the upgrade landed 2026-08-21 in
-   `32e2e5d`. Wiring the auth route handler now crosses no pending major version.
-3. ~~`src/db/schema/auth.ts` has no migration generated.~~ **Resolved** — it is exported from
-   `schema/index.ts` (`4778419`), and `drizzle/0000_slice1_core_schema.sql` already creates all
-   four tables: `users`, `accounts`, `sessions`, `verifications`.
+Confirmed working:
 
-All three original reasons are gone — but **a fourth, real blocker was found on 2026-08-21** and
-it is an architectural decision, not a wiring step.
+- Sign-in as `demo.office@turfops.example` returns **200** with a `turfops_session` cookie
+  (`Max-Age=2592000; Path=/; HttpOnly; SameSite=Lax`).
+- The `sessions` row is created with **`role = 'office'`** and `assigned_crew = null`; the crew
+  login yields `role = 'crew'`, `assigned_crew = 'Crew A'`.
+- `/api/auth/get-session` resolves that cookie back to a session, and `toAppSession` maps it to a
+  `Session` with the correct role.
+- A **wrong password returns 401** and creates no session row. An **unknown email returns the
+  identical body** — `{"message":"Invalid email or password","code":"INVALID_EMAIL_OR_PASSWORD"}`
+  — so the response does not reveal whether an address exists.
+- The `session.create.before` hook **throws rather than inserting a null role**, and no orphan
+  session row is left behind.
 
-**The installed `better-auth@1.7.1` expects a different table shape than we built.** Verified by
-running `getAuthTables({emailAndPassword:{enabled:true}})` from `@better-auth/core/db` against the
-installed package, not from memory. The Drizzle adapter calls `checkMissingFields()` on every
-insert and throws, so each gap below is a hard failure at first sign-in:
+### What is deliberately NOT done: `IS_AUTH_WIRED` is still `false`
 
-| Model | Library requires | We have |
-|---|---|---|
-| user | `emailVerified` **boolean** | `email_verified_at timestamptz` |
-| session | `token` (raw), `updatedAt` | `token_hash`, no `updated_at` |
-| account | `issuer` | absent |
-| verification | `value` (raw), `updatedAt` | `value_hash`, no `updated_at` |
+Flipping it is **step 3 (`palette`, TURF-021)**, together with the `/sign-in` page. Flipping it
+first would send every unauthenticated request to a route that does not exist yet. Nothing about
+security depends on the flag: the guards already deny, because the session provider fails closed
+and the proxy was never the boundary (`docs/security-baseline.md` § 2).
 
-Name-only differences (`password`→`password_hash`, plural tables) are solvable through
-`options.account.fields` / `usePlural`. The rest need columns, so they need a migration.
+### Where the library disagreed with ADR-0012: `rateLimit.storage: 'database'` does not work
 
-### Ruled on: ADR-0012
+ADR-0012 § 5 specifies `storage: 'database'`, verified by reading the limiter. **Running it shows
+the counter never advances past 1**, so the limit fires on the *second* request and then latches
+— every later request is a 429 for the rest of the window, including a legitimate one. Measured:
+six wrong-password sign-ins returned `401, 429, 429, 429, 429, 429` with `count = 1`.
 
-`docs/decisions/0012-better-auth-owns-the-session-table-shape.md` settles it and carries the
-**exact column-by-column spec** `bedrock` needs. Summary:
+The cause is an incompatibility between two things ADR-0012 got individually right:
+`getAuthTables()` declares the `rateLimit` model with **no `id` field** (so `key` is correctly the
+primary key), but the Drizzle adapter's `incrementOne` resolves `schemaModel['id']` and bails with
+`if (!idColumn) return null` before building the UPDATE. The limiter reads that null as "limit
+reached".
 
-**Better Auth owns the table shape.** Where the library requires a column we provide it with the
-library's name and type; our extras ride along as `additionalFields`.
+**A deny-everything limiter is worse than no limiter** — it locks the owner out at 4am after one
+typo. So `rate-limit-storage.ts` implements the library's own `customStorage` seam with one atomic
+`INSERT … ON CONFLICT … DO UPDATE … WHERE` statement. Now measured: `401, 401, 401, 429, 429, 429`
+with `count = 3`, `X-Retry-After: 10`, per-IP isolation, and the window resetting rather than
+latching. The schema is unchanged — this is a config-level fix, not a migration.
 
-**`sessions.token` stores the raw token — the hashing is dropped.** Better Auth HMAC-signs the
-session cookie with `AUTH_SECRET` (`better-auth/dist/cookies/index.mjs:172`) and rejects an
-unverifiable cookie *before* the DB lookup. So an attacker with only a dump was already stopped,
-and an attacker who also holds `AUTH_SECRET` can forge or insert a session anyway. The hash
-defended a threat that was either already covered or already lost. Full threat model in the ADR
-and in `docs/security-baseline.md` § 3.
+### The other trap: the route handler must not touch `auth` at module scope
 
-**Hashing moves to where it pays: `verification.storeIdentifier: 'hashed'`.** A reset token
-grants account takeover in one request and travels as a plain URL segment with no cookie
-signature protecting it. Our old `verifications.value_hash` hashed the **user id**, not the token
-(`better-auth/dist/api/routes/password.mjs:75-78` puts the secret in `identifier`) — and its
-unique index would have broken a user's second concurrent verification. Bug found and fixed in
-the spec.
+The library's documented one-liner is `export const { GET, POST } = toNextJsHandler(auth.handler)`.
+**That breaks `npm run build` with no environment.** `auth.handler` is a property read, so it wakes
+the lazy proxy while Next is collecting page data, and the build dies with `AUTH_SECRET is
+missing`. The route wraps the call in a function instead, so the read happens per request.
+`requireAuthSecret()` was deliberately **not** weakened to accommodate the build.
 
-**`sessions.role` NOT NULL survives** as `session.additionalFields` (`input: false`) populated by
-`databaseHooks.session.create.before`. That NOT NULL is what makes "a user with no role must not
-become an office user" a database guarantee.
+## What step 3 (`palette`, TURF-021) needs to do
 
-**The `rate_limits` table ships in the same migration** — Better Auth's own limiter with
-`storage: 'database'` (memory storage is per-lambda and therefore not a limit). Baseline § 3a.
+1. Build `src/app/(public)/sign-in/`. The endpoint is **`POST /api/auth/sign-in/email`** with
+   `{ email, password }`; on success it sets the session cookie and the page redirects to
+   `ROLE_HOME[role]` (`src/lib/auth/route-policy.ts`).
+2. **Flip `IS_AUTH_WIRED` to `true`** in `config.ts` and delete the flag's branch in
+   `src/proxy.ts`. Do this in the same change as the page, never before it.
+3. If sign-in goes through a **Server Action** rather than a fetch to the route handler, that
+   Action is a public endpoint: it must parse its input with Zod and return `Result`
+   (ADR-0002/0003). The handler itself needs no schema because the library validates its own
+   endpoints; an Action we write does not inherit that.
+4. **Surface the 429.** The limiter is real and returns `X-Retry-After` (not the standard
+   `Retry-After`) after 3 attempts in 10 seconds. Without a message for it, a mistyped password
+   three times looks like a broken form.
+5. **Keep the failure message generic.** The API deliberately returns one body for both a wrong
+   password and an unknown email. Rendering "no account with that email" would undo that.
 
-Also required, or the first insert fails: `advanced.database.generateId: 'uuid'` (our PKs are
-`uuid`; the library's default id is not a valid UUID), and an explicit singular→plural schema map
-for the adapter.
-
-Until `bedrock` lands the migration, `IS_AUTH_WIRED` stays `false` and `denyAllSessionProvider`
-stays in place. Everything fails closed.
-
-The stub is `denyAllSessionProvider`: it returns `null`, so **every guard denies**. That is
-deliberate. A stub returning a fake office session would make every Action look authorized
-in development and would ship that way.
-
-## To finish the wiring
-
-1. ~~`npm i better-auth`~~ — done, `better-auth@^1.7.1`.
-2. ~~`export * from './auth'` in `src/db/schema/index.ts`~~ — done.
-3. **`bedrock`: apply the ADR-0012 column spec** to `src/db/schema/auth.ts`, add the
-   `rate_limits` table, and amend `drizzle/0000_slice1_core_schema.sql` (nothing is deployed, so
-   amend rather than ship a rename migration). **This is the current blocker.**
-4. Create `src/auth/better-auth.ts` configuring Better Auth against the Drizzle adapter with an
-   explicit singular→plural schema map, `SESSION_COOKIE_OPTIONS` from `config.ts`,
-   `session.additionalFields: { role, assignedCrew }` (`input: false`) plus the
-   `databaseHooks.session.create.before` hook that populates them,
-   `verification.storeIdentifier: 'hashed'`, `rateLimit.storage: 'database'`, and
-   `advanced.database.generateId: 'uuid'`.
-5. Implement a real `SessionProvider` that calls it, and `setSessionProvider(...)` it once
-   at startup.
-6. Add `src/app/api/auth/[...all]/route.ts`. Better Auth's limiter covers its own routes once
-   step 4 is done — no hand-rolled throttle needed here (`docs/security-baseline.md` § 3a).
-7. Flip `IS_AUTH_WIRED` in `src/auth/config.ts`.
-
-Nothing above changes a single call site. The guards' signatures are final.
+No guard signature changes, and no existing call site changes.
 
 ## The one obligation created by putting `role` in the session
 
