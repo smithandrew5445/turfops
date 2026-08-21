@@ -32,6 +32,15 @@ export const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000
 // request, so a busy route day is not one database write per page view.
 export const SESSION_REFRESH_THRESHOLD_MS = 24 * 60 * 60 * 1000
 
+// Better Auth is not yet installed and no /sign-in page exists (src/auth/README.md), so
+// redirecting unauthenticated traffic would send every request to a 404. This flag keeps the
+// middleware inert until the sign-in route lands, WITHOUT weakening anything that matters:
+// the guards in guard.ts already deny everything, because the session provider fails closed.
+// Middleware was never the security boundary (docs/security-baseline.md § 2).
+//
+// TODO(TURF-011): delete this flag and its branch once src/app/(public)/sign-in exists.
+export const IS_AUTH_WIRED = false
+
 // Fail at boot, not at the first login attempt. A deploy missing AUTH_SECRET that appears
 // to work is worse than one that refuses to start.
 export function requireAuthSecret(): string {

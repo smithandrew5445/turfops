@@ -1,11 +1,12 @@
 import { type NextRequest, NextResponse } from 'next/server'
-import { SESSION_COOKIE_NAME } from '@/auth/config'
+import { IS_AUTH_WIRED, SESSION_COOKIE_NAME } from '@/auth/config'
 import { isPublicPath } from '@/lib/auth'
 
 // NAVIGATION SHAPING, NOT AUTHORIZATION.
 //
-// Middleware runs on the edge with no database, so it can see only that a session cookie is
-// PRESENT — not that it is valid, unexpired, or which role it carries. Treating that as a
+// This proxy — Next 16's replacement for the deprecated middleware.ts convention — runs on
+// the edge with no database, so it can see only that a session cookie is PRESENT, not that
+// it is valid, unexpired, or which role it carries. Treating that as a
 // security boundary is the classic Next.js mistake: an attacker sets any cookie value and
 // sails past. Real enforcement is per-page (requirePermission in the Server Component) and
 // per-Action (ADR-0002). This exists so a signed-out user gets a sign-in page instead of an
@@ -13,8 +14,12 @@ import { isPublicPath } from '@/lib/auth'
 //
 // Role-based redirects deliberately live in the layouts (src/app/(office)/layout.tsx and
 // (field)/layout.tsx) via requireRole(), because only there can the real role be read.
-export function middleware(request: NextRequest): NextResponse {
+export default function proxy(request: NextRequest): NextResponse {
   const { pathname } = request.nextUrl
+
+  // Inert until a sign-in page exists — otherwise every request redirects to a 404. Safe
+  // because the guards deny independently of this file.
+  if (!IS_AUTH_WIRED) return NextResponse.next()
 
   if (isPublicPath(pathname)) return NextResponse.next()
 

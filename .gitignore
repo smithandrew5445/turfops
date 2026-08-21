@@ -2,8 +2,13 @@ node_modules/
 .next/
 out/
 build/
+# Ignore every .env variant and re-allow only the placeholder template. The previous
+# `.env` + `.env*.local` pair missed .env.production and .env.development, which is exactly
+# the file most likely to hold a real credential. Anything committed here is permanently
+# compromised and must be rotated, so the default is deny.
 .env
-.env*.local
+.env.*
+!.env.example
 .DS_Store
 *.pem
 npm-debug.log*
