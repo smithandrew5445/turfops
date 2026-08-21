@@ -1,0 +1,229 @@
+import 'server-only'
+
+import { and, asc, count, eq, isNull, ne } from 'drizzle-orm'
+
+import { db } from '@/db/client'
+import { customers } from '@/db/schema/customers'
+import { divisions } from '@/db/schema/divisions'
+import { properties } from '@/db/schema/properties'
+import { visits } from '@/db/schema/visits'
+import { can, type Role, type VisitScope } from '@/lib/auth'
+
+// The day's work — the single most-run query in the app. Serves both the crew field screen
+// (TURF-007) and the office route board, which are the same rows at different fidelities.
+//
+// ROUTE ORDER IS properties.route_sort_order, a manually maintained integer, NOT the output of
+// a routing API (CLAUDE.md § Cost rules: per-request routing APIs are the largest cost risk in
+// this domain and buy little at ~150 properties).
+//
+// SCOPE IS A WHERE CLAUSE, NOT A UI DECISION. The caller passes the `VisitScope` its guard
+// returned, and a crew scope is filtered to that crew's own assigned visits on that date. There
+// is no unscoped crew read path: a `none` scope returns [] rather than everything, so failing to
+// resolve a crew's identity yields an empty route, never the whole route book.
+
+export type RouteStop = {
+  visitId: string
+  /** 1-based position in the day's sequence, so the field screen can render "Stop 3 of 11"
+   *  without the crew doing arithmetic on a sort key. */
+  sequence: number
+  status: 'scheduled' | 'in_progress' | 'complete' | 'skipped' | 'canceled'
+  serviceType: 'mowing' | 'cleanup_spring' | 'cleanup_fall' | 'snow' | 'landscape' | 'treatment'
+  scheduledDate: string
+  assignedCrew: string | null
+  arrivalAt: Date | null
+  departureAt: Date | null
+  completedAt: Date | null
+  equipmentUsed: string | null
+  crewNote: string | null
+
+  divisionId: string
+  divisionName: string
+
+  propertyId: string
+  propertyLabel: string | null
+  addressLine1: string
+  addressLine2: string | null
+  city: string
+  state: string
+  postalCode: string
+  /** numeric(9,6) as strings — the map component needs exactly what was stored, and a float
+   *  round-trip would drift the pin. */
+  latitude: string | null
+  longitude: string | null
+  estimatedServiceMinutes: number | null
+  routeSortOrder: number
+
+  /** The three flags a crew must see BEFORE starting work. Columns, not phrases buried in the
+   *  notes text, because the field screen hard-blocks on isNoSalt (salting a no-salt property
+   *  is a liability event) and badges the other two. */
+  requiresAccessCode: boolean
+  hasAnimalWarning: boolean
+  isNoSalt: boolean
+  /** TURF-002. The laminated card in the truck. */
+  crewNotes: string | null
+  gateDetails: string | null
+  parkingNotes: string | null
+
+  customerId: string
+  customerName: string
+  /** Non-payment must be able to block work in the field (docs/domain-rules.md §5), so the
+   *  crew screen needs this even though crew reads no other customer data. */
+  customerStatus: 'active' | 'suspended' | 'inactive'
+
+  /** Office-only, microdollars. ABSENT, not null, for a crew caller. */
+  revenueMicros?: bigint | null
+}
+
+const ROUTE_STOP_COLUMNS = {
+  visitId: visits.id,
+  status: visits.status,
+  serviceType: visits.serviceType,
+  scheduledDate: visits.scheduledDate,
+  assignedCrew: visits.assignedCrew,
+  arrivalAt: visits.arrivalAt,
+  departureAt: visits.departureAt,
+  completedAt: visits.completedAt,
+  equipmentUsed: visits.equipmentUsed,
+  crewNote: visits.crewNote,
+
+  divisionId: divisions.id,
+  divisionName: divisions.name,
+
+  propertyId: properties.id,
+  propertyLabel: properties.label,
+  addressLine1: properties.addressLine1,
+  addressLine2: properties.addressLine2,
+  city: properties.city,
+  state: properties.state,
+  postalCode: properties.postalCode,
+  latitude: properties.latitude,
+  longitude: properties.longitude,
+  estimatedServiceMinutes: properties.estimatedServiceMinutes,
+  routeSortOrder: properties.routeSortOrder,
+
+  requiresAccessCode: properties.requiresAccessCode,
+  hasAnimalWarning: properties.hasAnimalWarning,
+  isNoSalt: properties.isNoSalt,
+  crewNotes: properties.crewNotes,
+  gateDetails: properties.gateDetails,
+  parkingNotes: properties.parkingNotes,
+
+  customerId: properties.customerId,
+  customerName: customers.name,
+  customerStatus: customers.status,
+} as const
+
+const ROUTE_MONEY_COLUMNS = { revenueMicros: visits.revenueMicros } as const
+
+export type TodaysRouteOptions = {
+  /** Filter to one division ("show me only Snow"). Absent means every division. */
+  divisionId?: string
+  /**
+   * Include canceled visits. Default false: a canceled stop is not work, and showing it on a
+   * gloved, sunlit field screen invites a crew to drive to it.
+   */
+  includeCanceled?: boolean
+}
+
+/**
+ * The visits scheduled for one date, in route order, with their property and division.
+ *
+ * `scheduledDate` must be a 'YYYY-MM-DD' string matching the Postgres `date` column. The caller
+ * gets it from the guard's resolved business-local date, never from a client parameter — a
+ * crew tablet supplying its own date could ask for a different day's route.
+ */
+export async function getRouteForDate(
+  scheduledDate: string,
+  viewer: { role: Role; scope: VisitScope },
+  options: TodaysRouteOptions = {},
+): Promise<readonly RouteStop[]> {
+  // A crew session with no resolved crew or date arrives here as `none` (visitScopeFor).
+  // Returning nothing is the correct direction to fail.
+  if (viewer.scope.kind === 'none') return []
+
+  // A crew caller may only ever read its OWN assigned work on its OWN local day. The scope's
+  // date wins over the argument: honouring a caller-supplied date here would reopen exactly the
+  // hole visitScopeFor closes.
+  const effectiveDate =
+    viewer.scope.kind === 'assigned_today' ? viewer.scope.localDate : scheduledDate
+
+  const conditions = [
+    eq(visits.scheduledDate, effectiveDate),
+    isNull(visits.deletedAt),
+    isNull(properties.deletedAt),
+    isNull(customers.deletedAt),
+  ]
+
+  if (viewer.scope.kind === 'assigned_today') {
+    conditions.push(eq(visits.assignedCrew, viewer.scope.assignedCrew))
+  }
+  if (options.divisionId !== undefined) {
+    conditions.push(eq(visits.divisionId, options.divisionId))
+  }
+  if (options.includeCanceled !== true) {
+    conditions.push(ne(visits.status, 'canceled'))
+  }
+
+  const columns = can(viewer.role, 'financials:read')
+    ? { ...ROUTE_STOP_COLUMNS, ...ROUTE_MONEY_COLUMNS }
+    : ROUTE_STOP_COLUMNS
+
+  // Leads on visits_schedule_idx (scheduled_date, status, deleted_at). The sort is on the
+  // joined properties table so it is a sort rather than an index scan — acceptable at a day's
+  // volume (tens of rows), and the alternative would be denormalising route order onto visits,
+  // which would then need updating on every property re-sequencing.
+  const rows = await db
+    .select(columns)
+    .from(visits)
+    .innerJoin(properties, eq(visits.propertyId, properties.id))
+    .innerJoin(customers, eq(properties.customerId, customers.id))
+    .innerJoin(divisions, eq(visits.divisionId, divisions.id))
+    .where(and(...conditions))
+    .orderBy(
+      asc(divisions.sortOrder),
+      asc(properties.routeSortOrder),
+      // Two properties sharing a sort order (a newly added stop defaults to 0) would otherwise
+      // shuffle between page loads, and a crew re-reading a shuffled route loses their place.
+      asc(properties.addressLine1),
+      asc(visits.id),
+    )
+
+  return rows.map((row, index) => ({ ...row, sequence: index + 1 }))
+}
+
+/**
+ * The divisions that actually have work on a date, for the route board's filter chips.
+ *
+ * A separate small query rather than deriving from the route rows, because the office board
+ * needs the chips before it has chosen a division — deriving them from an already-filtered
+ * result set would make the chips disappear as soon as one was clicked.
+ */
+export async function getDivisionsWithWorkOnDate(
+  scheduledDate: string,
+): Promise<readonly { id: string; name: string; visitCount: number }[]> {
+  const rows = await db
+    .select({
+      id: divisions.id,
+      name: divisions.name,
+      // count(*) comes back as a bigint, which the driver hands over as a string. Mapped to a
+      // number below: a stop count per division fits in an int many times over.
+      visitCount: count(visits.id),
+    })
+    .from(visits)
+    .innerJoin(divisions, eq(visits.divisionId, divisions.id))
+    .where(
+      and(
+        eq(visits.scheduledDate, scheduledDate),
+        isNull(visits.deletedAt),
+        ne(visits.status, 'canceled'),
+      ),
+    )
+    .groupBy(divisions.id, divisions.name, divisions.sortOrder)
+    .orderBy(asc(divisions.sortOrder), asc(divisions.name))
+
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    visitCount: Number(row.visitCount),
+  }))
+}

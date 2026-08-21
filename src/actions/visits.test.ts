@@ -1,0 +1,847 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { Session } from '@/lib/auth'
+import type { Result } from '@/lib/result'
+
+// Server Action tests. The two things worth proving here are the two that a code reviewer
+// cannot prove by reading: that a guard actually denies, and that a retry actually collapses.
+//
+// WHY THE DATABASE AND next/cache ARE MOCKED
+// There is no Postgres in this environment and the session provider is denyAllSessionProvider
+// (src/auth/session-provider.ts), so nothing reaches a real query. The mock is a recording
+// double over Drizzle's builder chain — enough to observe WHICH statements an action issues and
+// in what order, which is exactly what the idempotency claim rests on. Behaviour that needs a
+// real unique constraint is called out in the relevant test.
+//
+// THE GUARD TESTS ARE THE POINT. Each one fails if `requirePermission` is removed from its
+// action, because the denyAll provider means an unguarded action would proceed to the database
+// and return something other than a FORBIDDEN/UNAUTHENTICATED Result.
+
+// ---------------------------------------------------------------------------
+// Test doubles
+// ---------------------------------------------------------------------------
+
+type Recorded = { kind: string; table: string; values?: unknown }
+
+const recorded: Recorded[] = []
+
+/** Rows the next select should yield, queued in call order. */
+let selectQueue: unknown[][] = []
+/** Rows the next update/insert `.returning()` should yield. */
+let returningQueue: unknown[][] = []
+/** Thrown by the next insert, to simulate a unique-constraint violation. */
+let insertThrows: unknown = null
+
+function nextSelect(): unknown[] {
+  return selectQueue.shift() ?? []
+}
+
+function nextReturning(): unknown[] {
+  return returningQueue.shift() ?? [{ id: 'inserted-id', propertyId: 'p1' }]
+}
+
+// A thenable that satisfies Drizzle's fluent chain: every builder method returns `this`, and
+// awaiting resolves to the queued rows.
+function selectBuilder(): Record<string, unknown> {
+  const builder: Record<string, unknown> = {}
+  for (const method of ['from', 'innerJoin', 'where', 'orderBy', 'limit', 'groupBy']) {
+    builder[method] = () => builder
+  }
+  builder.then = (resolve: (rows: unknown[]) => unknown) => Promise.resolve(nextSelect()).then(resolve)
+  return builder
+}
+
+function makeDb() {
+  const client = {
+    select: () => {
+      recorded.push({ kind: 'select', table: 'unknown' })
+      return selectBuilder()
+    },
+    insert: (table: { _: { name?: string } }) => ({
+      values: (values: unknown) => {
+        const name = tableName(table)
+        recorded.push({ kind: 'insert', table: name, values })
+        if (insertThrows !== null) {
+          const toThrow = insertThrows
+          insertThrows = null
+          return {
+            then: (_r: unknown, reject: (e: unknown) => unknown) => Promise.reject(toThrow).catch(reject),
+            returning: () => Promise.reject(toThrow),
+          }
+        }
+        return {
+          then: (resolve: (v: unknown) => unknown) => Promise.resolve(undefined).then(resolve),
+          returning: () => Promise.resolve(nextReturning()),
+        }
+      },
+    }),
+    update: (table: { _: { name?: string } }) => ({
+      set: (values: unknown) => {
+        recorded.push({ kind: 'update', table: tableName(table), values })
+        return {
+          where: () => ({
+            returning: () => Promise.resolve(nextReturning()),
+          }),
+        }
+      },
+    }),
+    transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(client),
+  }
+  return client
+}
+
+function tableName(table: unknown): string {
+  if (typeof table === 'object' && table !== null) {
+    const symbols = Object.getOwnPropertySymbols(table)
+    for (const symbol of symbols) {
+      if (String(symbol).includes('Name')) {
+        const value = (table as Record<symbol, unknown>)[symbol]
+        if (typeof value === 'string') return value
+      }
+    }
+  }
+  return 'unknown'
+}
+
+vi.mock('@/db/client', () => ({ db: makeDb() }))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+
+// Imported after the mocks are registered.
+const { requirePermission } = await import('@/auth/guard')
+const { resetSessionProvider, setSessionProvider } = await import('@/auth/session-provider')
+const {
+  cancelVisit,
+  completeVisit,
+  createVisit,
+  rescheduleVisit,
+  skipVisit,
+  startVisit,
+} = await import('./visits')
+
+// ---------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------
+
+const VISIT_ID = '11111111-1111-4111-8111-111111111111'
+const PROPERTY_ID = '22222222-2222-4222-8222-222222222222'
+const DIVISION_ID = '33333333-3333-4333-8333-333333333333'
+const TODAY = '2026-08-21'
+
+function officeSession(): Session {
+  return {
+    userId: '44444444-4444-4444-8444-444444444444',
+    email: 'owner@example.com',
+    name: 'Owner',
+    role: 'office',
+    assignedCrew: null,
+    expiresAt: new Date(Date.now() + 86_400_000),
+  }
+}
+
+function crewSession(assignedCrew = 'Crew 2'): Session {
+  return {
+    userId: '55555555-5555-4555-8555-555555555555',
+    email: 'crew2@example.com',
+    name: 'Crew 2 Lead',
+    role: 'crew',
+    assignedCrew,
+    expiresAt: new Date(Date.now() + 86_400_000),
+  }
+}
+
+function signIn(session: Session): void {
+  setSessionProvider({ async getSession() { return session } })
+}
+
+/** A visit row as loadVisitState selects it. */
+function visitRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: VISIT_ID,
+    status: 'scheduled',
+    propertyId: PROPERTY_ID,
+    divisionId: DIVISION_ID,
+    serviceType: 'mowing',
+    scheduledDate: TODAY,
+    assignedCrew: 'Crew 2',
+    arrivalAt: null,
+    ...overrides,
+  }
+}
+
+const START_INPUT = {
+  visitId: VISIT_ID,
+  idempotencyKey: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d',
+  arrivalAt: '2026-08-21T13:00:00Z',
+}
+
+const COMPLETE_INPUT = {
+  visitId: VISIT_ID,
+  idempotencyKey: 'b1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d',
+  assignedCrew: 'Crew 2',
+  arrivalAt: '2026-08-21T13:00:00Z',
+  departureAt: '2026-08-21T14:30:00Z',
+  laborHours: '1.50',
+}
+
+const SKIP_INPUT = {
+  visitId: VISIT_ID,
+  idempotencyKey: 'c1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d',
+  reason: 'rain',
+}
+
+const CREATE_INPUT = {
+  propertyId: PROPERTY_ID,
+  divisionId: DIVISION_ID,
+  serviceType: 'mowing',
+  scheduledDate: '2026-08-28',
+  assignedCrew: 'Crew 1',
+}
+
+beforeEach(() => {
+  recorded.length = 0
+  selectQueue = []
+  returningQueue = []
+  insertThrows = null
+  resetSessionProvider()
+})
+
+afterEach(() => {
+  resetSessionProvider()
+})
+
+// ---------------------------------------------------------------------------
+// 1. Auth denial — every action, with no session at all
+// ---------------------------------------------------------------------------
+
+describe('every action denies an unauthenticated caller', () => {
+  // The default provider is denyAllSessionProvider, which is the honest production state today.
+  // A Server Action is a public URL: this is the request an attacker actually sends.
+  // Typed as Result<unknown> so `if (result.ok) return` narrows and the error branch needs no
+  // cast (docs/standards.md: no `as` to silence the compiler).
+  const calls: Array<[string, () => Promise<Result<unknown>>]> = [
+    ['startVisit', () => startVisit(START_INPUT)],
+    ['completeVisit', () => completeVisit(COMPLETE_INPUT)],
+    ['skipVisit', () => skipVisit(SKIP_INPUT)],
+    ['cancelVisit', () => cancelVisit({ visitId: VISIT_ID, reason: 'duplicate' })],
+    [
+      'rescheduleVisit',
+      () => rescheduleVisit({ visitId: VISIT_ID, scheduledDate: '2026-08-28', reason: 'rain' }),
+    ],
+    ['createVisit', () => createVisit(CREATE_INPUT)],
+  ]
+
+  for (const [name, invoke] of calls) {
+    it(`${name} returns UNAUTHENTICATED and touches no table`, async () => {
+      const result = await invoke()
+
+      expect(result.ok).toBe(false)
+      if (result.ok) return
+      expect(result.error.code).toBe('UNAUTHENTICATED')
+      // Nothing was read or written. A guard that ran after the query would still have leaked
+      // a row read and a timing signal.
+      expect(recorded).toEqual([])
+    })
+  }
+
+  it('denies with valid input, so the denial is the guard and not the validator', async () => {
+    // If this passed only because the input was malformed, removing the guard would not fail the
+    // test. The input here is fully valid.
+    const result = await startVisit(START_INPUT)
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('UNAUTHENTICATED')
+  })
+})
+
+describe('the guard denies before the validator runs', () => {
+  it('reports UNAUTHENTICATED rather than VALIDATION_FAILED for garbage input', async () => {
+    // Order is load-bearing: validating first would tell an unauthenticated prober which fields
+    // exist and what shape they take.
+    const result = await startVisit({ nonsense: true })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('UNAUTHENTICATED')
+    expect(result.error.code).not.toBe('VALIDATION_FAILED')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 2. Role-based denial — an authenticated caller lacking the permission
+// ---------------------------------------------------------------------------
+
+describe('crew cannot reach the office scheduling actions', () => {
+  beforeEach(() => {
+    signIn(crewSession())
+  })
+
+  const officeOnly: Array<[string, () => Promise<Result<unknown>>]> = [
+    ['cancelVisit', () => cancelVisit({ visitId: VISIT_ID, reason: 'duplicate' })],
+    [
+      'rescheduleVisit',
+      () => rescheduleVisit({ visitId: VISIT_ID, scheduledDate: '2026-08-28', reason: 'rain' }),
+    ],
+    ['createVisit', () => createVisit(CREATE_INPUT)],
+  ]
+
+  for (const [name, invoke] of officeOnly) {
+    it(`${name} returns FORBIDDEN for a crew session`, async () => {
+      const result = await invoke()
+
+      expect(result.ok).toBe(false)
+      if (result.ok) return
+      // visit:write:schedule is on CREW_FORBIDDEN_PERMISSIONS — crew scheduling their own work
+      // would let a crew member cancel a route they did not want to run.
+      expect(result.error.code).toBe('FORBIDDEN')
+      expect(recorded).toEqual([])
+    })
+  }
+
+  it('the denial message names neither the role nor the permission', async () => {
+    const result = await createVisit(CREATE_INPUT)
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    // A message saying "office role required" tells an attacker which role to phish.
+    expect(result.error.message).not.toMatch(/office|crew|permission|schedule/i)
+  })
+})
+
+describe('crew money writes are gated by a second permission', () => {
+  it('refuses a crew completion that carries revenue rather than dropping it', async () => {
+    signIn(crewSession())
+    selectQueue = [[], [visitRow()]]
+
+    const result = await completeVisit({ ...COMPLETE_INPUT, revenueMicros: '62.50' })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    // Silently ignoring the field would leave a crew member believing revenue was saved — the
+    // exact "looks sent and was not" failure ADR-0003 is written against.
+    expect(result.error.code).toBe('FORBIDDEN')
+  })
+
+  it('allows a crew completion with no money on it', async () => {
+    signIn(crewSession())
+    // in_progress, because scheduled -> complete is not a legal transition: a visit must be
+    // started before it can be completed.
+    selectQueue = [[], [visitRow({ status: 'in_progress' })]]
+    returningQueue = [[{ id: VISIT_ID }]]
+
+    const result = await completeVisit(COMPLETE_INPUT)
+
+    expect(result.ok).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 3. Row-level scope — holding the permission is not owning the row
+// ---------------------------------------------------------------------------
+
+describe('a crew member may only touch their own visits, on their own day', () => {
+  beforeEach(() => {
+    signIn(crewSession('Crew 2'))
+  })
+
+  it("refuses another crew's visit", async () => {
+    selectQueue = [[], [visitRow({ assignedCrew: 'Crew 1' })]]
+
+    const result = await startVisit(START_INPUT)
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('VISIT_NOT_FOUND')
+  })
+
+  it("refuses their own visit on a different day", async () => {
+    selectQueue = [[], [visitRow({ scheduledDate: '2026-08-14' })]]
+
+    const result = await startVisit(START_INPUT)
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('VISIT_NOT_FOUND')
+  })
+
+  it('uses an indistinguishable error, so visit ids cannot be enumerated', async () => {
+    selectQueue = [[], []]
+    const absent = await startVisit(START_INPUT)
+    selectQueue = [[], [visitRow({ assignedCrew: 'Crew 1' })]]
+    const forbidden = await startVisit(START_INPUT)
+
+    expect(absent.ok).toBe(false)
+    expect(forbidden.ok).toBe(false)
+    if (absent.ok || forbidden.ok) return
+    expect(absent.error).toEqual(forbidden.error)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 4. Validation failures reach the caller as field errors
+// ---------------------------------------------------------------------------
+
+describe('validation failures are reported per field', () => {
+  beforeEach(() => {
+    signIn(officeSession())
+  })
+
+  it('rejects a non-uuid visit id', async () => {
+    const result = await startVisit({ ...START_INPUT, visitId: 'nope' })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('VALIDATION_FAILED')
+    expect(result.error.fields?.visitId).toBeDefined()
+    expect(recorded).toEqual([])
+  })
+
+  it('rejects a field mutation with no idempotency key', async () => {
+    const result = await completeVisit({ ...COMPLETE_INPUT, idempotencyKey: undefined })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.fields?.idempotencyKey).toBeDefined()
+  })
+
+  it('rejects a skip with no reason', async () => {
+    const result = await skipVisit({ ...SKIP_INPUT, reason: undefined })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.fields?.reason).toBeDefined()
+  })
+
+  it('rejects money that is not a parseable decimal string', async () => {
+    const result = await createVisit({ ...CREATE_INPUT, revenueMicros: 'about sixty bucks' })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.fields?.revenueMicros).toBeDefined()
+  })
+
+  it('rejects a create missing its required crew', async () => {
+    const result = await createVisit({ ...CREATE_INPUT, assignedCrew: '  ' })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.fields?.assignedCrew).toBeDefined()
+  })
+
+  it('never returns a stack trace or SQL in the message', async () => {
+    const result = await startVisit({ visitId: 'nope', idempotencyKey: 'x', arrivalAt: 'nope' })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.message).not.toMatch(/select|insert|at Object|node_modules/i)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 5. The domain layer decides, not the action
+// ---------------------------------------------------------------------------
+
+describe('illegal transitions are refused by the domain rules', () => {
+  beforeEach(() => {
+    signIn(officeSession())
+  })
+
+  it('refuses to start a visit that is already complete', async () => {
+    selectQueue = [[], [visitRow({ status: 'complete' })]]
+
+    const result = await startVisit(START_INPUT)
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    // Terminal means immutable — the office creates a new visit instead.
+    expect(result.error.code).toBe('VISIT_TERMINAL_STATE')
+    // Nothing was written.
+    expect(recorded.filter((entry) => entry.kind !== 'select')).toEqual([])
+  })
+
+  it('refuses to complete a visit that was never started', async () => {
+    selectQueue = [[], [visitRow({ status: 'scheduled' })]]
+
+    const result = await completeVisit(COMPLETE_INPUT)
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('VISIT_ILLEGAL_TRANSITION')
+  })
+
+  it('demands an explicit billability answer for a context-dependent skip reason', async () => {
+    selectQueue = [[], [visitRow()]]
+
+    const result = await skipVisit({ ...SKIP_INPUT, reason: 'customer_request' })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    // Defaulting either way quietly bills or forgives real money.
+    expect(result.error.code).toBe('VISIT_SKIP_BILLABILITY_REQUIRED')
+  })
+
+  it('refuses to bill a rain skip even when the caller asks for it', async () => {
+    selectQueue = [[], [visitRow()]]
+
+    const result = await skipVisit({ ...SKIP_INPUT, reason: 'rain', isBillable: true })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('VISIT_SKIP_NOT_BILLABLE')
+  })
+
+  it('forces isBillable false on a rain skip, taking the outcome not the input', async () => {
+    selectQueue = [[], [visitRow()]]
+    returningQueue = [[{ id: VISIT_ID }]]
+
+    const result = await skipVisit({ ...SKIP_INPUT, reason: 'rain', isBillable: false })
+
+    expect(result.ok).toBe(true)
+    const update = recorded.find((entry) => entry.kind === 'update')
+    expect((update?.values as { isBillable?: unknown }).isBillable).toBe(false)
+    expect((update?.values as { skipReason?: unknown }).skipReason).toBe('rain')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 6. IDEMPOTENCY — the reason this file exists
+// ---------------------------------------------------------------------------
+
+describe('idempotency: five taps at a spinner create one record', () => {
+  beforeEach(() => {
+    signIn(crewSession())
+  })
+
+  it('completeVisit writes once and reports the replay as already applied', async () => {
+    // First tap: no prior event, visit is in progress, the write goes through.
+    selectQueue = [[], [visitRow({ status: 'in_progress' })]]
+    returningQueue = [[{ id: VISIT_ID }]]
+
+    const first = await completeVisit(COMPLETE_INPUT)
+
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    expect(first.data.wasAlreadyApplied).toBe(false)
+
+    const writesAfterFirst = recorded.filter((entry) => entry.kind !== 'select')
+    expect(writesAfterFirst).toHaveLength(2) // one event insert + one visit update
+
+    // Second tap, same key. The event row now exists, which is what the pre-read finds.
+    recorded.length = 0
+    selectQueue = [[{ toStatus: 'complete' }]]
+
+    const second = await completeVisit(COMPLETE_INPUT)
+
+    expect(second.ok).toBe(true)
+    if (!second.ok) return
+    // Reported as success, not an error: a crew member shown "already completed — error" taps
+    // again.
+    expect(second.data.wasAlreadyApplied).toBe(true)
+    expect(second.data.status).toBe('complete')
+    // ONE record total. No second event, no second update.
+    expect(recorded.filter((entry) => entry.kind !== 'select')).toEqual([])
+  })
+
+  it('five taps produce one event insert', async () => {
+    selectQueue = [[], [visitRow({ status: 'in_progress' })]]
+    returningQueue = [[{ id: VISIT_ID }]]
+    await completeVisit(COMPLETE_INPUT)
+
+    const insertsAfterFirstTap = recorded.filter((entry) => entry.kind === 'insert').length
+    recorded.length = 0
+
+    for (let tap = 0; tap < 4; tap += 1) {
+      selectQueue = [[{ toStatus: 'complete' }]]
+      const replay = await completeVisit(COMPLETE_INPUT)
+      expect(replay.ok).toBe(true)
+    }
+
+    expect(insertsAfterFirstTap).toBe(1)
+    expect(recorded.filter((entry) => entry.kind === 'insert')).toEqual([])
+  })
+
+  it('the audit event is inserted BEFORE the visit update', async () => {
+    // Order is the mechanism, not a style choice: the unique constraint on
+    // (visit_id, idempotency_key) can only roll back the update if the event insert comes first.
+    selectQueue = [[], [visitRow({ status: 'in_progress' })]]
+    returningQueue = [[{ id: VISIT_ID }]]
+
+    await completeVisit(COMPLETE_INPUT)
+
+    const writes = recorded.filter((entry) => entry.kind !== 'select').map((entry) => entry.kind)
+    expect(writes).toEqual(['insert', 'update'])
+  })
+
+  it('a concurrent duplicate insert (unique violation) collapses to one record', async () => {
+    // The race the pre-read cannot catch: two taps both read "no event", both proceed, and the
+    // database rejects the second. Simulated by throwing SQLSTATE 23505 from the insert, which is
+    // what postgres actually raises.
+    selectQueue = [[], [visitRow({ status: 'in_progress' })], [visitRow({ status: 'complete' })]]
+    insertThrows = Object.assign(new Error('duplicate key value'), { code: '23505' })
+
+    const result = await completeVisit(COMPLETE_INPUT)
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.wasAlreadyApplied).toBe(true)
+    // The visit update never ran, because the transaction rolled back.
+    expect(recorded.filter((entry) => entry.kind === 'update')).toEqual([])
+  })
+
+  it('startVisit is idempotent on the same key', async () => {
+    selectQueue = [[{ toStatus: 'in_progress' }]]
+
+    const result = await startVisit(START_INPUT)
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.wasAlreadyApplied).toBe(true)
+    expect(recorded.filter((entry) => entry.kind !== 'select')).toEqual([])
+  })
+
+  it('skipVisit is idempotent on the same key', async () => {
+    selectQueue = [[{ toStatus: 'skipped' }]]
+
+    const result = await skipVisit(SKIP_INPUT)
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.wasAlreadyApplied).toBe(true)
+    expect(recorded.filter((entry) => entry.kind !== 'select')).toEqual([])
+  })
+
+  it('a DIFFERENT key on the same visit is a new intent, not a replay', async () => {
+    // Two genuinely separate actions must both apply. Keying on the visit alone would wrongly
+    // collapse "started" and "completed" into one.
+    selectQueue = [[], [visitRow({ status: 'in_progress' })]]
+    returningQueue = [[{ id: VISIT_ID }]]
+
+    const result = await completeVisit({
+      ...COMPLETE_INPUT,
+      idempotencyKey: 'f1f2f3f4-e5f6-4a7b-8c9d-0e1f2a3b4c5d',
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.wasAlreadyApplied).toBe(false)
+  })
+
+  it('carries the idempotency key onto the event row', async () => {
+    selectQueue = [[], [visitRow({ status: 'in_progress' })]]
+    returningQueue = [[{ id: VISIT_ID }]]
+
+    await completeVisit(COMPLETE_INPUT)
+
+    const insert = recorded.find((entry) => entry.kind === 'insert')
+    expect((insert?.values as { idempotencyKey?: unknown }).idempotencyKey).toBe(
+      COMPLETE_INPUT.idempotencyKey,
+    )
+  })
+})
+
+describe('office actions record a null idempotency key', () => {
+  beforeEach(() => {
+    signIn(officeSession())
+  })
+
+  it('cancelVisit stores no key, so two deliberate cancels are two transitions', async () => {
+    selectQueue = [[visitRow()]]
+    returningQueue = [[{ id: VISIT_ID }]]
+
+    const result = await cancelVisit({ visitId: VISIT_ID, reason: 'scheduling_error' })
+
+    expect(result.ok).toBe(true)
+    const insert = recorded.find((entry) => entry.kind === 'insert')
+    expect((insert?.values as { idempotencyKey?: unknown }).idempotencyKey).toBeNull()
+  })
+
+  it('cancelVisit takes the actor from the session, never from the input', async () => {
+    selectQueue = [[visitRow()]]
+    returningQueue = [[{ id: VISIT_ID }]]
+
+    await cancelVisit({
+      visitId: VISIT_ID,
+      reason: 'duplicate',
+      canceledByUserId: '99999999-9999-4999-8999-999999999999',
+    })
+
+    const update = recorded.find((entry) => entry.kind === 'update')
+    expect((update?.values as { canceledByUserId?: unknown }).canceledByUserId).toBe(
+      officeSession().userId,
+    )
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 7. Reschedule preserves the delay chain
+// ---------------------------------------------------------------------------
+
+describe('rescheduleVisit', () => {
+  beforeEach(() => {
+    signIn(officeSession())
+  })
+
+  it('creates a replacement and points the original at it, rather than editing the date', async () => {
+    selectQueue = [[visitRow()]]
+    returningQueue = [[{ id: 'replacement-id' }], [{ id: VISIT_ID }]]
+
+    const result = await rescheduleVisit({
+      visitId: VISIT_ID,
+      scheduledDate: '2026-08-28',
+      reason: 'rain',
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.replacementVisitId).toBe('replacement-id')
+
+    const update = recorded.find((entry) => entry.kind === 'update')
+    // The original becomes skipped and points forward. Overwriting its date instead would erase
+    // the fact that rain caused a delay, and "how many mows did rain cost us" becomes
+    // unanswerable.
+    expect((update?.values as { status?: unknown }).status).toBe('skipped')
+    expect((update?.values as { rescheduledToVisitId?: unknown }).rescheduledToVisitId).toBe(
+      'replacement-id',
+    )
+  })
+
+  it('refuses a reschedule onto the same date', async () => {
+    selectQueue = [[visitRow()]]
+
+    const result = await rescheduleVisit({
+      visitId: VISIT_ID,
+      scheduledDate: TODAY,
+      reason: 'rain',
+    })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('VISIT_RESCHEDULE_SAME_DATE')
+  })
+
+  it('the replacement inherits the crew unless reassigned', async () => {
+    selectQueue = [[visitRow({ assignedCrew: 'Crew 2' })]]
+    returningQueue = [[{ id: 'replacement-id' }], [{ id: VISIT_ID }]]
+
+    await rescheduleVisit({ visitId: VISIT_ID, scheduledDate: '2026-08-28', reason: 'rain' })
+
+    const insert = recorded.find(
+      (entry) => entry.kind === 'insert' && (entry.values as { scheduledDate?: unknown }).scheduledDate,
+    )
+    expect((insert?.values as { assignedCrew?: unknown }).assignedCrew).toBe('Crew 2')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 8. createVisit
+// ---------------------------------------------------------------------------
+
+describe('createVisit', () => {
+  beforeEach(() => {
+    signIn(officeSession())
+  })
+
+  it('creates a scheduled visit and logs its creation event', async () => {
+    returningQueue = [[{ id: 'new-visit', propertyId: PROPERTY_ID }]]
+
+    const result = await createVisit(CREATE_INPUT)
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.status).toBe('scheduled')
+
+    const events = recorded.filter(
+      (entry) => entry.kind === 'insert' && (entry.values as { toStatus?: unknown }).toStatus,
+    )
+    // from_status null: there is no prior state to move out of.
+    expect((events[0]?.values as { fromStatus?: unknown }).fromStatus).toBeNull()
+    expect((events[0]?.values as { toStatus?: unknown }).toStatus).toBe('scheduled')
+  })
+
+  it('never takes status from the caller', async () => {
+    returningQueue = [[{ id: 'new-visit', propertyId: PROPERTY_ID }]]
+
+    await createVisit({ ...CREATE_INPUT, status: 'complete' })
+
+    const insert = recorded.find(
+      (entry) => entry.kind === 'insert' && (entry.values as { propertyId?: unknown }).propertyId,
+    )
+    // Mass assignment would let anyone create a pre-completed, billable visit.
+    expect((insert?.values as { status?: unknown }).status).toBe('scheduled')
+  })
+
+  it('turns a foreign-key violation into a reload-and-retry message', async () => {
+    insertThrows = Object.assign(new Error('violates foreign key constraint'), { code: '23503' })
+
+    const result = await createVisit(CREATE_INPUT)
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('VISIT_INVALID_REFERENCE')
+    // The constraint name and the SQL never reach the client.
+    expect(result.error.message).not.toMatch(/constraint|foreign key|visits_/i)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 9. Unexpected failures throw rather than becoming a friendly Result
+// ---------------------------------------------------------------------------
+
+describe('unexpected failures are not swallowed', () => {
+  it('lets a non-constraint database error throw to the error boundary', async () => {
+    signIn(officeSession())
+    selectQueue = [[visitRow()]]
+    // A dead connection is a bug or an outage, not an expected outcome. Wrapping it in a
+    // Result would hide it behind "something went wrong" (ADR-0003 §2).
+    insertThrows = Object.assign(new Error('connection terminated unexpectedly'), {
+      code: '08006',
+    })
+
+    await expect(cancelVisit({ visitId: VISIT_ID, reason: 'duplicate' })).rejects.toThrow(
+      /connection terminated/,
+    )
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 10. The guards themselves
+// ---------------------------------------------------------------------------
+
+describe('requirePermission (the guard these actions depend on)', () => {
+  it('denies when no session provider is wired — the production default today', async () => {
+    const result = await requirePermission('visit:write:field_progress')
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('UNAUTHENTICATED')
+  })
+
+  it('grants a crew session its field-progress capability', async () => {
+    signIn(crewSession())
+
+    const result = await requirePermission('visit:write:field_progress')
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    // The scope arrives with the permission, so a caller cannot forget to filter.
+    expect(result.data.scope.kind).toBe('assigned_today')
+  })
+
+  it('denies a crew session the scheduling capability', async () => {
+    signIn(crewSession())
+
+    const result = await requirePermission('visit:write:schedule')
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('FORBIDDEN')
+  })
+
+  it('denies an expired session', async () => {
+    signIn({ ...officeSession(), expiresAt: new Date(Date.now() - 1_000) })
+
+    const result = await requirePermission('visit:write:schedule')
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('UNAUTHENTICATED')
+  })
+})

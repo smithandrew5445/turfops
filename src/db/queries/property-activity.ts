@@ -1,0 +1,262 @@
+import 'server-only'
+
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
+
+import { db } from '@/db/client'
+import { customers } from '@/db/schema/customers'
+import { divisions } from '@/db/schema/divisions'
+import { photos } from '@/db/schema/photos'
+import { properties } from '@/db/schema/properties'
+import { visits } from '@/db/schema/visits'
+import { can, type Role } from '@/lib/auth'
+
+// The property record page (TURF-006): the property, its crew notes, and its visit activity
+// thread with photo thumbnails, newest first.
+//
+// Called by a Server Component, which authorizes first (ADR-0002) and passes its role in.
+// This module does not read a session — a query that fetched its own session would make the
+// caller's guard optional, and an optional guard is a missing guard.
+//
+// EXPLICIT FIELD SELECTION THROUGHOUT. Never `select()` with no argument: the visits row alone
+// carries revenue_micros, labor_cost_micros and materials_billed_micros, and a Server
+// Component that renders only a subset still SERIALIZES the whole object into the RSC payload
+// — so an unselected money column is a money column shipped to a crew tablet.
+
+/** How many visits the activity thread shows before "load more". A property with four years of
+ *  weekly mowing has ~200 visits; rendering all of them is a slow page and a large payload for
+ *  rows nobody scrolls to. */
+const ACTIVITY_THREAD_LIMIT = 25
+
+export type PropertyActivityPhoto = {
+  id: string
+  storageKey: string
+  contentType: string
+  caption: string | null
+  takenAt: Date | null
+  uploadedAt: Date
+  source: 'crew' | 'customer'
+}
+
+export type PropertyActivityVisit = {
+  id: string
+  scheduledDate: string
+  status: 'scheduled' | 'in_progress' | 'complete' | 'skipped' | 'canceled'
+  serviceType: 'mowing' | 'cleanup_spring' | 'cleanup_fall' | 'snow' | 'landscape' | 'treatment'
+  divisionName: string
+  assignedCrew: string | null
+  arrivalAt: Date | null
+  departureAt: Date | null
+  /** numeric(6,2) — the driver hands back a decimal string, and it stays a string so the
+   *  displayed value is exactly what was stored. */
+  laborHours: string | null
+  equipmentUsed: string | null
+  crewNote: string | null
+  completedAt: Date | null
+  skipReason: string | null
+  skipNote: string | null
+  isBillable: boolean | null
+  cancelReason: string | null
+  cancelNote: string | null
+  rescheduledToVisitId: string | null
+  /** Snow only. numeric(4,1) as a string, same reasoning as laborHours. */
+  accumulationInches: string | null
+  materialsUsed: string | null
+  photos: readonly PropertyActivityPhoto[]
+  /**
+   * Office-only money, in microdollars (src/lib/money.ts). ABSENT, not null, for a crew
+   * caller: the key is never added to the object, so it cannot reach the RSC payload.
+   */
+  revenueMicros?: bigint | null
+  materialsBilledMicros?: bigint | null
+}
+
+export type PropertyActivityThread = {
+  property: {
+    id: string
+    label: string | null
+    addressLine1: string
+    addressLine2: string | null
+    city: string
+    state: string
+    postalCode: string
+    latitude: string | null
+    longitude: string | null
+    type: 'residential' | 'commercial' | 'industrial' | 'municipal'
+    turfAreaSqft: number | null
+    estimatedServiceMinutes: number | null
+    /** TURF-002. The laminated card in the truck: gate code, dog, slope, where to park. */
+    crewNotes: string | null
+    gateDetails: string | null
+    obstacles: string | null
+    slopeNotes: string | null
+    parkingNotes: string | null
+    requiresAccessCode: boolean
+    hasAnimalWarning: boolean
+    isNoSalt: boolean
+    routeSortOrder: number
+    isActive: boolean
+    customerId: string
+    customerName: string
+    customerStatus: 'active' | 'suspended' | 'inactive'
+  }
+  visits: readonly PropertyActivityVisit[]
+}
+
+// The columns every caller gets. Money is deliberately not in here.
+const VISIT_THREAD_COLUMNS = {
+  id: visits.id,
+  scheduledDate: visits.scheduledDate,
+  status: visits.status,
+  serviceType: visits.serviceType,
+  divisionName: divisions.name,
+  assignedCrew: visits.assignedCrew,
+  arrivalAt: visits.arrivalAt,
+  departureAt: visits.departureAt,
+  laborHours: visits.laborHours,
+  equipmentUsed: visits.equipmentUsed,
+  crewNote: visits.crewNote,
+  completedAt: visits.completedAt,
+  skipReason: visits.skipReason,
+  skipNote: visits.skipNote,
+  isBillable: visits.isBillable,
+  cancelReason: visits.cancelReason,
+  cancelNote: visits.cancelNote,
+  rescheduledToVisitId: visits.rescheduledToVisitId,
+  accumulationInches: visits.accumulationInches,
+  materialsUsed: visits.materialsUsed,
+} as const
+
+// Added only for a caller holding `financials:read`. labor_cost_micros is absent even for the
+// office here: per-worker cost belongs on the job-costing report, not the property page
+// (CLAUDE.md — office-only, and this page is screen-shared with customers).
+const VISIT_MONEY_COLUMNS = {
+  revenueMicros: visits.revenueMicros,
+  materialsBilledMicros: visits.materialsBilledMicros,
+} as const
+
+/**
+ * Load a property and its visit activity thread, newest visit first.
+ *
+ * Returns null when the property does not exist or is soft-deleted, so the caller renders a
+ * 404 rather than an empty page that reads as "a property with no history".
+ */
+export async function getPropertyActivityThread(
+  propertyId: string,
+  viewer: { role: Role },
+  options: { limit?: number } = {},
+): Promise<PropertyActivityThread | null> {
+  const canReadMoney = can(viewer.role, 'financials:read')
+  const limit = options.limit ?? ACTIVITY_THREAD_LIMIT
+
+  // The customer join supplies the account name and its suspended flag — non-payment must be
+  // visible on the property page without a second round trip. Deliberately NOT selecting
+  // terms, tax_exempt_certificate, or invoice_delivery_method: none are rendered here, and all
+  // three are restricted fields (src/lib/auth/roles.ts).
+  const propertyRows = await db
+    .select({
+      id: properties.id,
+      label: properties.label,
+      addressLine1: properties.addressLine1,
+      addressLine2: properties.addressLine2,
+      city: properties.city,
+      state: properties.state,
+      postalCode: properties.postalCode,
+      latitude: properties.latitude,
+      longitude: properties.longitude,
+      type: properties.type,
+      turfAreaSqft: properties.turfAreaSqft,
+      estimatedServiceMinutes: properties.estimatedServiceMinutes,
+      crewNotes: properties.crewNotes,
+      gateDetails: properties.gateDetails,
+      obstacles: properties.obstacles,
+      slopeNotes: properties.slopeNotes,
+      parkingNotes: properties.parkingNotes,
+      requiresAccessCode: properties.requiresAccessCode,
+      hasAnimalWarning: properties.hasAnimalWarning,
+      isNoSalt: properties.isNoSalt,
+      routeSortOrder: properties.routeSortOrder,
+      isActive: properties.isActive,
+      customerId: properties.customerId,
+      customerName: customers.name,
+      customerStatus: customers.status,
+    })
+    .from(properties)
+    .innerJoin(customers, eq(properties.customerId, customers.id))
+    .where(and(eq(properties.id, propertyId), isNull(properties.deletedAt)))
+    .limit(1)
+
+  const property = propertyRows[0]
+  if (property === undefined) return null
+
+  // Hits visits_property_date_idx (property_id, deleted_at, scheduled_date desc) — the index
+  // bedrock added for exactly this query. created_at breaks the tie so two visits on one date
+  // (a doubled-up mow, a duplicate) have a stable order rather than a shuffling one.
+  const columns = canReadMoney
+    ? { ...VISIT_THREAD_COLUMNS, ...VISIT_MONEY_COLUMNS }
+    : VISIT_THREAD_COLUMNS
+
+  const visitRows = await db
+    .select(columns)
+    .from(visits)
+    .innerJoin(divisions, eq(visits.divisionId, divisions.id))
+    .where(and(eq(visits.propertyId, propertyId), isNull(visits.deletedAt)))
+    .orderBy(desc(visits.scheduledDate), desc(visits.createdAt))
+    .limit(limit)
+
+  const photosByVisit = await getPhotosForVisits(visitRows.map((visit) => visit.id))
+
+  return {
+    property,
+    visits: visitRows.map((visit) => ({
+      ...visit,
+      photos: photosByVisit.get(visit.id) ?? [],
+    })),
+  }
+}
+
+/**
+ * Photos for a set of visits, grouped by visit id.
+ *
+ * A separate query rather than a third join: joining photos would multiply every visit row by
+ * its photo count and re-transfer the visit's columns once per photo. Two round trips move less
+ * data than one fan-out join, and the grouping is trivial.
+ */
+export async function getPhotosForVisits(
+  visitIds: readonly string[],
+): Promise<Map<string, PropertyActivityPhoto[]>> {
+  const grouped = new Map<string, PropertyActivityPhoto[]>()
+  // `inArray` with an empty list generates `in ()`, which is a syntax error in Postgres.
+  if (visitIds.length === 0) return grouped
+
+  const rows = await db
+    .select({
+      id: photos.id,
+      visitId: photos.visitId,
+      storageKey: photos.storageKey,
+      contentType: photos.contentType,
+      caption: photos.caption,
+      takenAt: photos.takenAt,
+      uploadedAt: photos.uploadedAt,
+      source: photos.source,
+    })
+    .from(photos)
+    .where(
+      and(
+        inArray(photos.visitId, [...visitIds]),
+        isNull(photos.deletedAt),
+        // A pending or rejected customer upload is a moderation-queue item, not a service
+        // record, and must not appear in the property's evidence thread.
+        eq(photos.moderationStatus, 'approved'),
+      ),
+    )
+    .orderBy(photos.uploadedAt)
+
+  for (const row of rows) {
+    const { visitId, ...photo } = row
+    const bucket = grouped.get(visitId)
+    if (bucket === undefined) grouped.set(visitId, [photo])
+    else bucket.push(photo)
+  }
+
+  return grouped
+}

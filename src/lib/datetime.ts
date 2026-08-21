@@ -1,0 +1,77 @@
+// Timestamps are stored UTC `timestamptz` and rendered in the BUSINESS timezone, through
+// this file only (docs/standards.md § Money and time). Rendering in the viewer's local zone
+// would put a 4am snow push on the wrong calendar day for an office user who travels, and
+// would make a server-rendered route sheet disagree with the same page after hydration.
+//
+// Single-tenant, one metro area, so the zone is configuration rather than per-user state.
+// Read without `NEXT_PUBLIC_` on purpose: this module is imported by Server Components, and
+// the value must not be a client-tunable input.
+export const BUSINESS_TIME_ZONE = process.env.BUSINESS_TIME_ZONE ?? 'America/New_York'
+
+const dateFormat = new Intl.DateTimeFormat('en-US', {
+  timeZone: BUSINESS_TIME_ZONE,
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+})
+
+const timeFormat = new Intl.DateTimeFormat('en-US', {
+  timeZone: BUSINESS_TIME_ZONE,
+  hour: 'numeric',
+  minute: '2-digit',
+})
+
+const weekdayFormat = new Intl.DateTimeFormat('en-US', {
+  timeZone: BUSINESS_TIME_ZONE,
+  weekday: 'long',
+  month: 'short',
+  day: 'numeric',
+})
+
+/** "Aug 14, 2026" */
+export function formatDate(value: Date): string {
+  return dateFormat.format(value)
+}
+
+/** "9:12 AM", lower-cased to "9:12 am" — the trade writes it that way. */
+export function formatTime(value: Date): string {
+  return timeFormat.format(value).replace(' AM', 'am').replace(' PM', 'pm')
+}
+
+/** "Thursday, Aug 20" — the field header. */
+export function formatWeekday(value: Date): string {
+  return weekdayFormat.format(value)
+}
+
+/**
+ * "Aug 14, 2026 · 9:12–9:58am" — a completed visit's arrival/departure span, collapsed to
+ * one meridiem when both ends share it, because that is how a foreman writes it on paper.
+ */
+export function formatDateWithSpan(date: Date, from: Date | null, to: Date | null): string {
+  if (!from) return formatDate(date)
+  const start = formatTime(from)
+  if (!to) return `${formatDate(date)} · ${start}`
+  const end = formatTime(to)
+  const startMeridiem = start.slice(-2)
+  const compactStart = end.endsWith(startMeridiem) ? start.slice(0, -2) : start
+  return `${formatDate(date)} · ${compactStart}–${end}`
+}
+
+/**
+ * Minutes as "45 min" / "1 hr 20 min". Durations are never shown as a decimal like
+ * "1.33 hrs" on a crew screen — nobody reads a route sheet in decimal hours.
+ */
+export function formatMinutes(totalMinutes: number): string {
+  const rounded = Math.round(totalMinutes)
+  if (rounded < 60) return `${rounded} min`
+  const hours = Math.floor(rounded / 60)
+  const minutes = rounded % 60
+  return minutes === 0 ? `${hours} hr` : `${hours} hr ${minutes} min`
+}
+
+/** A `date` column value ("2026-08-14") parsed as a calendar day, not an instant. */
+export function parseCalendarDate(isoDate: string): Date {
+  // Noon UTC, deliberately: midnight would fall on the previous day once shifted into any
+  // western business timezone, which is the classic off-by-one on a route sheet.
+  return new Date(`${isoDate}T12:00:00Z`)
+}
