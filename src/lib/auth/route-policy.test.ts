@@ -12,7 +12,9 @@ describe('isPublicPath', () => {
     })
   }
 
-  const privatePaths = ['/', '/dashboard', '/field', '/customers', '/api/cron/weather']
+  // Deliberately includes routes that do not exist yet: the policy default-denies by shape,
+  // so adding a screen later cannot accidentally expose it to crew.
+  const privatePaths = ['/', '/today', '/customers', '/api/cron/weather']
   for (const path of privatePaths) {
     it(`treats ${path} as NOT public`, () => {
       expect(isPublicPath(path)).toBe(false)
@@ -32,12 +34,15 @@ describe('routeAccessFor', () => {
     expect(routeAccessFor('office', '/customers')).toBe('allow')
     expect(routeAccessFor('office', '/invoices/123')).toBe('allow')
     // A working owner runs a route, so the field app is open to office too.
-    expect(routeAccessFor('office', '/field')).toBe('allow')
+    // A working owner runs a route, so office may open the field app.
+    expect(routeAccessFor('office', '/today')).toBe('allow')
   })
 
   it('lets crew into the field app', () => {
-    expect(routeAccessFor('crew', '/field')).toBe('allow')
-    expect(routeAccessFor('crew', '/field/visit/abc')).toBe('allow')
+    // '/today' IS the field app. Asserting '/field' here previously locked in a path that
+    // does not exist, so the suite certified crews being redirected off their own screen.
+    expect(routeAccessFor('crew', '/today')).toBe('allow')
+    expect(routeAccessFor('crew', '/today/visit/abc')).toBe('allow')
   })
 
   it('redirects crew away from every office screen', () => {
@@ -63,7 +68,7 @@ describe('routeAccessFor', () => {
   })
 
   it('redirects the unbuilt customer role everywhere in the app', () => {
-    expect(routeAccessFor('customer', '/field')).toBe('redirect')
+    expect(routeAccessFor('customer', '/today')).toBe('redirect')
     expect(routeAccessFor('customer', '/dashboard')).toBe('redirect')
   })
 
@@ -75,8 +80,9 @@ describe('routeAccessFor', () => {
 
 describe('redirectTargetFor', () => {
   it('sends each role to its own home', () => {
-    expect(redirectTargetFor('office')).toBe('/dashboard')
-    expect(redirectTargetFor('crew')).toBe('/field')
+    // Every redirect target must be a route that EXISTS, or a redirect delivers a 404.
+    expect(redirectTargetFor('office')).toBe('/today')
+    expect(redirectTargetFor('crew')).toBe('/today')
     expect(redirectTargetFor('customer')).toBe('/sign-in')
   })
 

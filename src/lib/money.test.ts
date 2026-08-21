@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   MICROS_PER_CENT,
   MICROS_PER_DOLLAR,
+  allocateCents,
   allocateMicros,
   centsToMicros,
   dbStringToMicros,
   dollarsToMicros,
   formatMicros,
+  formatRate,
   microsToCents,
   microsToDbString,
   microsToDollarString,
@@ -115,19 +117,33 @@ describe('multiplyMicros', () => {
   })
 })
 
-describe('allocateMicros', () => {
-  it('makes line items sum exactly to the rounded total', () => {
-    // $100.00 across three lines does not divide evenly into cents. Without allocation
-    // the lines total $99.99 or $100.01 — QuickBooks rejects it and a customer notices.
+describe('allocateMicros — micros in, MICROS out', () => {
+  // These tests previously asserted CENTS from a function typed micros, encoding the bug as
+  // correct. A $500 job split three ways returned 16_667n, which stored in a micro column and
+  // rendered as $0.05. Unit discipline is the whole point of the assertions below.
+  it('returns micros, not cents', () => {
+    const shares = allocateMicros(62_500_000n, [1n, 1n])
+    expect(shares).toEqual([31_250_000n, 31_250_000n])
+    expect(shares.reduce((a, b) => a + b, 0n)).toBe(62_500_000n)
+  })
+
+  it('preserves the total exactly when it does not divide evenly', () => {
     const shares = allocateMicros(100_000_000n, [1n, 1n, 1n])
-    expect(shares.reduce((a, b) => a + b, 0n)).toBe(10_000n)
-    expect(shares).toEqual([3334n, 3333n, 3333n])
+    // No micro is created or lost, even though 100/3 does not divide.
+    expect(shares.reduce((a, b) => a + b, 0n)).toBe(100_000_000n)
+    expect(shares).toEqual([33_333_334n, 33_333_333n, 33_333_333n])
+  })
+
+  it('the $500-across-three-lines case that would have under-billed 10,000x', () => {
+    const shares = allocateMicros(500_000_000n, [1n, 1n, 1n])
+    expect(shares.reduce((a, b) => a + b, 0n)).toBe(500_000_000n)
+    // Every share is a plausible third of $500, not a fraction of a cent.
+    for (const share of shares) expect(share).toBeGreaterThan(166_000_000n)
+    expect(microsToDollarString(shares[0]!)).toBe('166.67')
   })
 
   it('weights proportionally', () => {
-    const shares = allocateMicros(100_000_000n, [3n, 1n])
-    expect(shares).toEqual([7500n, 2500n])
-    expect(shares.reduce((a, b) => a + b, 0n)).toBe(10_000n)
+    expect(allocateMicros(100_000_000n, [3n, 1n])).toEqual([75_000_000n, 25_000_000n])
   })
 
   it('handles a zero total weight without dividing by zero', () => {
@@ -136,7 +152,23 @@ describe('allocateMicros', () => {
 
   it('preserves sign on a credit', () => {
     const shares = allocateMicros(-100_000_000n, [1n, 1n, 1n])
-    expect(shares.reduce((a, b) => a + b, 0n)).toBe(-10_000n)
+    expect(shares.reduce((a, b) => a + b, 0n)).toBe(-100_000_000n)
+  })
+})
+
+describe('allocateCents — for an invoice that must reconcile in pennies', () => {
+  it('makes line items sum exactly to the rounded cent total', () => {
+    const shares = allocateCents(100_000_000n, [1n, 1n, 1n])
+    expect(shares.reduce((a, b) => a + b, 0n)).toBe(10_000n)
+    expect(shares).toEqual([3334n, 3333n, 3333n])
+  })
+
+  it('weights proportionally', () => {
+    expect(allocateCents(100_000_000n, [3n, 1n])).toEqual([7500n, 2500n])
+  })
+
+  it('preserves sign', () => {
+    expect(allocateCents(-100_000_000n, [1n, 1n, 1n]).reduce((a, b) => a + b, 0n)).toBe(-10_000n)
   })
 })
 
@@ -168,9 +200,34 @@ describe('db round-trip', () => {
 })
 
 describe('formatMicros', () => {
-  it('renders a localized currency string', () => {
+  it('renders a currency string without a float round-trip', () => {
     expect(formatMicros(62_500_000n)).toBe('$62.50')
     expect(formatMicros(-40_250_000n)).toBe('-$40.25')
+    expect(formatMicros(0n)).toBe('$0.00')
+  })
+
+  it('groups thousands', () => {
+    expect(formatMicros(1_234_560_000n)).toBe('$1,234.56')
+    expect(formatMicros(12_500_000_000n)).toBe('$12,500.00')
+  })
+
+  it('does NOT flatten a sub-cent value to $0.00', () => {
+    // The previous implementation truncated to two decimals, so a $0.0035/sq-ft rate rendered
+    // as "$0.00" — which an operator reads as "the rate was never saved".
+    expect(formatMicros(3_500n)).not.toBe('$0.00')
+    expect(formatMicros(3_500n)).toBe('$0.0035')
+  })
+})
+
+describe('formatRate', () => {
+  it('keeps full precision and appends the unit', () => {
+    expect(formatRate(3_500n, 'sq ft')).toBe('$0.0035/sq ft')
+    expect(formatRate(68_000_000n, 'hr')).toBe('$68/hr')
+    expect(formatRate(62_000_000n, 'cu yd')).toBe('$62/cu yd')
+  })
+
+  it('works without a unit', () => {
+    expect(formatRate(3_500n)).toBe('$0.0035')
   })
 })
 

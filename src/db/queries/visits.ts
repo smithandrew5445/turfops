@@ -15,7 +15,13 @@ import 'server-only'
 
 import type { Role } from '@/lib/auth'
 import type { VisitScope } from '@/lib/auth'
-import { formatMinutes, formatTime, formatWeekday, parseCalendarDate } from '@/lib/datetime'
+import {
+  businessLocalDate,
+  formatMinutes,
+  formatTime,
+  formatWeekday,
+  parseCalendarDate,
+} from '@/lib/datetime'
 import type { FileStore } from '@/adapters/storage/types'
 import type {
   CurrentVisit,
@@ -278,10 +284,11 @@ export async function getTodayForCrew(
   viewer: { role: Role; scope: VisitScope; crewLabel?: string },
   deps: GetTodayForCrewDeps = {},
 ): Promise<FieldDay> {
+  // businessLocalDate, NOT toISOString().slice(0,10): the latter is UTC, so from 8pm Eastern
+  // onward an office user reviewing the evening's work would be shown TOMORROW's route with
+  // today's completed stops missing.
   const localDate =
-    viewer.scope.kind === 'assigned_today'
-      ? viewer.scope.localDate
-      : new Date().toISOString().slice(0, 10)
+    viewer.scope.kind === 'assigned_today' ? viewer.scope.localDate : businessLocalDate()
 
   const stops = await getRouteForDate(localDate, viewer)
 

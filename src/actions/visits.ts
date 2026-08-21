@@ -259,8 +259,10 @@ class ConcurrentTransitionError extends Error {
  *  profile that would be meaningless here (node_modules/next/dist/docs — version-16 §revalidateTag). */
 function revalidateVisitSurfaces(propertyId: string): void {
   revalidatePath(`/properties/${propertyId}`)
-  revalidatePath('/field')
-  revalidatePath('/route')
+  // '/today', not '/field' or '/route' — neither of those paths exists, so the field screen
+  // a crew member is looking at was never revalidated and they saw stale data after
+  // completing a stop.
+  revalidatePath('/today')
 }
 
 // ---------------------------------------------------------------------------

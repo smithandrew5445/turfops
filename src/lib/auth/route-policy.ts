@@ -11,12 +11,22 @@ export type RouteAccess = 'allow' | 'redirect' | 'deny'
 const PUBLIC_PREFIXES = ['/sign-in', '/sign-out', '/api/auth', '/calculator'] as const
 
 // The landing page each role should be sent to when it lands somewhere it may not be.
+//
+// These MUST be routes that exist. They previously pointed at /dashboard and /field, neither
+// of which was ever built, so a redirect delivered a 404 — and because the crew screen is
+// /today, a crew member opening their own home screen was redirected away from it.
 export const ROLE_HOME: Readonly<Record<Role, string>> = {
-  office: '/dashboard',
-  crew: '/field',
+  // TODO(TURF-009): an office landing page does not exist yet; the property record is the
+  // only office screen, so send the owner to their route board instead of a 404.
+  office: '/today',
+  crew: '/today',
   // Deferred; the guards reject the role, so this exists only so the map is total.
   customer: '/sign-in',
 }
+
+// The crew-facing route group. `/today` is the field app — there is no `/field` path, and
+// pointing policy at one silently redirected crews off their only screen.
+const FIELD_PREFIXES = ['/today'] as const
 
 export function isPublicPath(pathname: string): boolean {
   return PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`))
@@ -28,7 +38,7 @@ export function isPublicPath(pathname: string): boolean {
 export function routeAccessFor(role: Role, pathname: string): RouteAccess {
   if (isPublicPath(pathname)) return 'allow'
 
-  if (pathname === '/field' || pathname.startsWith('/field/')) {
+  if (FIELD_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
     return can(role, 'visit:read:assigned_today') ? 'allow' : 'redirect'
   }
 

@@ -8,6 +8,26 @@
 // the value must not be a client-tunable input.
 export const BUSINESS_TIME_ZONE = process.env.BUSINESS_TIME_ZONE ?? 'America/New_York'
 
+/**
+ * The operation's local calendar day as 'YYYY-MM-DD', matching a Postgres `date`.
+ *
+ * THE ONLY correct way to answer "what day is it" in this app. Never
+ * `new Date().toISOString().slice(0, 10)` — that is UTC, so from 8pm Eastern onward it
+ * returns TOMORROW, and an office user reviewing the evening's work is shown the wrong
+ * day's route. Worse at 1am during a snow event, where UTC is already the next date.
+ *
+ * en-CA yields ISO-ordered digits, which sort correctly. Never assembled from
+ * getMonth()/getDate(), which silently use the server's timezone.
+ */
+export function businessLocalDate(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: BUSINESS_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now)
+}
+
 const dateFormat = new Intl.DateTimeFormat('en-US', {
   timeZone: BUSINESS_TIME_ZONE,
   month: 'short',

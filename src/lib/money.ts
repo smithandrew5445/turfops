@@ -90,11 +90,47 @@ export function microsToRateString(micros: Micros): string {
   return fraction === '' ? `${sign}${whole}` : `${sign}${whole}.${fraction}`
 }
 
-/** Micros to a localized currency string for display: 62_500_000n -> "$62.50". */
-export function formatMicros(micros: Micros, locale = 'en-US', currency = 'USD'): string {
-  return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(
-    Number(microsToDollarString(micros)),
-  )
+/**
+ * Micros to a display currency string: 62_500_000n -> "$62.50".
+ *
+ * NO FLOAT PATH. An earlier version did `Intl.format(Number(...))`, which both round-tripped
+ * money through a double — the thing this module exists to forbid — and silently truncated to
+ * two decimals, so a $0.0035/sq-ft rate rendered as "$0.00". The digits are assembled from the
+ * integer here and grouped by hand.
+ *
+ * Amounts render at exactly two decimals. A value carrying sub-cent precision keeps it, because
+ * a unit rate that displays as $0.00 reads as "the rate was never saved" — see `formatRate`
+ * when you know you are showing a rate.
+ */
+export function formatMicros(micros: Micros): string {
+  const hasSubCent = micros % MICROS_PER_CENT !== 0n
+  const body = hasSubCent ? microsToRateString(micros) : microsToDollarString(micros)
+  const negative = body.startsWith('-')
+  const unsigned = negative ? body.slice(1) : body
+
+  const [whole = '0', fraction] = unsigned.split('.')
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  const digits = fraction === undefined ? grouped : `${grouped}.${fraction}`
+
+  return `${negative ? '-' : ''}$${digits}`
+}
+
+/**
+ * A unit rate at full precision: 3_500n -> "$0.0035".
+ *
+ * Distinct from `formatMicros` because the two have opposite failure modes. An AMOUNT shown at
+ * six decimals looks like a bug ("$62.500000"); a RATE truncated to two loses the value
+ * entirely. Call this when the number is per-unit.
+ */
+export function formatRate(micros: Micros, unit?: string): string {
+  const body = microsToRateString(micros)
+  const negative = body.startsWith('-')
+  const unsigned = negative ? body.slice(1) : body
+  const [whole = '0', fraction] = unsigned.split('.')
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  const digits = fraction === undefined ? grouped : `${grouped}.${fraction}`
+  const amount = `${negative ? '-' : ''}$${digits}`
+  return unit ? `${amount}/${unit}` : amount
 }
 
 /**
@@ -123,26 +159,43 @@ export function multiplyMicros(microsPerUnit: Micros, quantity: string): Micros 
 }
 
 /**
- * Split a total across line items so the ROUNDED cents of the parts sum exactly to the
- * rounded cents of the total. Without this, an invoice's lines can add to a penny more or
- * less than its total — which QuickBooks rejects and a customer notices.
+ * Split a total across line items, in MICROS, so the parts sum exactly to the total.
  *
- * Largest-remainder method: floor every share, then hand the leftover pennies to the
- * items with the biggest discarded remainder.
+ * UNIT DISCIPLINE: takes micros, returns micros. An earlier version converted to cents
+ * internally and returned cents from a signature that said micros — so a $500 job split three
+ * ways returned 16_667n per line, which stored in a micro column and rendered as $0.05 on a
+ * $500 invoice. A 10,000x under-bill. Its own tests encoded the wrong unit as correct, which is
+ * why a green suite did not catch it. Never mix the units in here again.
+ *
+ * Use `allocateCents` when the destination is an invoice that must reconcile in whole pennies —
+ * that is a different, deliberate operation.
+ *
+ * Largest-remainder method: floor every share, then hand the leftover units to the items with
+ * the biggest discarded remainder, so no unit is created or lost.
  */
-export function allocateMicros(totalMicros: Micros, weights: readonly bigint[]): bigint[] {
+export function allocateMicros(totalMicros: Micros, weights: readonly bigint[]): Micros[] {
+  return allocateUnits(totalMicros, weights)
+}
+
+/**
+ * Split a total across line items in whole CENTS, so the parts sum exactly to the rounded cent
+ * total. Without this an invoice's lines add to a penny more or less than its own total, which
+ * QuickBooks rejects and a customer notices.
+ */
+export function allocateCents(totalMicros: Micros, weights: readonly bigint[]): bigint[] {
+  return allocateUnits(microsToCents(totalMicros), weights)
+}
+
+/** The largest-remainder split itself, unit-agnostic. Both allocators delegate here. */
+function allocateUnits(total: bigint, weights: readonly bigint[]): bigint[] {
   const totalWeight = weights.reduce((sum, w) => sum + w, 0n)
   if (totalWeight === 0n) return weights.map(() => 0n)
 
-  const totalCents = microsToCents(totalMicros)
-  const negative = totalCents < 0n
-  const absTotal = negative ? -totalCents : totalCents
+  const negative = total < 0n
+  const absTotal = negative ? -total : total
 
   const exact = weights.map((w) => (absTotal * w) / totalWeight)
-  const remainders = weights.map((w, i) => ({
-    i,
-    rem: (absTotal * w) % totalWeight,
-  }))
+  const remainders = weights.map((w, i) => ({ i, rem: (absTotal * w) % totalWeight }))
 
   let distributed = exact.reduce((sum, c) => sum + c, 0n)
   const shares = [...exact]

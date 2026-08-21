@@ -10,6 +10,10 @@ import {
   authorizeRole,
   authorizeSession,
 } from '@/lib/auth'
+// One implementation of "what calendar day is it", in src/lib/datetime.ts. Previously
+// duplicated here, which is how the query layer ended up with a UTC variant that disagreed
+// with this one for four hours every evening.
+import { businessLocalDate } from '@/lib/datetime'
 import type { Result } from '@/lib/result'
 import { getSessionProvider } from './session-provider'
 
@@ -28,24 +32,6 @@ import { getSessionProvider } from './session-provider'
 //     const parsed = completeVisitSchema.safeParse(input)   // then validate
 //     ...                                                    // then use auth.data.scope
 //   }
-
-// The operation's local calendar day, used to bound a crew member's "today". The business
-// runs in one timezone (single-tenant, one metro area), so this is configuration rather
-// than per-user state. Resolved server-side: a client-supplied date would let a crew tablet
-// ask for a different day's route.
-const BUSINESS_TIME_ZONE = process.env.BUSINESS_TIME_ZONE ?? 'America/New_York'
-
-function businessLocalDate(now: Date = new Date()): string {
-  // en-CA yields ISO-ordered YYYY-MM-DD, which sorts correctly and matches a Postgres
-  // `date`. Never assembled from getMonth()/getDate() — that silently uses the server's
-  // timezone, and a 4am snow event lands on the wrong day (docs/standards.md).
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: BUSINESS_TIME_ZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now)
-}
 
 export async function getCurrentSession(): Promise<Session | null> {
   return getSessionProvider().getSession()
