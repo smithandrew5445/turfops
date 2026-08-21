@@ -9,6 +9,7 @@ import { dollarsToMicros, type Micros } from '@/lib/money'
 import {
   CREW_A,
   CREW_B,
+  crewIdFor,
   DIVISION_LANDSCAPE,
   DIVISION_LAWNCARE,
   DIVISION_SNOW,
@@ -625,6 +626,7 @@ function addComplete(spec: CompleteSpec): string {
     serviceType: spec.serviceType,
     scheduledDate: spec.date,
     status: 'complete',
+    crewId: crewIdFor(spec.crew),
     assignedCrew: spec.crew,
     arrivalAt,
     // Manual today; geofenced capture (Slice 4) writes these same columns with 'geofence'.
@@ -668,6 +670,7 @@ function addScheduled(spec: ScheduledSpec): string {
     serviceType: spec.serviceType,
     scheduledDate: spec.date,
     status: 'scheduled',
+    crewId: crewIdFor(spec.crew),
     assignedCrew: spec.crew,
     crewNote: spec.crewNote ?? null,
   })
@@ -696,6 +699,7 @@ function addSkipped(spec: SkippedSpec): string {
     serviceType: spec.serviceType,
     scheduledDate: spec.date,
     status: 'skipped',
+    crewId: crewIdFor(spec.crew),
     assignedCrew: spec.crew,
     skipReason: spec.reason,
     skipNote: spec.note,
@@ -945,6 +949,7 @@ visitAccumulator.push({
   serviceType: 'mowing',
   scheduledDate: TODAY,
   status: 'in_progress',
+  crewId: crewIdFor(CREW_A),
   assignedCrew: CREW_A,
   arrivalAt: businessInstant(TODAY, '10:22'),
   arrivalSource: 'manual',
@@ -1494,6 +1499,7 @@ visitAccumulator.push({
   serviceType: 'mowing',
   scheduledDate: '2026-06-26',
   status: 'canceled',
+  crewId: crewIdFor(CREW_A),
   assignedCrew: CREW_A,
   cancelReason: 'customer_canceled_service',
   cancelNote: 'Account suspended for non-payment. Remaining season pulled off the schedule.',
@@ -1508,6 +1514,7 @@ visitAccumulator.push({
   serviceType: 'mowing',
   scheduledDate: '2026-07-14',
   status: 'canceled',
+  crewId: crewIdFor(CREW_B),
   assignedCrew: CREW_B,
   cancelReason: 'duplicate',
   cancelNote: 'Entered twice when the route was rebuilt. Two visits on one date is legal, so this one is canceled rather than deleted.',
@@ -1525,12 +1532,14 @@ assistAccumulator.push(
   {
     id: seedId('assist', 'quaker-park-july-crew-a'),
     visitId: quakerParkJulyId,
+    crewId: crewIdFor(CREW_A),
     assistingCrew: CREW_A,
     laborHours: '3.50',
   },
   {
     id: seedId('assist', 'quaker-park-august-crew-a'),
     visitId: quakerParkAugustId,
+    crewId: crewIdFor(CREW_A),
     assistingCrew: CREW_A,
     // Hours genuinely unknown — the office knows Crew A helped but not for how long. Recording
     // the help without the hours is worth more than recording nothing.
@@ -1539,6 +1548,7 @@ assistAccumulator.push(
   {
     id: seedId('assist', 'ridgeline-clubhouse-today-crew-a'),
     visitId: ridgelineClubhouseTodayId,
+    crewId: crewIdFor(CREW_A),
     assistingCrew: CREW_A,
     laborHours: '1.25',
   },

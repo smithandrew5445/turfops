@@ -3,6 +3,7 @@ import {
   bigint,
   check,
   date,
+  foreignKey,
   index,
   integer,
   pgEnum,
@@ -12,6 +13,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+import { crews } from './crews'
 import { divisions } from './divisions'
 import { users } from './auth'
 
@@ -37,12 +39,19 @@ import { users } from './auth'
 //     from visits v
 //     join properties p on p.id = v.property_id
 //     join crew_equipment_assignments a
-//       on a.crew = v.assigned_crew
+//       on a.crew_id = v.crew_id
 //      and v.scheduled_date >= a.assigned_on
 //      and (a.released_on is null or v.scheduled_date <= a.released_on)
 //     join equipment e on e.id = a.equipment_id
-//    where v.assigned_crew = $1 and v.service_type = 'mowing' and v.status = 'complete'
+//    where v.crew_id = $1 and v.service_type = 'mowing' and v.status = 'complete'
 //    group by 1, 2
+//
+// THE JOIN IS ON `crew_id`, NOT ON THE LABEL, since TURF-031. It used to read
+// `a.crew = v.assigned_crew`, and that string equality was the single most expensive place the
+// old model could fail: a rename or a two-space typo on either side dropped rows from this join
+// SILENTLY, and the number that came out was still a plausible hours-per-1000-sqft figure — just
+// computed over half the season. A dropped row in the report that decides which mower to buy is
+// worse than an error.
 //
 // That join is why the range columns are `date` and not `timestamptz`: they are compared
 // against `visits.scheduled_date`, which is a `date` for the DST reasons given in visits.ts.
@@ -391,6 +400,15 @@ export const crewEquipmentAssignments = pgTable(
       .notNull()
       .references(() => equipment.id, { onDelete: 'restrict', onUpdate: 'cascade' }),
 
+    // TURF-031. `restrict` because this row is the evidence behind a right-sizing decision, and
+    // NOT NULL because an assignment with no crew assigns the machine to nobody.
+    crewId: uuid('crew_id')
+      .notNull()
+      .references(() => crews.id, { onDelete: 'restrict', onUpdate: 'cascade' }),
+
+    // The name, denormalised and pinned by `crew_equipment_assignments_crew_fk` below. Kept for
+    // the same reason as on visits: it costs nothing, it cannot drift, and dropping it would push
+    // this migration into files this ticket does not own. TURF-033 writes `crew_id`.
     crew: text('crew').notNull(),
 
     // Inclusive on both ends, and `date` to join cleanly against visits.scheduled_date (see
@@ -433,12 +451,24 @@ export const crewEquipmentAssignments = pgTable(
      * i.e. "what was crew 2 running on 2026-06-14", evaluated once per visit-date bucket in
      * the Slice 6 report, and also "what am I on today" on the crew screen.
      *
-     * (crew, assigned_on, released_on) rather than (crew, assigned_on): the third column lets
-     * the range predicate be satisfied from the index without a heap fetch per candidate row,
-     * and the history grows a row per crew per machine change — a few hundred over years, so
+     * (crew_id, assigned_on, released_on) rather than (crew_id, assigned_on): the third column
+     * lets the range predicate be satisfied from the index without a heap fetch per candidate
+     * row, and the history grows a row per crew per machine change — a few hundred over years, so
      * the index stays small enough that this is the whole query.
+     *
+     * LEADS ON `crew_id` since TURF-031, so it serves the join in the header comment as written.
+     * A label-led index would have quietly stopped serving it the moment the join moved to the id.
      */
-    index('crew_equipment_assignments_crew_range_idx').on(t.crew, t.assignedOn, t.releasedOn),
+    index('crew_equipment_assignments_crew_range_idx').on(t.crewId, t.assignedOn, t.releasedOn),
+
+    // The composite FK — see the long note on `visits_crew_fk` in visits.ts.
+    foreignKey({
+      name: 'crew_equipment_assignments_crew_fk',
+      columns: [t.crewId, t.crew],
+      foreignColumns: [crews.id, crews.name],
+    })
+      .onDelete('restrict')
+      .onUpdate('cascade'),
 
     /**
      * AT MOST ONE OPEN ASSIGNMENT PER MACHINE. A mower in two crews' trailers at once is

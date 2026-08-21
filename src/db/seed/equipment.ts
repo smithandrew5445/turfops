@@ -3,7 +3,7 @@ import type { InferInsertModel } from 'drizzle-orm'
 import { crewEquipmentAssignments, equipment } from '@/db/schema/equipment'
 import { dollarsToMicros, type Micros } from '@/lib/money'
 
-import { CREW_A, CREW_B, DIVISION_LANDSCAPE, DIVISION_LAWNCARE, DIVISION_SNOW, USER_OFFICE } from './accounts'
+import { CREW_A, CREW_B, crewIdFor, DIVISION_LANDSCAPE, DIVISION_LAWNCARE, DIVISION_SNOW, USER_OFFICE } from './accounts'
 import { seedId } from './ids'
 
 // Slice 2 seed — the equipment list, and a reassignment history that actually demonstrates the
@@ -330,6 +330,7 @@ export const assignmentRows: AssignmentRow[] = [
   {
     id: seedId('crew-equipment', 'crew-a:walk-36:2026-04-06'),
     equipmentId: EQ_WALK_36,
+    crewId: crewIdFor(CREW_A),
     crew: CREW_A,
     assignedOn: '2026-04-06',
     releasedOn: '2026-05-31',
@@ -339,6 +340,7 @@ export const assignmentRows: AssignmentRow[] = [
   {
     id: seedId('crew-equipment', 'crew-a:toro-52:2026-06-01'),
     equipmentId: EQ_TORO_52,
+    crewId: crewIdFor(CREW_A),
     crew: CREW_A,
     assignedOn: '2026-06-01',
     releasedOn: null,
@@ -351,6 +353,7 @@ export const assignmentRows: AssignmentRow[] = [
   {
     id: seedId('crew-equipment', 'crew-b:scag-60:2026-04-06'),
     equipmentId: EQ_SCAG_60,
+    crewId: crewIdFor(CREW_B),
     crew: CREW_B,
     assignedOn: '2026-04-06',
     releasedOn: null,
@@ -364,6 +367,7 @@ export const assignmentRows: AssignmentRow[] = [
   {
     id: seedId('crew-equipment', 'crew-a:mowing-trailer:2026-03-24'),
     equipmentId: EQ_MOW_TRAILER,
+    crewId: crewIdFor(CREW_A),
     crew: CREW_A,
     assignedOn: '2026-03-24',
     releasedOn: null,
@@ -373,6 +377,7 @@ export const assignmentRows: AssignmentRow[] = [
   {
     id: seedId('crew-equipment', 'crew-a:f250:2026-04-06'),
     equipmentId: EQ_F250,
+    crewId: crewIdFor(CREW_A),
     crew: CREW_A,
     assignedOn: '2026-04-06',
     releasedOn: null,
@@ -382,6 +387,7 @@ export const assignmentRows: AssignmentRow[] = [
   {
     id: seedId('crew-equipment', 'crew-b:dump-trailer:2026-04-06'),
     equipmentId: EQ_DUMP_TRAILER,
+    crewId: crewIdFor(CREW_B),
     crew: CREW_B,
     assignedOn: '2026-04-06',
     releasedOn: null,
@@ -400,6 +406,7 @@ export const assignmentRows: AssignmentRow[] = [
   {
     id: seedId('crew-equipment', 'crew-b:straight-blade:2025-11-08'),
     equipmentId: EQ_STRAIGHT_BLADE_8,
+    crewId: crewIdFor(CREW_B),
     crew: CREW_B,
     assignedOn: '2025-11-08',
     releasedOn: '2026-03-27',
@@ -409,6 +416,7 @@ export const assignmentRows: AssignmentRow[] = [
   {
     id: seedId('crew-equipment', 'crew-a:v-plow:2025-10-22'),
     equipmentId: EQ_VPLOW_9,
+    crewId: crewIdFor(CREW_A),
     crew: CREW_A,
     assignedOn: '2025-10-22',
     releasedOn: '2026-04-10',
@@ -418,6 +426,7 @@ export const assignmentRows: AssignmentRow[] = [
   {
     id: seedId('crew-equipment', 'crew-a:v-box:2025-10-22'),
     equipmentId: EQ_VBOX,
+    crewId: crewIdFor(CREW_A),
     crew: CREW_A,
     assignedOn: '2025-10-22',
     releasedOn: '2026-03-19',
@@ -427,6 +436,7 @@ export const assignmentRows: AssignmentRow[] = [
   {
     id: seedId('crew-equipment', 'crew-a:snow-blower:2025-11-08'),
     equipmentId: EQ_SNOW_BLOWER,
+    crewId: crewIdFor(CREW_A),
     crew: CREW_A,
     assignedOn: '2025-11-08',
     releasedOn: '2026-04-02',

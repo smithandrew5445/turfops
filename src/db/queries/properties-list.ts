@@ -4,6 +4,7 @@ import { and, asc, desc, eq, inArray, isNull, ne, count, type SQL } from 'drizzl
 import { z } from 'zod'
 
 import { db } from '@/db/client'
+import { crews } from '@/db/schema/crews'
 import { customers } from '@/db/schema/customers'
 import { properties } from '@/db/schema/properties'
 import { visits } from '@/db/schema/visits'
@@ -412,12 +413,18 @@ async function getCrewByProperty(
   // so it must not be a 500.
   if (propertyIds.length === 0) return []
 
+  // The crew NAME comes off the joined `crews` row, not off `visits.assigned_crew` (TURF-031).
+  // A LEFT join, deliberately: a visit with no crew booked must still win the DISTINCT ON and
+  // resolve to "Unassigned", exactly as before. An inner join would silently promote an OLDER
+  // assigned visit into the winning slot — which is the behaviour the `where assigned_crew is not
+  // null` note below already rejected once, reintroduced through the join instead of the filter.
   return db
     .selectDistinctOn([visits.propertyId], {
       propertyId: visits.propertyId,
-      assignedCrew: visits.assignedCrew,
+      assignedCrew: crews.name,
     })
     .from(visits)
+    .leftJoin(crews, eq(visits.crewId, crews.id))
     .where(
       and(
         inArray(visits.propertyId, [...propertyIds]),

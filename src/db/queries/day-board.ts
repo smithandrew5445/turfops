@@ -3,6 +3,7 @@ import 'server-only'
 import { and, asc, count, eq, inArray, isNull, min, sql, sum } from 'drizzle-orm'
 
 import { db } from '@/db/client'
+import { crews } from '@/db/schema/crews'
 import { visitCrewAssists, visits } from '@/db/schema/visits'
 import { can } from '@/lib/auth'
 import { dbStringToMicros } from '@/lib/money'
@@ -272,11 +273,16 @@ async function getAssistsByVisit(
   // legitimate state, so it must not be a 500.
   if (visitIds.length === 0) return new Map()
 
+  // The name comes off the joined `crews` row rather than the denormalised label (TURF-031). The
+  // two are pinned together by `visit_crew_assists_crew_fk` so they cannot differ, and reading the
+  // canonical one means an assisting crew is spelled identically here and in the crew columns
+  // beside it — which is the whole point of there being one place a crew is named.
   const rows = await db
-    .select({ visitId: visitCrewAssists.visitId, assistingCrew: visitCrewAssists.assistingCrew })
+    .select({ visitId: visitCrewAssists.visitId, assistingCrew: crews.name })
     .from(visitCrewAssists)
+    .innerJoin(crews, eq(visitCrewAssists.crewId, crews.id))
     .where(inArray(visitCrewAssists.visitId, [...visitIds]))
-    .orderBy(asc(visitCrewAssists.assistingCrew))
+    .orderBy(asc(crews.sortOrder), asc(crews.name))
 
   const byVisit = new Map<string, string[]>()
   for (const row of rows) {
@@ -298,9 +304,15 @@ async function getAssistsByVisit(
 async function getLaborHoursByCrew(
   scheduledDate: string,
 ): Promise<ReadonlyMap<string, string>> {
+  // GROUPED BY `crew_id`, NOT BY THE LABEL (TURF-031). Grouping by the string was a silent
+  // double-count waiting to happen: 'Crew A' and 'Crew  A' were two groups for one crew, so a
+  // season's hours split across two phantom rows and the board showed a crew half as busy as it
+  // was. The name comes off the joined `crews` row, so there is exactly one group per crew
+  // however the label was once typed.
   const rows = await db
-    .select({ crew: visits.assignedCrew, hours: sum(visits.laborHours) })
+    .select({ crew: crews.name, hours: sum(visits.laborHours) })
     .from(visits)
+    .innerJoin(crews, eq(visits.crewId, crews.id))
     .where(
       and(
         eq(visits.scheduledDate, scheduledDate),
@@ -308,7 +320,7 @@ async function getLaborHoursByCrew(
         isNull(visits.deletedAt),
       ),
     )
-    .groupBy(visits.assignedCrew)
+    .groupBy(crews.id, crews.name)
 
   const byCrew = new Map<string, string>()
   for (const row of rows) {

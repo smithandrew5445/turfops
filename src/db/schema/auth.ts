@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   pgEnum,
@@ -12,6 +13,8 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+
+import { crews } from './crews'
 
 // Auth tables for TURF-011. `sentinel` owns the auth policy; `bedrock` owns this schema and
 // the migration.
@@ -46,10 +49,26 @@ export const users = pgTable(
 
     role: userRole('role').notNull(),
 
-    // Links a crew login to the crew string on visits.assigned_crew. This is what makes
-    // "today's assigned work only" a WHERE clause rather than a UI decision. Nullable
-    // because office users have no crew; a crew user without it can read NOTHING, which is
-    // the correct direction to fail (see visitScopeFor).
+    /**
+     * THE CREW THIS LOGIN WORKS FOR. TURF-031 promoted it from a free-text string to an FK.
+     *
+     * This is the column the ticket's worst failure ran through: a crew login resolved its work
+     * by string-matching this value against `visits.assigned_crew`, so renaming the crew in one
+     * place and not the other gave the crew an EMPTY DAY on a field screen. Both sides now carry
+     * `crew_id` and both labels cascade from one row, so the two cannot disagree.
+     *
+     * `restrict`: a crew is retired, never deleted, and deleting one out from under a login would
+     * silently widen or empty that login's scope.
+     */
+    crewId: uuid('crew_id').references(() => crews.id, {
+      onDelete: 'restrict',
+      onUpdate: 'cascade',
+    }),
+
+    // The label, denormalised and pinned by `users_crew_fk` below. It is what lands on the
+    // session row (`sessions.assigned_crew`, denormalised again so authorization needs no
+    // per-request join) and what `visitScopeFor` carries — src/lib/auth and src/auth, neither of
+    // which this ticket owns. Keeping the column is what keeps those untouched.
     assignedCrew: text('assigned_crew'),
 
     // Better Auth reads and writes this as a BOOLEAN flag (`emailVerified`, required). It
@@ -88,6 +107,28 @@ export const users = pgTable(
     check(
       'users_non_crew_has_no_assigned_crew',
       sql`${t.role} = 'crew' or ${t.assignedCrew} is null`,
+    ),
+
+    // The composite FK — see the long note on `visits_crew_fk` in visits.ts.
+    foreignKey({
+      name: 'users_crew_fk',
+      columns: [t.crewId, t.assignedCrew],
+      foreignColumns: [crews.id, crews.name],
+    })
+      .onDelete('restrict')
+      .onUpdate('cascade'),
+
+    // FK index. Serves: … where crew_id = $1 (which logins belong to a crew — the office's
+    // "who can sign in as Crew A" view, and the retire-a-crew safety check).
+    index('users_crew_idx').on(t.crewId).where(sql`${t.crewId} is not null`),
+
+    // MATCH SIMPLE skips a composite FK when either column is null, so both or neither — the
+    // same guard as on visits. Paired with the two role checks above, this is what makes
+    // "a crew login always resolves to a real crews row" true in the database rather than in
+    // `visitScopeFor`.
+    check(
+      'users_crew_id_and_label_together',
+      sql`(${t.crewId} is null) = (${t.assignedCrew} is null)`,
     ),
 
     check('users_email_not_blank', sql`length(btrim(${t.email})) > 0`),

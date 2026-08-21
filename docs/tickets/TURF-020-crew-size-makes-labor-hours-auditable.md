@@ -48,8 +48,26 @@ helped, not how many people came.
       remain independently readable
 - [ ] Backfill decision recorded for the seeded//existing rows rather than left implicit
 
-## Notes
-Additive and small. Worth doing in Slice 1 rather than Slice 6, because the analysis reads
+## Decided by TURF-031: crew size lives on the VISIT, not on `crews`
+
+TURF-031 added a real `crews` table and deliberately **did not** put `crew_size` on it. The reason
+is this ticket's own requirement: the number must be auditable against the timestamps of **one
+visit**, and "was that two people for 3 hours or three for 2?" is a question about a single visit.
+Crew composition changes daily, so a nominal size on `crews` would be read as the real one by the
+first report needing a denominator — which is exactly the unauditable number this ticket exists to
+remove. `visits.crew_size` (criterion 1 above) stands as written.
+
+**Two things now make this cheaper than when it was filed:**
+
+1. `crews` exists, so "which crew" is an FK and the per-crew roll-ups this feeds are id joins.
+2. The seed **already computes `labor_hours` from a crew size it has nowhere to store** —
+   `CompleteSpec.crewSize` in `src/db/seed/data.ts`. The backfill for criterion 7 is therefore not a
+   guess: the seeded values already reconcile with the timestamps by construction, and the column
+   just needs to record what the seed already knows.
+
+**`palette` reports `/board` cannot show revenue per worker-hour** without this: dividing by
+`labor_hours` alone reports a two-person crew as twice as productive as a one-person crew doing the
+same work. That screen is blocked on this ticket, which is an argument for doing it next. Worth doing in Slice 1 rather than Slice 6, because the analysis reads
 historical rows — a season captured without crew size is a season that cannot be costed, and
 CLAUDE.md's rule is to build the data even when the analysis ships later.
 

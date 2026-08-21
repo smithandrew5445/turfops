@@ -22,6 +22,13 @@
       "when": 1787344077216,
       "tag": "0002_slice2_equipment_and_crew_assignment",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1787350918511,
+      "tag": "0003_crews_table_and_crew_id_fks",
+      "breakpoints": true
     }
   ]
 }

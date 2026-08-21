@@ -27,6 +27,9 @@ function chain(kind: 'select' | 'distinctOn') {
   const builder: Record<string, unknown> = {
     from: () => builder,
     innerJoin: () => builder,
+    // `getCrewByProperty` LEFT joins `crews` since TURF-031 — left rather than inner so a visit
+    // with no crew still wins the DISTINCT ON and reads "Unassigned".
+    leftJoin: () => builder,
     where: () => builder,
     orderBy: () => builder,
     groupBy: () => {

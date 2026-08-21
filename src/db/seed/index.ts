@@ -4,6 +4,7 @@ import type { PgTable } from 'drizzle-orm/pg-core'
 
 import { db } from '@/db/client'
 import { accounts, users } from '@/db/schema/auth'
+import { crews } from '@/db/schema/crews'
 import { customers } from '@/db/schema/customers'
 import { divisions } from '@/db/schema/divisions'
 import { crewEquipmentAssignments, equipment } from '@/db/schema/equipment'
@@ -11,7 +12,7 @@ import { photos } from '@/db/schema/photos'
 import { properties } from '@/db/schema/properties'
 import { visitCrewAssists, visitStatusEvents, visits } from '@/db/schema/visits'
 
-import { credentialRows, divisionRows, userRows } from './accounts'
+import { credentialRows, crewRows, divisionRows, userRows } from './accounts'
 import {
   assistRows,
   customerRows,
@@ -77,13 +78,115 @@ async function upsert<T extends PgTable>(
   return rows.length
 }
 
+/**
+ * The crews, upserted on the NAME as well as the id — the one table that needs both.
+ *
+ * WHY THIS IS NOT `upsert(writer, crews, crewRows)`. Every other seeded table is idempotent purely
+ * by deterministic UUIDv5 (./ids.ts explains why that rather than natural-key upserts), and that
+ * works because nothing else has a natural unique key to collide on. `crews` does:
+ * `crews_name_unique_ci`. And migration 0003 populates the table from the crew labels already in
+ * the database, with `gen_random_uuid()` ids — it CANNOT know the seed's derived ids, since a
+ * migration must run correctly on the owner's real data where those names were never seeded.
+ *
+ * So on a migrated database there is already a "Crew A" row wearing a random id, and an id-only
+ * upsert tries to INSERT a second one and dies on the name index. Discovered by running the seed
+ * against a real migrated copy rather than a fresh schema, which is the only way this shows up.
+ *
+ * The fix is to conflict on `lower(name)` and adopt whatever id is already there: the migration's
+ * row wins, and the seed only corrects the columns it owns. `id` is deliberately NOT in the update
+ * set — rewriting it would have to cascade to four referencing tables, and the id a crew already
+ * has is not a thing the seed has any business changing.
+ *
+ * The consequence, stated because it is load-bearing for every other seed file: a crew's id on a
+ * migrated database is NOT `seedId('crew', …)`. Nothing may hardcode it. `crewIdFor` is only used
+ * to build the row objects below, and the visit/assist/assignment crew_ids are resolved from the
+ * database in `crewIdsByName` rather than derived.
+ */
+async function upsertCrews(writer: { execute: typeof db.execute }): Promise<number> {
+  for (const crew of crewRows) {
+    // `on conflict (lower(name))` has to be raw SQL: Drizzle's `onConflictDoUpdate` target accepts
+    // only columns, and the constraint that actually needs satisfying is the EXPRESSION index
+    // `crews_name_unique_ci`. Values are BOUND parameters via the sql template, never interpolated
+    // (docs/standards.md § parameterized queries only).
+    //
+    // `id` is absent from the update set on purpose: adopting the row that is already there is the
+    // whole point, and rewriting a crew's id would have to cascade to four referencing tables.
+    await writer.execute(sql`
+      insert into ${crews} (${sql.identifier('id')}, ${sql.identifier('name')},
+                            ${sql.identifier('is_active')}, ${sql.identifier('sort_order')},
+                            ${sql.identifier('color_tone')})
+      values (${crew.id}, ${crew.name}, ${crew.isActive ?? true}, ${crew.sortOrder ?? 0},
+              ${crew.colorTone})
+      on conflict (lower(${sql.identifier('name')})) do update
+        set ${sql.identifier('name')} = excluded.${sql.identifier('name')},
+            ${sql.identifier('is_active')} = excluded.${sql.identifier('is_active')},
+            ${sql.identifier('sort_order')} = excluded.${sql.identifier('sort_order')},
+            ${sql.identifier('color_tone')} = excluded.${sql.identifier('color_tone')},
+            ${sql.identifier('updated_at')} = now()
+    `)
+  }
+  return crewRows.length
+}
+
+/**
+ * The crew id actually stored for each seeded crew name, read back after the upsert above.
+ *
+ * Necessary because the id may be the MIGRATION's random uuid rather than the seed's derived one
+ * (see upsertCrews). Every crew_id the rest of the seed writes is remapped through this, so the
+ * seed is correct on a freshly-migrated database and on a re-seeded one alike.
+ */
+async function crewIdsByName(reader: typeof db): Promise<ReadonlyMap<string, string>> {
+  const rows = await reader.select({ id: crews.id, name: crews.name }).from(crews)
+  return new Map(rows.map((row) => [row.name, row.id]))
+}
+
+/**
+ * Point a batch of seeded rows at the crew ids the database actually holds.
+ *
+ * The rows arrive carrying `crewIdFor(label)`'s derived id and the label beside it; the label is
+ * the reliable half, so it is what the remap keys on. A label with no crews row throws rather than
+ * writing a dangling id — the composite FK would reject it anyway, but with a constraint name
+ * instead of the crew that caused it.
+ */
+function withCrewIds<T extends { crewId?: string | null }>(
+  rows: readonly T[],
+  idsByName: ReadonlyMap<string, string>,
+  labelOf: (row: T) => string | null | undefined,
+): T[] {
+  return rows.map((row) => {
+    const label = labelOf(row)
+    if (label === null || label === undefined) return row
+    const id = idsByName.get(label)
+    if (id === undefined) throw new Error(`Seed refers to an unknown crew: ${JSON.stringify(label)}`)
+    return { ...row, crewId: id }
+  })
+}
+
 async function seed(writer: Pick<typeof db, 'insert'>): Promise<void> {
   const counts: [string, number][] = []
 
-  // Order follows the foreign keys: divisions and users have no parents, properties need
-  // customers, visits need both properties and divisions, photos and assists need visits.
+  // Order follows the foreign keys: divisions and crews have no parents, users need crews,
+  // properties need customers, visits need properties, divisions and crews, photos and assists
+  // need visits.
   counts.push(['divisions', await upsert(writer, divisions, divisionRows)])
-  counts.push(['users', await upsert(writer, users, userRows)])
+  // BEFORE users, visits, assists and assignments — all four now carry a `crew_id` FK into it
+  // (TURF-031).
+  counts.push(['crews', await upsertCrews(writer as typeof db)])
+
+  // Read back the ids the database actually holds, which on a migrated database are the
+  // MIGRATION's uuids and not the seed's derived ones. Everything crew-bearing below is remapped
+  // through this. Read on the transaction handle for the usual reason (see `upsert`): a
+  // module-level `db` call from inside `db.transaction` self-deadlocks silently on a max:1 pool.
+  const crewIds = await crewIdsByName(writer as typeof db)
+
+  counts.push([
+    'users',
+    await upsert(
+      writer,
+      users,
+      withCrewIds(userRows, crewIds, (row) => row.assignedCrew),
+    ),
+  ])
 
   // Hashed at run time with Better Auth's own scrypt implementation
   // (node_modules/better-auth/dist/crypto/password.mjs → @better-auth/utils/password), so the
@@ -105,8 +208,22 @@ async function seed(writer: Pick<typeof db, 'insert'>): Promise<void> {
 
   counts.push(['customers', await upsert(writer, customers, customerRows)])
   counts.push(['properties', await upsert(writer, properties, propertyRows)])
-  counts.push(['visits', await upsert(writer, visits, visitRows)])
-  counts.push(['visit_crew_assists', await upsert(writer, visitCrewAssists, assistRows)])
+  counts.push([
+    'visits',
+    await upsert(
+      writer,
+      visits,
+      withCrewIds(visitRows, crewIds, (row) => row.assignedCrew),
+    ),
+  ])
+  counts.push([
+    'visit_crew_assists',
+    await upsert(
+      writer,
+      visitCrewAssists,
+      withCrewIds(assistRows, crewIds, (row) => row.assistingCrew),
+    ),
+  ])
   counts.push(['visit_status_events', await upsert(writer, visitStatusEvents, statusEventRows)])
   counts.push(['photos', await upsert(writer, photos, photoRows)])
 
@@ -114,7 +231,11 @@ async function seed(writer: Pick<typeof db, 'insert'>): Promise<void> {
   counts.push(['equipment', await upsert(writer, equipment, equipmentRows)])
   counts.push([
     'crew_equipment_assignments',
-    await upsert(writer, crewEquipmentAssignments, assignmentRows),
+    await upsert(
+      writer,
+      crewEquipmentAssignments,
+      withCrewIds(assignmentRows, crewIds, (row) => row.crew),
+    ),
   ])
 
   for (const [table, count] of counts) {

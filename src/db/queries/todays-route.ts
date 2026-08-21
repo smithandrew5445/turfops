@@ -1,8 +1,9 @@
 import 'server-only'
 
-import { and, asc, count, eq, isNull, ne } from 'drizzle-orm'
+import { and, asc, count, eq, isNull, ne, sql } from 'drizzle-orm'
 
 import { db } from '@/db/client'
+import { crews } from '@/db/schema/crews'
 import { customers } from '@/db/schema/customers'
 import { divisions } from '@/db/schema/divisions'
 import { properties } from '@/db/schema/properties'
@@ -157,7 +158,30 @@ export async function getRouteForDate(
   ]
 
   if (viewer.scope.kind === 'assigned_today') {
-    conditions.push(eq(visits.assignedCrew, viewer.scope.assignedCrew))
+    // THE CREW SCOPE IS AN ID JOIN, NOT A STRING MATCH (TURF-031). This one line was the ticket's
+    // headline failure: it compared `visits.assigned_crew` to the label carried on the session, so
+    // renaming a crew in one place and not the other gave a crew login an EMPTY DAY — the worst
+    // possible failure on a field screen.
+    //
+    // The session still carries a LABEL (`sessions.assigned_crew`, denormalised so authorization
+    // needs no per-request join — src/lib/auth, not this ticket's file), so the label is what
+    // arrives here. It is now resolved through `crews` rather than compared to a second copy of
+    // itself: the subquery matches `crews.name` case-insensitively and the row's `crew_id` is what
+    // is actually filtered on. Both labels cascade from that one crews row (`visits_crew_fk`,
+    // `users_crew_fk`), so they cannot disagree — but going through the id means even a stale
+    // session issued before a rename resolves to the right crew instead of to nothing.
+    //
+    // Leads on `visits_crew_date_idx` (crew_id, scheduled_date, deleted_at).
+    conditions.push(
+      eq(
+        visits.crewId,
+        db
+          .select({ id: crews.id })
+          .from(crews)
+          .where(eq(sql`lower(${crews.name})`, viewer.scope.assignedCrew.trim().toLowerCase()))
+          .limit(1),
+      ),
+    )
   }
   if (options.divisionId !== undefined) {
     conditions.push(eq(visits.divisionId, options.divisionId))

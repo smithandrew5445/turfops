@@ -3,6 +3,7 @@ import {
   boolean,
   check,
   date,
+  foreignKey,
   index,
   integer,
   numeric,
@@ -14,6 +15,7 @@ import {
   uuid,
   bigint,
 } from 'drizzle-orm/pg-core'
+import { crews } from './crews'
 import { divisions } from './divisions'
 import { properties } from './properties'
 
@@ -96,9 +98,44 @@ export const visits = pgTable(
 
     status: visitStatus('status').notNull().default('scheduled'),
 
-    // Crew is free text in Slice 1 per TURF-004; the crew table and its FK arrive with
-    // equipment/assignment in Slice 2. The column name stays the same, so that is an
-    // additive change.
+    /**
+     * THE CREW BOOKED ON THIS VISIT. TURF-031 promoted it from free text to an FK.
+     *
+     * `restrict`: a crew anchors job-costing history and is retired, never deleted (crews.ts).
+     *
+     * Nullable, deliberately and unchanged from Slice 1: a visit can be created before dispatch
+     * decides who takes it, and the office board has an "Unassigned" column that exists to show
+     * exactly those rows at 6am. `visits_complete_requires_costing` below is what makes the crew
+     * mandatory by the time it matters — a visit cannot reach `complete` without one.
+     */
+    crewId: uuid('crew_id').references(() => crews.id, {
+      onDelete: 'restrict',
+      onUpdate: 'cascade',
+    }),
+
+    /**
+     * The crew's NAME, denormalised — and it is not the source of truth any more.
+     *
+     * KEPT RATHER THAN DROPPED, and this is judgement call 2 from the ticket brief. The column
+     * name stays `assigned_crew`; the new column beside it is `crew_id`. Two reasons:
+     *
+     *  1. It keeps every query's RETURN SHAPE stable. `getRouteForDate`, the day board and the
+     *     property list all hand a crew NAME to their view models, and the field screen, the
+     *     board columns and the action bar render it. Renaming or removing this column would
+     *     turn a schema migration into an edit to src/components, src/actions and src/lib/auth —
+     *     files this ticket does not own — and a four-table FK migration is not the change to
+     *     bundle a UI refactor into.
+     *  2. It cannot drift. `visits_crew_fk` below is a COMPOSITE foreign key on
+     *     `(crew_id, assigned_crew)` referencing `crews (id, name)`, so this string is
+     *     physically incapable of naming anything other than the crew `crew_id` points at, and
+     *     `on update cascade` rewrites it when the crew is renamed. That is what closes the
+     *     ticket's headline failure — the rename that gave a crew login an empty day — even for
+     *     the code still matching on the label.
+     *
+     * The pairing check below is what makes that guarantee total: a composite FK is MATCH SIMPLE
+     * by default, so a row with `crew_id` set and this column null would skip the constraint
+     * entirely. Both null (unassigned) or both set (assigned); never one of each.
+     */
     assignedCrew: text('assigned_crew'),
 
     // Foreman-recorded, to the nearest few minutes, often at end of route. Deliberately
@@ -235,6 +272,39 @@ export const visits = pgTable(
     // the crew's own open-visit lookup.
     index('visits_status_idx').on(t.status, t.deletedAt),
 
+    /**
+     * THE COMPOSITE FOREIGN KEY that makes the denormalised label unable to lie.
+     *
+     * `(crew_id, assigned_crew) → crews (id, name)` with `on update cascade`. Renaming a crew
+     * rewrites the label on every visit in the same statement, so no reader — including the ones
+     * still string-matching (src/actions/visits.ts, src/lib/auth/roles.ts) — can be pointed at a
+     * name that no longer exists. `restrict` on delete for the usual reason: this row is
+     * job-costing history.
+     *
+     * A plain FK on `crew_id` alone plus a separate text column would have left the two free to
+     * disagree, which is the entire bug TURF-031 is about, merely moved one column to the left.
+     */
+    foreignKey({
+      name: 'visits_crew_fk',
+      columns: [t.crewId, t.assignedCrew],
+      foreignColumns: [crews.id, crews.name],
+    })
+      .onDelete('restrict')
+      .onUpdate('cascade'),
+
+    // FK index. Serves the crew-scoped route read — … where crew_id = $1 and scheduled_date = $2
+    // — which is `getRouteForDate` for a crew login, the single most-run query in the app, plus
+    // the per-crew season roll-ups in Slice 6.
+    index('visits_crew_date_idx').on(t.crewId, t.scheduledDate, t.deletedAt),
+
+    // MATCH SIMPLE means a composite FK is skipped entirely when ANY column is null, so
+    // `crew_id` set with a null label would bypass `visits_crew_fk` and store a crew with no
+    // name. Both or neither.
+    check(
+      'visits_crew_id_and_label_together',
+      sql`(${t.crewId} is null) = (${t.assignedCrew} is null)`,
+    ),
+
     // Serves: … where skip_reason is not null and scheduled_date between $1 and $2
     // (the rain-day / skip-reason report, §1 — the reason enum exists for this query).
     index('visits_skip_reason_idx')
@@ -355,7 +425,16 @@ export const visitCrewAssists = pgTable(
       .notNull()
       .references(() => visits.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
 
-    // Text for the same reason as visits.assigned_crew: the crew table is Slice 2.
+    // TURF-031. `restrict` and a denormalised label beside it, for exactly the reasons given on
+    // `visits.crew_id` — and NOT NULL here, unlike on visits: an assist row whose whole content
+    // is "another crew helped" has no meaning without saying which crew.
+    crewId: uuid('crew_id')
+      .notNull()
+      .references(() => crews.id, { onDelete: 'restrict', onUpdate: 'cascade' }),
+
+    // The name, denormalised and held in step by `visit_crew_assists_crew_fk` below. The day
+    // board renders these strings directly (`assistingCrews`, day-board.ts), so keeping the
+    // column is what keeps that query's return shape unchanged.
     assistingCrew: text('assisting_crew').notNull(),
 
     // Nullable: sometimes the office only knows that Crew 1 helped, not for how long, and
@@ -371,12 +450,26 @@ export const visitCrewAssists = pgTable(
     // (rendering the assisting crews on visit detail).
     index('visit_crew_assists_visit_idx').on(t.visitId),
 
-    // Serves: … where assisting_crew = $1 (per-crew assisting-hours totals, office-only).
-    index('visit_crew_assists_crew_idx').on(t.assistingCrew),
+    // FK index, and serves: … where crew_id = $1 (per-crew assisting-hours totals, office-only).
+    // On the ID now rather than the label — TURF-031's "no query string-matches a crew" applies
+    // to the index that would have tempted one.
+    index('visit_crew_assists_crew_idx').on(t.crewId),
 
     // One row per crew per visit — a second row would double-count that crew's hours in
-    // every profitability figure.
-    unique('visit_crew_assists_visit_crew_unique').on(t.visitId, t.assistingCrew),
+    // every profitability figure. ON `crew_id`, not the label: keyed on the string, 'Crew A' and
+    // 'crew a' were two permitted rows for one crew, which is the double-count this constraint
+    // was written to prevent leaking through the very typo the ticket is about.
+    unique('visit_crew_assists_visit_crew_unique').on(t.visitId, t.crewId),
+
+    // The composite FK — see the long note on `visits_crew_fk`. Same mechanism, same reason: the
+    // label cannot name a crew other than the one `crew_id` points at, and a rename cascades.
+    foreignKey({
+      name: 'visit_crew_assists_crew_fk',
+      columns: [t.crewId, t.assistingCrew],
+      foreignColumns: [crews.id, crews.name],
+    })
+      .onDelete('restrict')
+      .onUpdate('cascade'),
 
     check(
       'visit_crew_assists_hours_positive',

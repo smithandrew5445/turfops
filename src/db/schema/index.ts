@@ -3,6 +3,7 @@
 // targets `domain/`, not the schema definition.
 
 export * from './auth'
+export * from './crews'
 export * from './divisions'
 export * from './customers'
 export * from './properties'
