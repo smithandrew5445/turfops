@@ -292,6 +292,89 @@ describe('the context label under a route stop (CORRECTION 1)', () => {
   })
 })
 
+describe('the service hold on a suspended account (Slice 2, domain-rules § 5)', () => {
+  it('surfaces a hold on the route row AND the current stop, so it is seen before the crew unloads', async () => {
+    // The block has to be visible at a glance in BOTH places. A hold only on the current stop
+    // arrives too late — the crew has already driven to stop 7 with the trailer.
+    getRouteForDate.mockResolvedValue(route([{ customerStatus: 'suspended' }]))
+    const day = await getTodayForCrew(CREW)
+
+    expect(day.route[0]?.hold?.reason).toBe('suspended')
+    expect(day.currentVisit?.hold?.reason).toBe('suspended')
+    expect(day.currentVisit?.hold?.headline).toMatch(/do not work/i)
+  })
+
+  it('carries no balance, amount or account figure — only an instruction', async () => {
+    // THE CONSTRAINT MOST LIKELY TO BE VIOLATED BY A WELL-MEANING VERSION OF THIS FEATURE.
+    // "This customer owes $840" is exactly what must not reach a tablet. The crew needs to know
+    // not to work; the arrears are the office's (CLAUDE.md § Job costing). Both strings are
+    // literals in the mapper, so there is no interpolation seam for a figure to arrive through.
+    getRouteForDate.mockResolvedValue(
+      route([{ customerStatus: 'suspended', revenueMicros: 84_000_000n }]),
+    )
+    const day = await getTodayForCrew(CREW)
+
+    const hold = JSON.stringify(day.currentVisit?.hold)
+    expect(hold).not.toMatch(/\$|\d/)
+    expect(Object.keys(day.currentVisit!.hold!).sort()).toEqual([
+      'headline',
+      'instruction',
+      'reason',
+    ])
+  })
+
+  it('leaves an active account unheld', async () => {
+    getRouteForDate.mockResolvedValue(route([{ customerStatus: 'active' }]))
+    const day = await getTodayForCrew(CREW)
+    expect(day.route[0]?.hold).toBeNull()
+    expect(day.currentVisit?.hold).toBeNull()
+  })
+
+  it('does NOT hold an inactive account — a closed account is not a non-paying one', async () => {
+    // `inactive` is a CLOSED account: a scheduling mistake for the office, not a payment dispute
+    // for a crew to adjudicate in a driveway. Conflating the two teaches crews to read the block
+    // as "the office messed up", which is the reading that gets a real suspension worked through.
+    getRouteForDate.mockResolvedValue(route([{ customerStatus: 'inactive' }]))
+    const day = await getTodayForCrew(CREW)
+    expect(day.route[0]?.hold).toBeNull()
+    expect(day.currentVisit?.hold).toBeNull()
+  })
+
+  it('changes the instruction, not the presence of the hold, once the work is underway', async () => {
+    // A crew already mid-lawn must be told to FINISH AND CLOSE OUT, not to turn around. Refusing
+    // the write would destroy the liability timestamps and the job-costing row — see the long
+    // comment on deriveHold. The hold stays visible as context; it never becomes a trap.
+    getRouteForDate.mockResolvedValue(
+      route([
+        {
+          customerStatus: 'suspended',
+          status: 'in_progress',
+          arrivalAt: new Date('2026-08-20T13:00:00Z'),
+        },
+      ]),
+    )
+    const day = await getTodayForCrew(CREW)
+
+    expect(day.currentVisit?.hold).not.toBeNull()
+    expect(day.currentVisit?.hold?.instruction).toMatch(/close this stop out/i)
+    expect(day.currentVisit?.hold?.headline).toMatch(/do not return/i)
+  })
+
+  it('still holds a mixed route per stop, never for the whole day', async () => {
+    // One suspended account among nine good ones must mark exactly one row. A day-level flag
+    // would stop-work an entire route over a single unpaid customer.
+    getRouteForDate.mockResolvedValue(
+      route([
+        { visitId: 'a' },
+        { visitId: 'b', customerStatus: 'suspended' },
+        { visitId: 'c' },
+      ]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.route.map((s) => s.hold === null)).toEqual([true, false, true])
+  })
+})
+
 describe('standing crew notes', () => {
   it('surfaces the three high-stakes flags before free text', async () => {
     getRouteForDate.mockResolvedValue(

@@ -5,7 +5,16 @@ import { ROLE_HOME, isPublicPath, redirectTargetFor, routeAccessFor } from './ro
 // independently. These tests exist so the redirect matrix is not accidentally inverted.
 
 describe('isPublicPath', () => {
-  const publicPaths = ['/sign-in', '/sign-out', '/api/auth/callback', '/calculator', '/calculator/mulch']
+  const publicPaths = [
+    '/sign-in',
+    '/sign-out',
+    '/api/auth/callback',
+    '/calculator',
+    '/calculator/mulch',
+    // The landing page. Public since TURF-024 — it is written for a hiring manager with no
+    // account, and while it was private the redirect sent that visitor to /sign-in.
+    '/',
+  ]
   for (const path of publicPaths) {
     it(`treats ${path} as public`, () => {
       expect(isPublicPath(path)).toBe(true)
@@ -14,7 +23,7 @@ describe('isPublicPath', () => {
 
   // Deliberately includes routes that do not exist yet: the policy default-denies by shape,
   // so adding a screen later cannot accidentally expose it to crew.
-  const privatePaths = ['/', '/today', '/customers', '/api/cron/weather']
+  const privatePaths = ['/today', '/customers', '/api/cron/weather']
   for (const path of privatePaths) {
     it(`treats ${path} as NOT public`, () => {
       expect(isPublicPath(path)).toBe(false)
@@ -25,6 +34,29 @@ describe('isPublicPath', () => {
     // '/sign-in-as-admin' must not inherit '/sign-in''s public status.
     expect(isPublicPath('/sign-in-as-admin')).toBe(false)
     expect(isPublicPath('/calculatorX')).toBe(false)
+  })
+
+  // THE REGRESSION THAT MAKING '/' PUBLIC COULD CAUSE, pinned explicitly.
+  //
+  // '/' is matched exactly, never as a prefix. If it were ever moved into PUBLIC_PREFIXES, the
+  // `pathname === p` arm would still pass every assertion above while every office screen below
+  // silently became public — crew and anonymous visitors would reach the customer list and its
+  // pricing. This is the test that fails instead.
+  it('does not make the whole app public by matching / as a prefix', () => {
+    const mustStayPrivate = [
+      '/customers',
+      '/customers/c1',
+      '/properties',
+      '/invoices',
+      '/reports',
+      '/settings',
+      '/today',
+      '/api/cron/weather',
+      '/some-brand-new-screen',
+    ]
+    for (const path of mustStayPrivate) {
+      expect(isPublicPath(path), `${path} must not be public`).toBe(false)
+    }
   })
 })
 
@@ -64,7 +96,15 @@ describe('routeAccessFor', () => {
   it('default-denies an unrecognised route for crew rather than allowing it', () => {
     // Adding a screen must not expose it to crew by omission.
     expect(routeAccessFor('crew', '/some-brand-new-screen')).toBe('redirect')
-    expect(routeAccessFor('crew', '/')).toBe('redirect')
+  })
+
+  it('lets any role reach the landing page', () => {
+    // '/' is the public front door and carries no customer data, so a signed-in crew member who
+    // taps it gets the page rather than a bounce. Previously asserted as 'redirect' here, which
+    // was correct until TURF-024 made the page public.
+    for (const role of ['office', 'crew', 'customer'] as const) {
+      expect(routeAccessFor(role, '/')).toBe('allow')
+    }
   })
 
   it('redirects the unbuilt customer role everywhere in the app', () => {

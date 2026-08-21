@@ -153,4 +153,21 @@ describe('the crew read boundary is armed', () => {
     expect(day.currentVisit?.crewNotes.length).toBeGreaterThan(0)
     expect(day.route).toHaveLength(4)
   })
+
+  it('does not throw on a suspended account, and the hold it adds carries no money word', async () => {
+    // Slice 2 added the first CUSTOMER-derived field on the crew screen, which is the boundary this
+    // file guards — so the hold has to clear the tripwire rather than blank the route for a crew
+    // standing at a suspended address, and it must not have smuggled a balance in to do its job.
+    getRouteForDate.mockResolvedValue([
+      stop({ visitId: 'a', customerStatus: 'suspended', revenueMicros: 84_000_000n }),
+    ])
+
+    const day = await getTodayForCrew(CREW)
+    expect(day.currentVisit?.hold?.reason).toBe('suspended')
+    // The whole assembled hold, not just its keys: the tripwire matches field NAMES, so a figure
+    // interpolated into a copy STRING would sail past it. This is the check that catches that.
+    expect(JSON.stringify(day.currentVisit?.hold)).not.toMatch(
+      /revenue|price|balance|invoice|owe|\$|\d/i,
+    )
+  })
 })

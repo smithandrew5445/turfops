@@ -6,6 +6,7 @@ import { db } from '@/db/client'
 import { accounts, users } from '@/db/schema/auth'
 import { customers } from '@/db/schema/customers'
 import { divisions } from '@/db/schema/divisions'
+import { crewEquipmentAssignments, equipment } from '@/db/schema/equipment'
 import { photos } from '@/db/schema/photos'
 import { properties } from '@/db/schema/properties'
 import { visitCrewAssists, visitStatusEvents, visits } from '@/db/schema/visits'
@@ -19,6 +20,7 @@ import {
   statusEventRows,
   visitRows,
 } from './data'
+import { assignmentRows, equipmentRows } from './equipment'
 
 // TURF-012 — demo seed. Run with `npm run db:seed` against an already-migrated database.
 //
@@ -107,6 +109,13 @@ async function seed(writer: Pick<typeof db, 'insert'>): Promise<void> {
   counts.push(['visit_crew_assists', await upsert(writer, visitCrewAssists, assistRows)])
   counts.push(['visit_status_events', await upsert(writer, visitStatusEvents, statusEventRows)])
   counts.push(['photos', await upsert(writer, photos, photoRows)])
+
+  // Slice 2. Equipment needs divisions and users; the assignment history needs equipment.
+  counts.push(['equipment', await upsert(writer, equipment, equipmentRows)])
+  counts.push([
+    'crew_equipment_assignments',
+    await upsert(writer, crewEquipmentAssignments, assignmentRows),
+  ])
 
   for (const [table, count] of counts) {
     process.stdout.write(`  ${table.padEnd(20)} ${String(count).padStart(4)} rows\n`)

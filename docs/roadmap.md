@@ -49,21 +49,28 @@ complete end to end.
 - All Slice 1 tables in one migration, `drizzle/0000_slice1_core_schema.sql`, with
   `drizzle-kit check` reporting no drift.
 - Visit status transitions, money (microdollars), date/time and `Result` as framework-free
-  domain logic. 652 unit tests in 17 files.
+  domain logic. 747 unit tests in 20 files.
 - Role model, permissions, guards, route policy, crew field-level money redaction — written
   and tested (ADR-0013).
-- Three routes: `/`, `/today`, `/properties/[id]`. Both screens read real queries.
+- Four routes: `/` (landing), `/sign-in`, `/today`, `/properties/[id]`. Both app screens read
+  real queries. `/` is a real landing page as of TURF-024 — it was the Next scaffold
+  placeholder until then, which meant the first unauthenticated screen said nothing about an
+  app that works.
 - Geocoder, file store and notifier adapters, each with a `fake.ts`.
 - Demo dataset, `npm run db:seed` — 3 divisions, 10 customers, 16 properties, 70 visits, 184
   status events, 14 photos, 2 accounts. Idempotent, executed against real Postgres.
-- 8 of 32 Playwright tests green: the denied state and a home-page smoke check.
+- 32 Playwright test declarations, of which **2 remain `test.fixme`** — both waiting on the
+  office landing page that does not exist. The rest cover sign-in, the denied state, both
+  screens on real data, and the offline queue. (Declarations, not runs: each executes in both
+  the `office-desktop` and `field-mobile` projects.)
 
 **Remaining before "Slice 1 is done" is true**
 
 | Gap | Ticket |
 |---|---|
 | Better Auth schema change, then wiring — the current blocker | ADR-0012, TURF-011 |
-| No sign-in page exists anywhere in the app | **TURF-021** |
+| ~~No sign-in page exists anywhere in the app~~ — done: `/sign-in` on real Better Auth | TURF-021 |
+| `/` is **not** in `PUBLIC_PREFIXES` (`src/lib/auth/route-policy.ts`), so the proxy redirects a signed-out visitor off the new landing page to `/sign-in?next=/`. The page renders correctly; it is unreachable until `/` is declared public | **TURF-024** |
 | No photo upload path: no action, no route handler, no resize or compression | **TURF-022** |
 | `createVisit` has zero callers; "Add job" is a dead end | TURF-023, TURF-008 |
 | No `/customers` list or detail route, no customers query | TURF-023, TURF-009 |
@@ -75,7 +82,7 @@ complete end to end.
 | No service worker — a crew who force-closes in a dead zone cannot reopen the app at all | **TURF-027** |
 | High-stakes flags (`no_salt`, animal, gate code) are displayed but never acknowledged or recorded | **TURF-028** |
 | No office landing page; `route-policy.ts` sends office users to a crew screen | TURF-023 |
-| 24 of 32 e2e tests are `test.fixme`, blocked on a real session | TURF-011, TURF-021 |
+| 2 of 32 e2e tests remain `test.fixme`, both blocked on the missing office landing page | TURF-023 |
 
 **Recorded substitution:** TURF-007 specified `/field/visits/[id]`; we shipped `/today`. A crew
 works a day, not a URL, so the substitution stands — but the ticket now disagrees with the app,

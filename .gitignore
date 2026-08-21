@@ -23,3 +23,8 @@ next-env.d.ts
 *.tsbuildinfo
 .turfops/notes.log
 .turfops/agents.tsv
+
+# Database dumps. A pg_dump of turfops contains Better Auth session rows and password
+# hashes, so this must never be committable (sentinel). Restore-verified backups are a
+# phase-2 requirement and land as a documented script, not as loose SQL in the tree.
+.backups/

@@ -15,6 +15,13 @@
       "when": 1787338831269,
       "tag": "0001_labor_hours_may_be_zero",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1787344077216,
+      "tag": "0002_slice2_equipment_and_crew_assignment",
+      "breakpoints": true
     }
   ]
 }

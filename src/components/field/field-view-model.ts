@@ -22,6 +22,30 @@ import type { ServiceType, StandingCrewNote, VisitStatus } from '@/components/of
 
 export type FieldDivision = 'lawncare' | 'landscape' | 'snow' | 'treatment'
 
+/**
+ * THE SERVICE HOLD — the crew-visible consequence of a non-paying account (roadmap Slice 2,
+ * docs/domain-rules.md § 5: "non-payment, hard visual block on field screen so crews don't work").
+ *
+ * WHAT THIS TYPE DELIBERATELY CANNOT HOLD, and it is the whole point of it being a named type
+ * rather than two loose strings: there is no balance, no amount, no days-overdue, no invoice
+ * number. `headline` and `instruction` are FIXED copy chosen in src/db/queries/visits.ts — they
+ * are not interpolated from a customer record, so there is no seam through which "owes $840"
+ * could arrive. The crew needs to know NOT TO WORK; the arrears are the office's business
+ * (CLAUDE.md § Job costing — per-worker and per-account money is office-only, forever).
+ *
+ * `reason` is a single-member union on purpose. `inactive` is NOT a hold: an inactive customer is
+ * a CLOSED account, and a closed account with a visit on today's route is a scheduling mistake
+ * for the office to fix, not a payment dispute for a crew to stand in a driveway over. Widening
+ * this union is a deliberate act with its own copy, not a truthy check on "status !== active".
+ */
+export type ServiceHold = {
+  reason: 'suspended'
+  /** Imperative, readable at arm's length in sun. "Do not work — account on hold". */
+  headline: string
+  /** One sentence of what to do instead. Never an amount. */
+  instruction: string
+}
+
 /** One line on the route list. Address and timing only — no account, no money. */
 export type RouteStop = {
   visitId: string
@@ -42,6 +66,12 @@ export type RouteStop = {
   contextLabel: string | null
   /** Set on a skipped stop so the crew sees why without opening it. */
   skipLabel: string | null
+  /**
+   * Non-null when this account is on hold. On the row it renders as a loud marker BEFORE the crew
+   * taps in, because the failure mode is a crew who drives to stop 7, unloads, and only then
+   * learns not to work. Null on the overwhelming majority of stops.
+   */
+  hold: ServiceHold | null
 }
 
 /** One item of work to tick off. Presets, not typing (field-scout). */
@@ -101,6 +131,11 @@ export type CurrentVisit = {
   crewNotes: readonly StandingCrewNote[]
   scope: readonly ScopeItem[]
   lastVisit: LastVisitContext | null
+  /**
+   * Non-null when this account is on hold. Drives the full-width block panel above the job card
+   * and the STARTING gate in visit-action-bar.tsx. See that file for how hard "hard block" is.
+   */
+  hold: ServiceHold | null
 }
 
 export type FieldDay = {

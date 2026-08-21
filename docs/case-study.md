@@ -289,16 +289,22 @@ Honest version: **Slice 1's foundation is sound and Slice 1 is not done.**
 
 Built and verified: schema for customers, properties, divisions, visits, photos and auth in
 one migration with no drift; visit status transitions, money, and date/time as framework-free
-domain logic under **652 passing unit tests** across 17 files; the role model, permissions,
+domain logic under **747 passing unit tests** across 20 files; the role model, permissions,
 guards and route policy written and tested; office property record and field route screens
 reading real queries; geocoder, storage and notifier adapters built; and a demo dataset
 (70 visits, 16 properties, 10 customers) that is idempotent and shaped so every screen state
 is reachable.
 
-Not built: the app has **three** routes — `/`, `/today`, `/properties/[id]`. There is no
-sign-in page, no customer list, no property create/edit, and no photo upload pipeline. The
-write paths are thin: `createVisit` is written and validated with **zero callers**, and crew
-Complete/Skip does not persist. Authentication is blocked on one migration.
+Since then, three things closed: authentication is wired on Better Auth with a real `/sign-in`
+(TURF-021), crew Complete/Skip persists through a durable offline outbox that survives a reload
+(TURF-013), and `/` is a landing page rather than the framework's scaffold placeholder
+(TURF-024).
+
+Not built: the app has **four** routes — `/`, `/sign-in`, `/today`, `/properties/[id]`. There is
+no customer list, no property create/edit, no photo upload pipeline, and no service worker, so a
+crew who force-closes the app in a dead zone cannot reopen it. `createVisit` is written and
+validated with **zero callers**. There is no office landing page, so `route-policy.ts` sends an
+office user to a crew screen — a knowing compromise recorded in the code, not an oversight.
 
 That gap is itself a finding. The third review pass asked "is the remaining work correctly
 captured by tickets?" and the answer was no — five things were unbuilt *and* unticketed. They

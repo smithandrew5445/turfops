@@ -14,10 +14,11 @@
 // like two different things depending on which device the crew grabbed.
 
 import Link from 'next/link'
-import { AlertTriangle, Check } from 'lucide-react'
+import { AlertTriangle, Ban, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { FieldDivision, RouteStop } from './field-view-model'
 import { useVisitProgress, type VisitProgress } from './use-visit-progress'
+import { ServiceHoldRowLabel } from './service-hold-notice'
 import { UnsentWorkNotice } from './unsent-work-notice'
 
 const DIVISION_ROW: Record<FieldDivision, string> = {
@@ -48,6 +49,16 @@ function StopRow({
   const isCurrent = status === 'in_progress'
   const isSkipped = status === 'skipped'
 
+  // THE HOLD, ON THE ROW — the earliest point the crew can be told (roadmap Slice 2). A block that
+  // only appears once the stop is open has already failed: the crew drove there and unloaded.
+  //
+  // Suppressed on a stop that is already closed out, because there the hold is HISTORY, not an
+  // instruction — dressing a finished row in stop-work red re-raises a decision nobody has to make
+  // again. And `isBlocked` wins the marker outright: "your work didn't save" is about the crew's own
+  // record and is the one thing on this screen more urgent than an account status, so it is never
+  // competed with. The hold still shows in the row's subtext in that case.
+  const isHeld = stop.hold !== null && !isDone && !isSkipped && !isBlocked
+
   return (
     <li>
       <Link
@@ -66,6 +77,11 @@ function StopRow({
           // BLOCKED IS LOUD: an amber left border and FULL opacity. No strikethrough and no
           // dimming — a stop that needs a decision must not be styled like one that is finished.
           isBlocked && 'border-l-4 border-skipped bg-skipped-soft opacity-100',
+          // A HELD ROW IS THE ONLY RED ON THIS LIST, and it keeps full opacity for the same reason
+          // a blocked row does: it needs an action (skip it), so it must not be styled like
+          // something already dealt with. `border-l-4` matches the blocked treatment's shape so
+          // "this row wants something from you" is one visual grammar in two colours.
+          isHeld && 'border-l-4 border-danger bg-danger-soft opacity-100',
           variant === 'pane' && 'min-h-[60px]',
         )}
       >
@@ -75,17 +91,24 @@ function StopRow({
             'flex size-9 shrink-0 items-center justify-center rounded-full font-display text-sm font-bold',
             isBlocked
               ? 'bg-skipped text-ink-inverse'
-              : isCurrent
-                ? 'bg-accent text-accent-ink'
-                : isDone
-                  ? 'bg-complete text-ink-inverse'
-                  : isSkipped
-                    ? 'bg-skipped text-ink-inverse'
-                    : 'bg-sunken text-ink',
+              : // Ahead of `isCurrent`: a held stop the crew is standing at must not wear the
+                // hi-vis GO marker. Hi-vis on this screen means "this is the work"; that is the
+                // opposite of what a hold says, and the marker is what gets scanned first.
+                isHeld
+                ? 'bg-danger text-ink-inverse'
+                : isCurrent
+                  ? 'bg-accent text-accent-ink'
+                  : isDone
+                    ? 'bg-complete text-ink-inverse'
+                    : isSkipped
+                      ? 'bg-skipped text-ink-inverse'
+                      : 'bg-sunken text-ink',
           )}
         >
           {isBlocked ? (
             <AlertTriangle className="size-5" />
+          ) : isHeld ? (
+            <Ban className="size-5" />
           ) : isDone ? (
             <Check className="size-5" />
           ) : (
@@ -99,7 +122,11 @@ function StopRow({
             Stop {stop.sequence}, {status.replace('_', ' ')}
             {/* The sync state is announced in words, never by the dashed outline alone. */}
             {marker === 'queued' ? ', not yet synced' : ''}
-            {isBlocked ? ', didn’t save' : ''}:{' '}
+            {isBlocked ? ', didn’t save' : ''}
+            {/* Announced in words, so the red border and the Ban glyph are never the only carrier
+                — and stated in the row's LABEL rather than only in the subtext, because the subtext
+                loses to `isBlocked` when both apply. */}
+            {isHeld ? ', account on hold, do not work' : ''}:{' '}
           </span>
           <span
             className={cn(
@@ -112,6 +139,11 @@ function StopRow({
           <span className="block truncate text-sm text-ink-muted">
             {isBlocked ? (
               <span className="font-semibold text-skipped-ink">Didn’t save — open this stop</span>
+            ) : isHeld && stop.hold !== null ? (
+              // REPLACES the service label and the drive time, rather than sitting beside them. A
+              // row has one line of subtext; "14 min drive" to an address the crew must not work is
+              // noise that dilutes the only sentence on the row that matters.
+              <ServiceHoldRowLabel hold={stop.hold} />
             ) : stop.skipLabel && isSkipped ? (
               <span className="text-skipped-ink">{stop.skipLabel}</span>
             ) : (

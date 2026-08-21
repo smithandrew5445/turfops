@@ -29,12 +29,12 @@
 // — which the previous `useState` version did not, and that evaporation is the bug in TURF-013.
 
 import { useState } from 'react'
-import { AlertTriangle, Check, Info, Phone, RefreshCw, SkipForward, X } from 'lucide-react'
+import { AlertTriangle, Ban, Check, Info, Phone, RefreshCw, SkipForward, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { brand } from '@/config/brand'
 import { getOutbox } from '@/offline/use-outbox'
 import type { VisitStatus } from '@/components/office/property-view-model'
-import { SKIP_REASON_PRESETS } from './field-view-model'
+import { SKIP_REASON_PRESETS, type ServiceHold } from './field-view-model'
 import { useVisitDraft } from './visit-draft'
 import { STOP_STATUS_PENDING_LABEL, useVisitProgress } from './use-visit-progress'
 import { buildCrewNote, laborHoursBetween } from './visit-progress'
@@ -58,6 +58,38 @@ export type VisitActionBarProps = {
   scopeItemIds: readonly string[]
   /** Disabled with a visible reason when there is no visit to act on. */
   isActionable: boolean
+  /**
+   * Non-null when the account is on hold for non-payment (roadmap Slice 2).
+   *
+   * ---------------------------------------------------------------------------------------------
+   * IT BLOCKS STARTING. IT DOES NOT BLOCK FINISHING. That is the whole of the decision, and both
+   * halves are load-bearing:
+   *
+   *   Blocking Start is what makes this a HARD block rather than a banner. A warning the crew can
+   *   tap past is a warning they tap past at 4am, and the ticket's justification is "prevents
+   *   unpaid work" — if Start is still one tap away, nothing has been prevented.
+   *
+   *   Blocking Complete would be worse than the unpaid work it tries to undo. Picture the crew
+   *   already in the driveway with the mower off the trailer, or mid-lawn when the office suspends
+   *   the account. That work HAPPENED. Refusing the write destroys the only record of it — the
+   *   arrival/departure timestamps that are the liability documentation, and the job-costing row
+   *   this system is built around (CLAUDE.md § Job costing is the spine). Unpaid work that is
+   *   recorded can be invoiced or written off; unpaid work never recorded is simply gone, and the
+   *   crew is trapped with an unclosable stop, which is the exact failure `in_progress → skipped`
+   *   was added to prevent.
+   *
+   * So: `startVisit` is withheld; `completeVisit` and `skipVisit` are untouched. Every terminal
+   * state stays reachable from every non-terminal one. A crew can always finish, always skip, and
+   * can never begin.
+   *
+   * NOT A SUBSTITUTE FOR A SERVER RULE. This is a UI gate on a client component, so it is a
+   * usability control, not a security boundary — the crew screen's job is to make the right thing
+   * the easy thing. Enforcing "no start on a suspended account" in `startVisit` itself is
+   * conduit's, and the two are not redundant: without the server rule a stale tab can still start
+   * a held stop, and without this the crew is never told.
+   * ---------------------------------------------------------------------------------------------
+   */
+  hold: ServiceHold | null
 }
 
 export function VisitActionBar({
@@ -69,6 +101,7 @@ export function VisitActionBar({
   scopeLabelsById,
   scopeItemIds,
   isActionable,
+  hold,
 }: VisitActionBarProps) {
   const [isSkipOpen, setSkipOpen] = useState(false)
   const [isClearConfirmOpen, setClearConfirmOpen] = useState(false)
@@ -310,9 +343,15 @@ export function VisitActionBar({
   }
 
   const canComplete = progress.available.includes('completeVisit')
-  const canStart = progress.available.includes('startVisit')
+  // THE GATE, and it is exactly one line wide. `startVisit` is the only transition that creates new
+  // unpaid work, so it is the only one a hold removes — see the `hold` prop's doc comment for why
+  // Complete and Skip are deliberately left alone.
+  const canStart = progress.available.includes('startVisit') && hold === null
   const canSkip = progress.available.includes('skipVisit')
   const isClosed = progress.available.length === 0
+  // Start was available and the hold took it away. Distinguished from "Start isn't available"
+  // (already started, already closed) because only this case owes the crew an explanation.
+  const isStartHeld = hold !== null && progress.available.includes('startVisit')
 
   if (isClosed && isActionable) {
     // Server-side terminal: the office or another crew closed it, and this device has no queued
@@ -391,41 +430,107 @@ export function VisitActionBar({
       ) : null}
 
       <Bar visitId={visitId}>
-        <div className="flex gap-2.5">
-          {/* The hi-vis slab. One per screen, on the action that finishes the work. */}
-          {canStart ? (
-            <Button
-              variant="accent"
-              size="field-lg"
-              className="flex-1 text-xl"
-              disabled={!isActionable || isCommitting}
-              onClick={() => void commit('startVisit')}
-            >
-              <Check aria-hidden="true" className="size-6" />
-              Start
-            </Button>
-          ) : (
-            <Button
-              variant="accent"
-              size="field-lg"
-              className="flex-1 text-xl"
-              disabled={!isActionable || isCommitting || !canComplete}
-              onClick={() => void commit('completeVisit')}
-            >
-              <Check aria-hidden="true" className="size-6" />
-              Complete
-            </Button>
-          )}
-          <Button
-            variant="warn"
-            size="field-lg"
-            className="w-32 text-lg sm:w-36"
-            disabled={!isActionable || isCommitting || !canSkip}
-            onClick={() => setSkipOpen(true)}
+        {/* THE BLOCK, RESTATED IN THE THUMB ZONE. The panel above the job card is the primary
+            signal, but the bar is where the crew's hand and eyes are at the moment they would have
+            tapped Start — and on a phone the panel may well be scrolled off. Stating it in both
+            places is not duplication; it is stating it where the decision is actually made.
+
+            role="status", not "alert": the panel above already announced this assertively when the
+            stop opened, and announcing the same fact twice on one render trains a crew to talk over
+            the screen reader. */}
+        {isStartHeld && hold !== null ? (
+          <p
+            role="status"
+            className="mb-2 flex items-start gap-2 rounded-sm border-2 border-danger bg-danger-soft px-3 py-2 text-base font-semibold text-danger-ink"
           >
-            <SkipForward aria-hidden="true" className="size-5" />
-            Skip
-          </Button>
+            <Ban aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+            <span>
+              {hold.headline}
+              <span className="mt-0.5 block text-sm font-normal text-ink">
+                Starting is turned off for this stop. Skip it, or call the office.
+              </span>
+            </span>
+          </p>
+        ) : null}
+
+        <div className="flex gap-2.5">
+          {/* THE HELD STOP HAS NO START BUTTON AT ALL — not a greyed-out one.
+              A disabled Start is still a Start: the crew taps it, nothing happens, they tap harder,
+              and the shape of the bar keeps promising an action that will never fire. Skip takes the
+              primary slot instead, so the largest target in the thumb zone is the thing they should
+              actually do. `warn` rather than `accent`: hi-vis is the GO colour and skipping is not
+              go, but it IS the primary action here, so it gets the full-width slab.
+
+              The Skip control beside it is dropped in this state — two Skips is a mis-tap waiting
+              to happen. */}
+          {isStartHeld ? (
+            <>
+              <Button
+                variant="warn"
+                size="field-lg"
+                className="flex-1 text-xl"
+                disabled={!isActionable || isCommitting || !canSkip}
+                onClick={() => setSkipOpen(true)}
+              >
+                <SkipForward aria-hidden="true" className="size-6" />
+                Skip this stop
+              </Button>
+              {/* THE OVERRIDE PATH, and it is a phone call on purpose. Sometimes the office really
+                  did clear the account an hour ago and the tablet has not seen it, or told the crew
+                  to go anyway — so the block must not be a dead end. But the way through is a human
+                  who can check, not an "I know better" button on the tablet: an in-app override is a
+                  control a tired crew learns to tap reflexively, which is the block undone.
+                  Same 64px tel: slab as the `rejected` state, so "the way out is a call" looks
+                  identical everywhere on this screen. */}
+              <a
+                href={`tel:${brand.officePhone}`}
+                className="flex min-h-touch-xl w-32 items-center justify-center gap-2 rounded-sm bg-inverse px-4 font-display text-base font-bold text-ink-inverse sm:w-36"
+              >
+                <Phone aria-hidden="true" className="size-6" />
+                Office
+              </a>
+            </>
+          ) : (
+            <>
+              {/* The hi-vis slab. One per screen, on the action that finishes the work.
+
+                  REACHED ON A HELD STOP TOO, via the Complete branch: a hold never removes the way
+                  out of an `in_progress` visit. The crew who already did the work records it. */}
+              {canStart ? (
+                <Button
+                  variant="accent"
+                  size="field-lg"
+                  className="flex-1 text-xl"
+                  disabled={!isActionable || isCommitting}
+                  onClick={() => void commit('startVisit')}
+                >
+                  <Check aria-hidden="true" className="size-6" />
+                  Start
+                </Button>
+              ) : (
+                <Button
+                  variant="accent"
+                  size="field-lg"
+                  className="flex-1 text-xl"
+                  disabled={!isActionable || isCommitting || !canComplete}
+                  onClick={() => void commit('completeVisit')}
+                >
+                  <Check aria-hidden="true" className="size-6" />
+                  Complete
+                </Button>
+              )}
+              <Button
+                variant="warn"
+                size="field-lg"
+                className="w-32 text-lg sm:w-36"
+                disabled={!isActionable || isCommitting || !canSkip}
+                onClick={() => setSkipOpen(true)}
+              >
+                <SkipForward aria-hidden="true" className="size-5" />
+                Skip
+              </Button>
+            </>
+          )}
           {/*
             PAUSE IS DELIBERATELY ABSENT (field-scout FINDING 4).
             The wireframe showed a Pause control on the tablet bar and it shipped here inert —

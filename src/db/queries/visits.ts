@@ -31,6 +31,7 @@ import type {
   LastVisitContext,
   RouteStop as FieldRouteStop,
   ScopeItem,
+  ServiceHold,
 } from '@/components/field/field-view-model'
 import type { StandingCrewNote, ServiceType, VisitStatus } from '@/components/office/property-view-model'
 
@@ -134,6 +135,61 @@ function deriveContextLabel(stop: RouteStop, previous: RouteStop | undefined): s
 function deriveSkipLabel(stop: RouteStop): string | null {
   if (stop.status !== 'skipped') return null
   return 'Skipped'
+}
+
+/**
+ * THE SERVICE HOLD, and the one place its copy exists (roadmap Slice 2, domain-rules § 5).
+ *
+ * ---------------------------------------------------------------------------------------------
+ * HOW HARD IS "HARD BLOCK"? IT BLOCKS *STARTING*, AND NOTHING ELSE.
+ *
+ * The decision, and the reasoning, because both directions are defensible and the wrong one is
+ * expensive:
+ *
+ *   - It CANNOT be a warning only. A banner a crew can tap past is a banner a crew taps past at
+ *     4am on stop nine, and the whole point of the ticket is "prevents unpaid work". If Start is
+ *     still one tap away, the feature has bought a decoration.
+ *
+ *   - It CANNOT block the write path. Consider the crew already standing in the driveway with the
+ *     mower off the trailer — or worse, halfway through the lawn when the hold lands. Refusing to
+ *     let them record work they have ALREADY DONE destroys the only record of it. That record is
+ *     both the liability documentation (arrival/departure timestamps, photos) and the job-costing
+ *     row this whole system is built around (CLAUDE.md § Job costing is the spine). Unbilled work
+ *     that is RECORDED can be invoiced or written off by the office later; unbilled work that was
+ *     never recorded is gone, and the crew is stranded with an unclosable stop — precisely the
+ *     trap `in_progress → skipped` was added to prevent.
+ *
+ * So: the block sits on the ONE transition that creates new unpaid work — `scheduled → started`
+ * — and every exit stays open. Start is replaced (not merely disabled) by a Skip control on a
+ * held stop; a held stop that is already `in_progress` or `complete` completes and closes exactly
+ * as it always did, with the hold shown as context rather than as a gate. The crew is never able
+ * to BEGIN unpaid work and never unable to FINISH recording work they did.
+ * ---------------------------------------------------------------------------------------------
+ *
+ * `inactive` IS NOT A HOLD. A closed account with a visit on today's route is a scheduling
+ * mistake for the office, not a payment dispute for a crew to adjudicate in a driveway — and
+ * treating it as a hold would train crews to read the block as "the office made an error", which
+ * is exactly the reading that gets a real suspension worked through.
+ *
+ * NO AMOUNT, NO BALANCE, NO TERMS. Both strings below are literals; nothing here is interpolated
+ * from a customer record, so there is no seam for "owes $840" to arrive through. The crew's
+ * question is "do I work this?", and the answer is a yes/no, not a figure. `assertNoRestrictedFields`
+ * runs on the assembled day regardless (see the tripwire at the bottom of this file).
+ */
+function deriveHold(stop: RouteStop): ServiceHold | null {
+  if (stop.customerStatus !== 'suspended') return null
+
+  // Copy varies with what the crew can still legitimately do, because one sentence cannot serve
+  // both cases: "leave and go to the next stop" is wrong advice for someone mid-mow.
+  const isUnderway = stop.status === 'in_progress' || stop.status === 'complete'
+
+  return {
+    reason: 'suspended',
+    headline: isUnderway ? 'Account on hold — do not return' : 'Do not work — account on hold',
+    instruction: isUnderway
+      ? 'Finish up and close this stop out so your times are recorded, then tell the office. Don’t come back to this address until they clear it.'
+      : 'The office put this account on hold. Skip it and move on — don’t unload. Radio the office if they told you otherwise.',
+  }
 }
 
 /** The three flag columns exist so a gate code or a no-salt rule is never buried in prose. */
@@ -314,6 +370,12 @@ export async function getTodayForCrew(
     status: stop.status as VisitStatus,
     contextLabel: deriveContextLabel(stop, stops[i - 1]),
     skipLabel: deriveSkipLabel(stop),
+    // `customerStatus` was already SELECTed by todays-route.ts and dropped here, which meant the
+    // crew screen could not see the one customer fact it is entitled to. This is the only
+    // customer field that crosses into the field view model, and it crosses as a rendered
+    // instruction rather than as the status value — the crew screen has no business branching on
+    // account state, only on "work this or not".
+    hold: deriveHold(stop),
   }))
 
   // The stop the crew is standing at: whatever is in progress, else the first not-yet-done
@@ -357,6 +419,10 @@ export async function getTodayForCrew(
       crewNotes: deriveCrewNotes(current),
       scope: deriveScope(current),
       lastVisit: await deriveLastVisit(current, deps.fileStore),
+      // A held stop is still THE CURRENT STOP — it is not skipped over silently. The crew has to
+      // be told, at the address, that this one is not to be worked; quietly advancing past it
+      // would leave them wondering why the route jumped and inviting them to open it anyway.
+      hold: deriveHold(current),
     }
   }
 

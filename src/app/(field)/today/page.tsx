@@ -246,6 +246,11 @@ export default async function TodayPage() {
             scopeLabelsById={scopeLabelsById}
             scopeItemIds={current.scope.map((item) => item.id)}
             isActionable
+            // REQUIRED, not defaulted to null (Slice 2). A `hold = null` default would let a future
+            // field route forget to pass it and silently ship a screen where a suspended account can
+            // be started — the exact thing the block exists to prevent. A missing prop must be a
+            // type error, the same argument field-view-model.ts makes about the money fields.
+            hold={current.hold}
           />
         </VisitDraftProvider>
       )}

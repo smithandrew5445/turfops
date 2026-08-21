@@ -125,8 +125,12 @@ export const customerRows: CustomerRow[] = [
   },
   {
     // The suspended account. Non-payment must be able to block work in the field without
-    // deleting the customer or their history (§5); Slice 2 renders the hard block, and this row
-    // is what makes that demoable today.
+    // deleting the customer or their history (§5); Slice 2 renders the hard block.
+    //
+    // This row alone did NOT make that demoable, though it claimed to: his only visit was the
+    // 2026-06-26 canceled one, so the block had nowhere to render. The visit that actually
+    // demonstrates it is `boyce-kestrel-mow-2026-08-21`, on today's route. A customer whose
+    // status drives a field-facing rule needs a visit ON the current day or the rule is invisible.
     id: customerId('boyce'),
     name: 'Harlan Boyce',
     billingContactName: 'Harlan Boyce',
@@ -1012,6 +1016,41 @@ addScheduled({
   serviceType: 'mowing',
   date: TODAY,
   crew: CREW_B,
+})
+
+// THE SUSPENDED-ACCOUNT STOP, on today's route on purpose.
+//
+// Slice 2's headline is that non-payment blocks work in the field, and the customer row for
+// Harlan Boyce (status 'suspended', above) was added to make that demoable. It did not: his only
+// visit was the 2026-06-26 CANCELED row further down, so the hold banner and the removed Start
+// button could not appear anywhere in the running app. The feature was fully built and fully
+// tested while being unreachable by anyone clicking through — which for a portfolio piece is most
+// of its value gone, and for the owner is a rule they cannot see working.
+//
+// It must be `scheduled`, not canceled: the case worth showing is a crew ARRIVING at a stop they
+// must not work — driveway, engine running, decision to make. A canceled visit is the office
+// having already handled it, which demonstrates nothing about the field screen.
+//
+// Assigned to Crew A because Crew A's day is the one that renders completed stops, a live
+// in-progress stop, and stops still ahead. The hold therefore appears in a realistic route rather
+// than on an otherwise empty screen.
+//
+// Deliberately NOT rescheduled and NOT skipped. A suspended account's visit sitting on the
+// schedule is exactly the real-world state: recurrence keeps generating visits from the agreement
+// (CLAUDE.md § Domain rules) and nobody has pulled this one yet. That is the gap the block exists
+// to cover.
+addScheduled({
+  key: 'boyce-kestrel-mow-2026-08-21',
+  property: 'boyce-kestrel',
+  division: DIVISION_LAWNCARE,
+  serviceType: 'mowing',
+  date: TODAY,
+  crew: CREW_A,
+  // No mention of a balance, a dollar figure, or how far overdue the account is. The crew screen
+  // strips money server-side (ADR-0013) and the hold's own copy is a literal, not interpolated
+  // from the customer record — a note like "owes $840" here would smuggle the number past that
+  // boundary through free text the crew CAN see.
+  crewNote: 'Do not service — office is handling the account. Call if the customer is home.',
 })
 
 // --- Upcoming, behind today --------------------------------------------------------------------

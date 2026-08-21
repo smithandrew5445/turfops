@@ -10,6 +10,23 @@ export type RouteAccess = 'allow' | 'redirect' | 'deny'
 // Route groups match src/app/: (office), (field), (public).
 const PUBLIC_PREFIXES = ['/sign-in', '/sign-out', '/api/auth', '/calculator'] as const
 
+/**
+ * Public routes matched EXACTLY, with no prefix descent.
+ *
+ * '/' is the landing page — the portfolio front door, written for a hiring manager who has no
+ * account. It was private until now, so a cookie-less visitor was redirected to
+ * /sign-in?next=/ and the one page in the app aimed at them was the one page they could not
+ * reach (scribe, TURF-024).
+ *
+ * It is a separate list rather than an entry in PUBLIC_PREFIXES because '/' prefix-matched
+ * would make every route in the app public. The `startsWith(`${p}/`)` form happens to spell
+ * '//' and so does not misfire today, but that is an accident of the implementation and not a
+ * property worth resting the whole authorization surface on — one refactor of that line turns
+ * an exact-match list into a total bypass. Kept exact so the failure is impossible rather than
+ * merely unlikely.
+ */
+const PUBLIC_EXACT_PATHS = ['/'] as const
+
 // The landing page each role should be sent to when it lands somewhere it may not be.
 //
 // These MUST be routes that exist. They previously pointed at /dashboard and /field, neither
@@ -32,6 +49,7 @@ export const ROLE_HOME: Readonly<Record<Role, string>> = {
 const FIELD_PREFIXES = ['/today'] as const
 
 export function isPublicPath(pathname: string): boolean {
+  if ((PUBLIC_EXACT_PATHS as readonly string[]).includes(pathname)) return true
   return PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`))
 }
 

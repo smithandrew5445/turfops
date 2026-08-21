@@ -25,56 +25,59 @@ means concretely:
 
 | Area | State |
 |---|---|
-| Schema | Customers, properties, divisions, visits, photos, auth tables. One migration: `drizzle/0000_slice1_core_schema.sql`. `drizzle-kit check` reports no drift. |
-| Domain logic | Visit status transitions, money, date/time, `Result` — 652 unit tests in 17 files, passing. |
+| Schema | Customers, properties, divisions, visits, photos, auth tables. Three migrations in `drizzle/`, starting with `0000_slice1_core_schema.sql`. `drizzle-kit check` reports no drift. |
+| Domain logic | Visit status transitions, money, date/time, `Result` — 747 unit tests in 20 files, passing. |
 | Authorization | Role model, permissions, guards, route policy: **written and tested.** |
-| Authentication | **Not wired.** The blocker is a schema change, not a wiring step — see below. |
-| Screens | Three routes exist: `/`, `/today`, `/properties/[id]`. Both screens read real queries. |
-| Write paths | **Read-mostly.** `createVisit` exists as a Server Action with zero callers; crew Complete/Skip and the office crew-note edit do not persist yet (TURF-023). |
+| Authentication | **Wired.** Better Auth, email + password, real sessions. Both demo logins work. |
+| Screens | Four routes exist: `/` (landing), `/sign-in`, `/today`, `/properties/[id]`. Both app screens read real queries. |
+| Write paths | **Thin but real.** Crew Complete/Skip persists through a durable offline outbox and survives a reload (TURF-013). `createVisit` still has zero callers, and the office crew-note edit does not persist (TURF-023). |
 | Adapters | Geocoder (US Census), storage (S3-compatible), notifier (email + push). No weather adapter yet. |
 | Seed data | **Built and working** (`src/db/seed/`, `npm run db:seed`). |
 
 ### Scope, stated plainly
 
-The app has exactly **three** routes. There is no sign-in page (TURF-021), no `/customers`
-list or detail route, no property create/edit route, and no photo upload pipeline
-(TURF-022). `createVisit` is written and validated but nothing calls it, so the property
-record's "Add job" button is a dead end. TURF-023 is the audit record of those gaps; every
-`TURF-001..012` ticket still reads `Status: todo`, because none of them is finished
-end to end.
+The app has exactly **four** routes: `/`, `/sign-in`, `/today`, `/properties/[id]`. There is no
+`/customers` list or detail route, no property create/edit route, no photo upload pipeline
+(TURF-022), and no service worker (TURF-027). `createVisit` is written and validated but nothing
+calls it, so the property record's "Add job" button is a dead end. TURF-023 is the audit record
+of those gaps.
+
+`/` is a real landing page as of TURF-024 — the problem statement, the demo credentials, and an
+honest status, because it is the first unauthenticated screen anyone sees. **It is currently
+unreachable while signed out:** `/` is not listed in `PUBLIC_PREFIXES`
+(`src/lib/auth/route-policy.ts`), so `src/proxy.ts` redirects a visitor with no session cookie
+to `/sign-in?next=/`. Adding `/` to that list is the fix; it is recorded in `docs/roadmap.md`
+rather than done here, because the route policy is not this change's file.
 
 `/today` is also a deliberate substitution for the `/field/visits/[id]` route TURF-007
 specified — a crew works a day, not a URL — and TURF-023 records it.
 
-**Authentication is not wired, and every guard therefore denies.**
-`src/auth/session-provider.ts` ships `denyAllSessionProvider`, which returns `null`. That is
-deliberate: a stub returning a fabricated office session would make every Server Action look
-authorized in development and would ship that way.
+**Authentication is wired.** `src/instrumentation.ts` replaces `denyAllSessionProvider` with
+the Better Auth-backed provider once per server instance, before the first request. Until that
+line runs every guard denies, which is the correct order of operations — the fail-closed default
+is what is in place during startup.
 
-The reason it is unwired **changed on 2026-08-21**, and the new reason is architectural.
-`better-auth@1.7.1` *is* installed, and `drizzle/0000_slice1_core_schema.sql` *does* create
-`users`, `accounts`, `sessions` and `verifications`. But the installed library expects a
-different table shape than we built — verified by running `getAuthTables()` against the
-installed package, not from documentation. Its Drizzle adapter calls `checkMissingFields()`
-on every insert and throws, so the first sign-in would fail hard. **ADR-0012**
-(`docs/decisions/0012-better-auth-owns-the-session-table-shape.md`) settles it: Better Auth
-owns the auth table shape, session-token hashing is dropped in favour of the library's
-HMAC-signed cookie, and hashing moves to `verification.storeIdentifier: 'hashed'` — where a
-password-reset token, which travels as a plain URL segment, actually needs it. That ADR also
-caught a live bug: `verifications.value_hash` was hashing a **user id** rather than the reset
-token, and its unique index would have broken a user's second concurrent verification.
+The shape of the auth tables is the library's, not ours, and that was a correction rather than a
+plan. `src/db/schema/auth.ts` was originally written from a *reading* of Better Auth's core model
+before `better-auth` was installed. The installed library expected a different shape — boolean
+`emailVerified` where we had a timestamp, a raw session `token` where we had a hash, an `issuer`
+column we did not have at all — and its Drizzle adapter calls `checkMissingFields()` on every
+insert and throws, so the first sign-in would have failed hard. Finding it cost one command:
+running `getAuthTables()` against the installed package instead of trusting the docs.
+**ADR-0012** settles it: Better Auth owns the table shape, session-token hashing is dropped in
+favour of the library's HMAC-signed cookie, and hashing moves to
+`verification.storeIdentifier: 'hashed'` — where a password-reset token, which travels as a plain
+URL segment, actually needs it. That ADR also caught a live bug: `verifications.value_hash` was
+hashing a **user id** rather than the reset token, so the one secret that genuinely needed hashing
+was stored in plaintext while a useless hash sat beside it.
 
-So the remaining order is: `bedrock` lands the ADR-0012 column spec → `conduit` wires the
-library → TURF-021 adds a page to sign in on. `src/auth/README.md` carries the step list.
+Password reset is still off, because it needs an email sender the `Notifier` adapter has not been
+wired to (TURF-019). The sign-in page says so rather than offering a link that silently sends
+nothing.
 
-**End-to-end tests reflect that.** 24 of 32 Playwright tests are `test.fixme`'d rather than
-made green dishonestly, each naming its exact unblocking condition. The 8 that run cover the
-denied state and a home-page smoke check — which is what a real user hits today. The seed
-data now exists, so the remaining blocker for those 24 is the session, not the data.
-
-**No screenshot here yet, because there is no populated screen to shoot** — the screens
-render their denied state until auth is wired. The visual design artifacts that do exist are
-the clickable HTML wireframes in `wireframes/` — open `wireframes/index.html` in a browser.
+**No screenshot here yet.** The screens do render on real seeded data now, so this is a gap in
+the README rather than a gap in the app. The clickable HTML wireframes in `wireframes/` are the
+visual artifact that exists in the meantime — open `wireframes/index.html` in a browser.
 
 ## Stack
 
@@ -106,7 +109,7 @@ git clone <repo> && cd <repo>
 npm install
 cp .env.example .env          # then read the comments in it
 npm run db:up                 # starts Postgres 17 in Docker on :5432
-npm run db:migrate            # applies drizzle/0000_slice1_core_schema.sql
+npm run db:migrate            # applies every migration in drizzle/
 npm run db:seed               # loads the demo dataset
 npm run dev                   # http://localhost:3000
 ```
@@ -114,7 +117,8 @@ npm run dev                   # http://localhost:3000
 `npm run db:up` brings up only the `db` service from `docker-compose.yml`, so `npm run dev`
 runs on the host against a containerized database — the normal development loop.
 
-`.env` needs a real `AUTH_SECRET` even though auth is not wired yet:
+`.env` needs a real `AUTH_SECRET` — Better Auth signs the session cookie with it, so sign-in
+fails without one:
 
 ```bash
 openssl rand -base64 32
@@ -152,25 +156,37 @@ It is shaped for the demo rather than for volume:
 - Photo rows carry object keys that 404 without real S3 credentials. That is expected.
 
 **Demo credentials live in `src/db/seed/accounts.ts`** — an office user and a crew user
-assigned to "Crew A". They cannot be used yet: there is no sign-in page (TURF-021) and auth is
-not wired.
+assigned to "Crew A". They are non-secret by design (`.example` is a reserved TLD, RFC 2606) and
+are also printed on the landing page, so a reader does not have to open the repository to try the
+app:
+
+| Role | Email | Password | What it shows |
+|---|---|---|---|
+| Office | `demo.office@turfops.example` | `demo-office-2026` | The property record — scope, gate codes, standing notes, history, and money. |
+| Crew | `demo.crew@turfops.example` | `demo-crew-2026` | The day's route, mobile. Money is stripped server-side, so this screen structurally cannot show it (ADR-0013). |
+
+Those strings exist twice on purpose: in `src/db/seed/accounts.ts` and in
+`src/components/public/demo-credentials.tsx`. Importing the seed module into a public route would
+pull the entire Drizzle schema into it to read four literals. **Change one, change both** — there
+is no test enforcing the pairing.
 
 ### What you will see
 
-The home page, then the two Slice 1 screens in their denied state:
+- `/` — the landing page. **While signed out the proxy redirects it to `/sign-in?next=/`**; see
+  the route-policy note above.
+- `/sign-in` — real sign-in, either demo account.
+- `/today` — field route screen (mobile). 10 stops on the seeded "today", one `in_progress`.
+- `/properties/412-ridgeway` — office property record (desktop).
 
-- `/properties/412-ridgeway` — office property record (desktop)
-- `/today` — field route screen (mobile)
-
-Both return HTTP 200 with a designed signed-out panel. That is correct current behavior, not
-a bug — seeded data does not change it, because the guards deny before any query runs.
+Signed out, the two app screens return HTTP 200 with a designed signed-out panel rather than an
+error. That is correct behavior, not a bug: the guards deny before any query runs.
 
 ## Checks
 
 ```bash
 npm run typecheck      # tsc --noEmit
 npm run lint           # eslint (flat config, native to Next 16)
-npm test               # vitest run — 652 unit tests in 17 files
+npm test               # vitest run — 747 unit tests in 20 files
 npm run test:watch     # vitest in watch mode
 npm run test:e2e       # playwright; starts `npm run dev` itself if needed
 ```
