@@ -1,0 +1,429 @@
+// Tests for the property-record mapper — the seam between conduit's row query and palette's
+// view model. The derived figures are the point: they exist nowhere in the database, so if
+// they are wrong nothing else catches it.
+//
+// The row query itself is not exercised here (it needs a database). These tests drive the
+// pure derivation functions through the mapper's public surface by stubbing the query.
+
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { PropertyActivityThread, PropertyActivityVisit } from './property-activity'
+
+const getPropertyActivityThread = vi.hoisted(() => vi.fn())
+
+vi.mock('./property-activity', () => ({
+  getPropertyActivityThread,
+  getPhotosForVisits: vi.fn(),
+}))
+
+const { getPropertyRecord } = await import('./properties')
+
+const OFFICE = { role: 'office' as const }
+
+function property(
+  overrides: Partial<PropertyActivityThread['property']> = {},
+): PropertyActivityThread['property'] {
+  return {
+    id: 'prop-1',
+    label: null,
+    addressLine1: '1418 Kestrel Ridge Ln',
+    addressLine2: null,
+    city: 'Westfield',
+    state: 'IN',
+    postalCode: '46074',
+    latitude: '39.998000',
+    longitude: '-86.127000',
+    type: 'residential',
+    turfAreaSqft: 8400,
+    estimatedServiceMinutes: 45,
+    crewNotes: null,
+    gateDetails: null,
+    obstacles: null,
+    slopeNotes: null,
+    parkingNotes: null,
+    requiresAccessCode: false,
+    hasAnimalWarning: false,
+    isNoSalt: false,
+    routeSortOrder: 3,
+    isActive: true,
+    customerId: 'cust-1',
+    customerName: 'Marge Hollen',
+    customerStatus: 'active',
+    ...overrides,
+  }
+}
+
+function visit(overrides: Partial<PropertyActivityVisit> = {}): PropertyActivityVisit {
+  return {
+    id: 'visit-1',
+    scheduledDate: '2026-08-14',
+    status: 'complete',
+    serviceType: 'mowing',
+    divisionName: 'Lawncare',
+    assignedCrew: 'Crew A',
+    arrivalAt: new Date('2026-08-14T13:12:00Z'),
+    departureAt: new Date('2026-08-14T13:58:00Z'),
+    laborHours: '0.77',
+    equipmentUsed: null,
+    crewNote: null,
+    completedAt: new Date('2026-08-14T13:58:00Z'),
+    skipReason: null,
+    skipNote: null,
+    isBillable: null,
+    cancelReason: null,
+    cancelNote: null,
+    rescheduledToVisitId: null,
+    accumulationInches: null,
+    materialsUsed: null,
+    photos: [],
+    ...overrides,
+  }
+}
+
+function thread(visits: PropertyActivityVisit[], propOverrides = {}): PropertyActivityThread {
+  return { property: property(propOverrides), visits }
+}
+
+beforeEach(() => {
+  getPropertyActivityThread.mockReset()
+})
+
+describe('getPropertyRecord', () => {
+  it('returns null when the property does not exist or is not visible', async () => {
+    getPropertyActivityThread.mockResolvedValue(null)
+    expect(await getPropertyRecord('missing', OFFICE)).toBeNull()
+  })
+})
+
+describe('average actual service time (CORRECTION 2)', () => {
+  it('averages the arrival-to-departure span of completed visits', async () => {
+    // 46 min and 52 min -> 49
+    getPropertyActivityThread.mockResolvedValue(
+      thread([
+        visit({ id: 'a' }),
+        visit({
+          id: 'b',
+          arrivalAt: new Date('2026-08-07T13:00:00Z'),
+          departureAt: new Date('2026-08-07T13:52:00Z'),
+        }),
+      ]),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.property.serviceTime.averageActualMinutes).toBe(49)
+    expect(record?.property.serviceTime.sampleSize).toBe(2)
+  })
+
+  it('reports the estimate and the actual as two separate numbers', async () => {
+    getPropertyActivityThread.mockResolvedValue(thread([visit()]))
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    // The wireframe's single "Mow time: 45 min" conflated these. They must not collapse.
+    expect(record?.property.serviceTime.estimatedMinutes).toBe(45)
+    expect(record?.property.serviceTime.averageActualMinutes).toBe(46)
+  })
+
+  it('is null with sample size 0 before any history exists', async () => {
+    getPropertyActivityThread.mockResolvedValue(thread([visit({ status: 'scheduled' })]))
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.property.serviceTime.averageActualMinutes).toBeNull()
+    expect(record?.property.serviceTime.sampleSize).toBe(0)
+  })
+
+  it('excludes a bad span rather than averaging it in', async () => {
+    // A departure before its arrival is corrupt data, not a fast crew. Averaging it would
+    // drag down a figure that quotes get built from.
+    getPropertyActivityThread.mockResolvedValue(
+      thread([
+        visit({ id: 'good' }),
+        visit({
+          id: 'reversed',
+          arrivalAt: new Date('2026-08-07T14:00:00Z'),
+          departureAt: new Date('2026-08-07T13:00:00Z'),
+        }),
+      ]),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.property.serviceTime.sampleSize).toBe(1)
+    expect(record?.property.serviceTime.averageActualMinutes).toBe(46)
+  })
+
+  it('ignores a span longer than a day', async () => {
+    getPropertyActivityThread.mockResolvedValue(
+      thread([
+        visit({
+          id: 'stuck',
+          arrivalAt: new Date('2026-08-07T13:00:00Z'),
+          departureAt: new Date('2026-08-09T13:00:00Z'),
+        }),
+      ]),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.property.serviceTime.sampleSize).toBe(0)
+  })
+})
+
+describe('drive time (CORRECTION 1)', () => {
+  it('has no drive-time field on the property record at all', async () => {
+    getPropertyActivityThread.mockResolvedValue(thread([visit()]))
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    const keys = Object.keys(record!.property)
+    expect(keys.filter((k) => /drive/i.test(k))).toEqual([])
+    // Drive time is route-sequence dependent, so it lives on a route stop. Reorder the
+    // route and it changes; the property does not.
+    expect(JSON.stringify(record!.property)).not.toMatch(/drive/i)
+  })
+})
+
+describe('materials (CORRECTION 7)', () => {
+  it('shows a materials line on a snow visit that used them', async () => {
+    getPropertyActivityThread.mockResolvedValue(
+      thread([
+        visit({
+          serviceType: 'snow',
+          divisionName: 'Snow',
+          accumulationInches: '3.1',
+          materialsUsed: '40 lbs traction sand',
+          materialsBilledMicros: 6_400_000n,
+        }),
+      ]),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.activity[0]?.materials).toEqual({
+      summary: '40 lbs traction sand',
+      costMicros: null,
+      billedMicros: 6_400_000n,
+    })
+  })
+
+  it('omits the line entirely on a mowing visit rather than rendering an empty row', async () => {
+    getPropertyActivityThread.mockResolvedValue(thread([visit()]))
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.activity[0]?.materials).toBeNull()
+  })
+})
+
+describe('money visibility', () => {
+  it('reads revenue when the query supplied it', async () => {
+    getPropertyActivityThread.mockResolvedValue(
+      thread([visit({ revenueMicros: 52_000_000n })]),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.activity[0]?.revenueMicros).toBe(52_000_000n)
+  })
+
+  it('yields null revenue when the key is absent for a crew caller', async () => {
+    // property-activity.ts omits the KEY, not just the value, for a viewer without
+    // financials:read. The mapper must not invent a zero.
+    getPropertyActivityThread.mockResolvedValue(thread([visit()]))
+    const record = await getPropertyRecord('prop-1', { role: 'crew' })
+    expect(record?.activity[0]?.revenueMicros).toBeNull()
+  })
+})
+
+describe('standing crew notes', () => {
+  it('surfaces high-stakes flags above free text', async () => {
+    getPropertyActivityThread.mockResolvedValue(
+      thread([], {
+        requiresAccessCode: true,
+        gateDetails: 'Gate code 4417. Latch sticks — lift, do not pull.',
+        hasAnimalWarning: true,
+        isNoSalt: true,
+        crewNotes: 'Do not blow clippings toward the pool.',
+      }),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    const flags = record!.crewNotes.map((n) => n.flag)
+    expect(flags.slice(0, 3)).toEqual(['access_code', 'animal_warning', 'no_salt'])
+    expect(record!.crewNotes.at(-1)?.flag).toBeNull()
+    expect(record!.crewNotes[0]?.body).toContain('4417')
+  })
+
+  it('omits blank notes instead of rendering empty panels', async () => {
+    getPropertyActivityThread.mockResolvedValue(thread([], { crewNotes: '   ' }))
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.crewNotes).toEqual([])
+  })
+})
+
+describe('skip details and the rain-delay chain (CORRECTION 5)', () => {
+  it('links a skipped visit to the visit that replaced it', async () => {
+    getPropertyActivityThread.mockResolvedValue(
+      thread([
+        visit({
+          id: 'skipped-aug-7',
+          scheduledDate: '2026-08-07',
+          status: 'skipped',
+          skipReason: 'rain',
+          skipNote: '1.4 in overnight',
+          isBillable: false,
+          arrivalAt: null,
+          departureAt: null,
+          completedAt: null,
+          rescheduledToVisitId: 'done-aug-8',
+        }),
+        visit({ id: 'done-aug-8', scheduledDate: '2026-08-08' }),
+      ]),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    const skipped = record!.activity.find((e) => e.id === 'skipped-aug-7')
+    expect(skipped?.skip?.reason).toBe('rain')
+    expect(skipped?.skip?.isBillable).toBe(false)
+    expect(skipped?.skip?.rescheduledTo?.visitId).toBe('done-aug-8')
+  })
+
+  it('leaves the chain null when the replacement is outside this page window', async () => {
+    getPropertyActivityThread.mockResolvedValue(
+      thread([
+        visit({
+          status: 'skipped',
+          skipReason: 'rain',
+          rescheduledToVisitId: 'not-loaded',
+          arrivalAt: null,
+          departureAt: null,
+        }),
+      ]),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.activity[0]?.skip?.rescheduledTo).toBeNull()
+  })
+
+  it('treats a skipped visit as non-billable when isBillable is null', async () => {
+    getPropertyActivityThread.mockResolvedValue(
+      thread([visit({ status: 'skipped', skipReason: 'rain', isBillable: null })]),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.activity[0]?.skip?.isBillable).toBe(false)
+  })
+})
+
+describe('labor overage flag', () => {
+  it('flags a visit that ran materially over its estimate', async () => {
+    // 45 min estimated, 70 min actual — 55% over.
+    getPropertyActivityThread.mockResolvedValue(
+      thread([
+        visit({
+          arrivalAt: new Date('2026-08-14T13:00:00Z'),
+          departureAt: new Date('2026-08-14T14:10:00Z'),
+        }),
+      ]),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.activity[0]?.overageNote).toMatch(/over estimate/)
+  })
+
+  it('does not flag a visit within tolerance', async () => {
+    getPropertyActivityThread.mockResolvedValue(thread([visit()]))
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.activity[0]?.overageNote).toBeNull()
+  })
+})
+
+describe('liability record', () => {
+  it('marks a snow visit with both timestamps as a liability record', async () => {
+    getPropertyActivityThread.mockResolvedValue(
+      thread([visit({ serviceType: 'snow', divisionName: 'Snow' })]),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.activity[0]?.isLiabilityRecord).toBe(true)
+  })
+
+  it('does not mark a mowing visit', async () => {
+    getPropertyActivityThread.mockResolvedValue(thread([visit()]))
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.activity[0]?.isLiabilityRecord).toBe(false)
+  })
+})
+
+describe('photo URLs', () => {
+  it('presigns photos through the storage adapter', async () => {
+    getPropertyActivityThread.mockResolvedValue(
+      thread([
+        visit({
+          photos: [
+            {
+              id: 'photo-1',
+              storageKey: 'visits/visit-1/front.jpg',
+              contentType: 'image/jpeg',
+              caption: 'Front bed edged',
+              takenAt: new Date('2026-08-14T13:50:00Z'),
+              uploadedAt: new Date('2026-08-14T18:00:00Z'),
+              source: 'crew',
+            },
+          ],
+        }),
+      ]),
+    )
+    const fileStore = {
+      getSignedUrl: vi.fn().mockResolvedValue({ ok: true, data: { url: 'https://signed/x' } }),
+    }
+    const record = await getPropertyRecord('prop-1', OFFICE, {
+      fileStore: fileStore as never,
+    })
+    expect(record?.activity[0]?.photos[0]?.url).toBe('https://signed/x')
+    expect(record?.activity[0]?.photos[0]?.alt).toBe('Front bed edged')
+    // Never a raw bucket URL — a guessed key must not read a customer's property photo.
+    expect(fileStore.getSignedUrl).toHaveBeenCalledWith('visits/visit-1/front.jpg', 900)
+  })
+
+  it('renders the record without URLs when storage is unconfigured', async () => {
+    getPropertyActivityThread.mockResolvedValue(
+      thread([
+        visit({
+          photos: [
+            {
+              id: 'photo-1',
+              storageKey: 'k',
+              contentType: 'image/jpeg',
+              caption: null,
+              takenAt: null,
+              uploadedAt: new Date(),
+              source: 'crew',
+            },
+          ],
+        }),
+      ]),
+    )
+    // A property record is still useful without its pictures; it is not useful as a 500.
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.activity[0]?.photos[0]?.url).toBe('')
+  })
+
+  it('drops a single unsignable photo URL without failing the page', async () => {
+    getPropertyActivityThread.mockResolvedValue(
+      thread([
+        visit({
+          photos: [
+            {
+              id: 'photo-1',
+              storageKey: 'k',
+              contentType: 'image/jpeg',
+              caption: null,
+              takenAt: null,
+              uploadedAt: new Date(),
+              source: 'crew',
+            },
+          ],
+        }),
+      ]),
+    )
+    const fileStore = {
+      getSignedUrl: vi.fn().mockResolvedValue({ ok: false, error: { code: 'X', message: 'no' } }),
+    }
+    const record = await getPropertyRecord('prop-1', OFFICE, { fileStore: fileStore as never })
+    expect(record?.activity[0]?.photos[0]?.url).toBe('')
+  })
+})
+
+describe('deferred Slice 1 seams', () => {
+  it('reports no agreements, because recurrence is not modelled yet', async () => {
+    getPropertyActivityThread.mockResolvedValue(thread([visit()]))
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    // The screen shows its empty state rather than inventing a cadence.
+    expect(record?.agreements).toEqual([])
+  })
+
+  it('reports no invoice, because invoicing is a nullable seam in Slice 1', async () => {
+    getPropertyActivityThread.mockResolvedValue(thread([visit()]))
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.activity[0]?.invoice).toBeNull()
+  })
+})

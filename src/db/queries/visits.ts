@@ -1,0 +1,349 @@
+// The crew's day, assembled for the field screen that renders it.
+//
+// WHY THIS FILE EXISTS
+// `todays-route.ts` returns database rows. `src/components/field/field-view-model.ts` wants
+// a view model: sequence labels, drive-time context between consecutive stops, a geo: URI
+// for the native maps handoff, and a scope checklist. That mapping is presentation work and
+// does not belong in the row query; duplicating it per page would be worse.
+//
+// This module is the ONLY thing the field page calls.
+//
+// NOTHING IN THIS FILE MAY EXPOSE MONEY. `FieldDay` has no field capable of holding a price,
+// which is the type-level half of that guarantee; the other half is that we never read one.
+
+import 'server-only'
+
+import type { Role } from '@/lib/auth'
+import type { VisitScope } from '@/lib/auth'
+import { formatMinutes, formatTime, formatWeekday, parseCalendarDate } from '@/lib/datetime'
+import type { FileStore } from '@/adapters/storage/types'
+import type {
+  CurrentVisit,
+  FieldDay,
+  FieldDivision,
+  LastVisitContext,
+  RouteStop as FieldRouteStop,
+  ScopeItem,
+} from '@/components/field/field-view-model'
+import type { StandingCrewNote, ServiceType, VisitStatus } from '@/components/office/property-view-model'
+
+import { getRouteForDate, type RouteStop } from './todays-route'
+
+const PHOTO_URL_TTL_SECONDS = 60 * 15
+
+/** Average truck speed between stops, mph. Used only to phrase drive time, never to bill. */
+const ROUTE_SPEED_MPH = 25
+
+const SERVICE_LABELS: Record<RouteStop['serviceType'], string> = {
+  mowing: 'Mowing',
+  cleanup_spring: 'Spring cleanup',
+  cleanup_fall: 'Fall cleanup',
+  snow: 'Snow',
+  landscape: 'Landscape',
+  treatment: 'Treatment',
+}
+
+/** Division name → the field scheme's colour key. Unknown divisions fall back to lawncare. */
+function toFieldDivision(divisionName: string): FieldDivision {
+  const key = divisionName.trim().toLowerCase()
+  if (key.includes('snow')) return 'snow'
+  if (key.includes('landscape')) return 'landscape'
+  if (key.includes('treat') || key.includes('fert')) return 'treatment'
+  return 'lawncare'
+}
+
+/**
+ * Great-circle distance in miles between two stored coordinate pairs.
+ *
+ * Coordinates arrive as strings from `numeric(9,6)` and are parsed only here, at the point of
+ * a distance calculation that is inherently approximate. They are never round-tripped through
+ * a float back into storage.
+ */
+function milesBetween(
+  aLat: string,
+  aLon: string,
+  bLat: string,
+  bLon: string,
+): number | null {
+  const lat1 = Number(aLat)
+  const lon1 = Number(aLon)
+  const lat2 = Number(bLat)
+  const lon2 = Number(bLon)
+  if (![lat1, lon1, lat2, lon2].every(Number.isFinite)) return null
+
+  const toRad = (d: number) => (d * Math.PI) / 180
+  const earthRadiusMiles = 3958.8
+  const dLat = toRad(lat2 - lat1)
+  const dLon = toRad(lon2 - lon1)
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
+  return 2 * earthRadiusMiles * Math.asin(Math.sqrt(h))
+}
+
+/**
+ * The context line under a route stop.
+ *
+ * CORRECTION 1 (docs/domain-rules.md): drive time is legitimate here and ONLY here. It is a
+ * function of THIS stop and the one before it in the current sequence — reorder the route and
+ * it changes, which is exactly why it is not a property attribute. A completed stop shows its
+ * finish time instead, because drive time to somewhere you have already been is noise.
+ */
+function deriveContextLabel(stop: RouteStop, previous: RouteStop | undefined): string | null {
+  if (stop.status === 'complete' && stop.completedAt !== null) {
+    return formatTime(stop.completedAt)
+  }
+  if (stop.status === 'in_progress' && stop.arrivalAt !== null) {
+    return `Started ${formatTime(stop.arrivalAt)}`
+  }
+  if (!previous || previous.latitude === null || stop.latitude === null) return null
+
+  const miles = milesBetween(
+    previous.latitude,
+    previous.longitude!,
+    stop.latitude,
+    stop.longitude!,
+  )
+  if (miles === null) return null
+
+  const minutes = Math.max(1, Math.round((miles / ROUTE_SPEED_MPH) * 60))
+  // Under two minutes reads as "next door", which is what a crew actually cares about on a
+  // dense street — two houses on the same road should not say "1 min drive".
+  return minutes <= 2 ? 'Next door' : `${minutes} min drive`
+}
+
+function deriveSkipLabel(stop: RouteStop): string | null {
+  if (stop.status !== 'skipped') return null
+  return 'Skipped'
+}
+
+/** The three flag columns exist so a gate code or a no-salt rule is never buried in prose. */
+function deriveCrewNotes(stop: RouteStop): readonly StandingCrewNote[] {
+  const notes: StandingCrewNote[] = []
+
+  if (stop.requiresAccessCode) {
+    notes.push({
+      id: 'flag-access-code',
+      body: stop.gateDetails ?? 'Access code required — see gate details.',
+      flag: 'access_code',
+    })
+  }
+  if (stop.hasAnimalWarning) {
+    notes.push({
+      id: 'flag-animal',
+      body: 'Animal on property. Confirm secured before opening any gate.',
+      flag: 'animal_warning',
+    })
+  }
+  if (stop.isNoSalt) {
+    notes.push({
+      id: 'flag-no-salt',
+      body: 'NO SALT at this property. Traction material only.',
+      flag: 'no_salt',
+    })
+  }
+  for (const [key, body] of [
+    ['notes', stop.crewNotes],
+    ['parking', stop.parkingNotes],
+  ] as const) {
+    if (body && body.trim() !== '') {
+      notes.push({ id: `note-${key}`, body: body.trim(), flag: null })
+    }
+  }
+
+  return notes
+}
+
+/**
+ * The work to tick off at this stop.
+ *
+ * Slice 1 derives this from the service type: structured, per-agreement scope arrives with
+ * agreements. Presets rather than free text, because typing with wet gloves does not happen
+ * (field-scout).
+ */
+function deriveScope(stop: RouteStop): readonly ScopeItem[] {
+  const area =
+    stop.estimatedServiceMinutes === null ? null : formatMinutes(stop.estimatedServiceMinutes)
+
+  switch (stop.serviceType) {
+    case 'mowing':
+      return [
+        { id: 'mow', label: 'Mow', qualifier: area, isDone: false },
+        { id: 'trim', label: 'Trim & edge walks', qualifier: null, isDone: false },
+        { id: 'blow', label: 'Blow hardscape', qualifier: null, isDone: false },
+      ]
+    case 'snow':
+      return [
+        { id: 'drive', label: 'Clear driveway', qualifier: null, isDone: false },
+        { id: 'walk', label: 'Clear walks', qualifier: null, isDone: false },
+        // Deliberately phrased as a decision, not a default: this property may be no-salt,
+        // and the standing note above says so in the same view.
+        { id: 'material', label: 'Apply material (if permitted)', qualifier: null, isDone: false },
+      ]
+    case 'cleanup_spring':
+    case 'cleanup_fall':
+      return [
+        { id: 'beds', label: 'Clear beds', qualifier: null, isDone: false },
+        { id: 'leaves', label: 'Remove leaves & debris', qualifier: null, isDone: false },
+        { id: 'haul', label: 'Haul away', qualifier: null, isDone: false },
+      ]
+    default:
+      return [{ id: 'work', label: SERVICE_LABELS[stop.serviceType], qualifier: area, isDone: false }]
+  }
+}
+
+/**
+ * A geo: URI, so the tap opens whatever maps app the crew's device actually uses.
+ *
+ * Built from cached coordinates when present, falling back to the address — a property whose
+ * geocode has not run yet must still be navigable.
+ */
+function deriveNavigationHref(stop: RouteStop): string {
+  if (stop.latitude !== null && stop.longitude !== null) {
+    const label = encodeURIComponent(stop.addressLine1)
+    return `geo:${stop.latitude},${stop.longitude}?q=${stop.latitude},${stop.longitude}(${label})`
+  }
+  const query = encodeURIComponent(
+    `${stop.addressLine1}, ${stop.city}, ${stop.state} ${stop.postalCode}`,
+  )
+  return `geo:0,0?q=${query}`
+}
+
+async function deriveLastVisit(
+  stop: RouteStop,
+  fileStore: FileStore | undefined,
+): Promise<LastVisitContext | null> {
+  // The previous visit's note and photos are what make "the sprinkler head I flagged last
+  // week" actionable while standing next to it. Sourcing that needs a per-property lookback
+  // the route query does not perform.
+  // TODO(TURF-007): read the most recent completed visit for stop.propertyId and presign its
+  // photos via fileStore. Returning null renders no panel, which is correct until then.
+  void stop
+  void fileStore
+  return null
+}
+
+/**
+ * Pace against the day's estimates.
+ *
+ * Pace, never productivity: this compares elapsed clock time to estimated service time so a
+ * foreman knows whether the day will finish. Per-worker profitability is office-only and
+ * never appears on a crew screen (CLAUDE.md).
+ */
+function derivePace(stops: readonly RouteStop[]): { paceLabel: string | null; isAheadOfPace: boolean } {
+  const done = stops.filter(
+    (s) => s.status === 'complete' && s.arrivalAt !== null && s.departureAt !== null,
+  )
+  if (done.length === 0) return { paceLabel: null, isAheadOfPace: true }
+
+  let estimated = 0
+  let actual = 0
+  for (const stop of done) {
+    if (stop.estimatedServiceMinutes === null) continue
+    estimated += stop.estimatedServiceMinutes
+    actual += (stop.departureAt!.getTime() - stop.arrivalAt!.getTime()) / 60_000
+  }
+  if (estimated === 0) return { paceLabel: null, isAheadOfPace: true }
+
+  const deltaMinutes = Math.round(estimated - actual)
+  if (Math.abs(deltaMinutes) < 5) return { paceLabel: 'On pace', isAheadOfPace: true }
+
+  return {
+    paceLabel: deltaMinutes > 0 ? `+${deltaMinutes} min` : `${deltaMinutes} min`,
+    isAheadOfPace: deltaMinutes > 0,
+  }
+}
+
+const NOTE_PRESETS = [
+  { id: 'extra-trimming', label: 'Extra trimming' },
+  { id: 'turf-issue', label: 'Turf issue' },
+  { id: 'irrigation-issue', label: 'Irrigation issue' },
+  { id: 'debris-hauled', label: 'Debris hauled' },
+  { id: 'pet-waste', label: 'Pet waste' },
+  { id: 'gate-issue', label: 'Gate issue' },
+] as const
+
+export type GetTodayForCrewDeps = {
+  /** Optional: without object storage the last-visit photos are omitted, not fatal. */
+  fileStore?: FileStore
+}
+
+/**
+ * The crew's day for the field screen.
+ *
+ * The date comes from the viewer's resolved scope, never from a client parameter — a crew
+ * tablet supplying its own date could ask for a different day's route.
+ */
+export async function getTodayForCrew(
+  viewer: { role: Role; scope: VisitScope; crewLabel?: string },
+  deps: GetTodayForCrewDeps = {},
+): Promise<FieldDay> {
+  const localDate =
+    viewer.scope.kind === 'assigned_today'
+      ? viewer.scope.localDate
+      : new Date().toISOString().slice(0, 10)
+
+  const stops = await getRouteForDate(localDate, viewer)
+
+  const route: FieldRouteStop[] = stops.map((stop, i) => ({
+    visitId: stop.visitId,
+    sequence: stop.sequence,
+    addressLine1: stop.addressLine1,
+    serviceLabel: SERVICE_LABELS[stop.serviceType],
+    division: toFieldDivision(stop.divisionName),
+    status: stop.status as VisitStatus,
+    contextLabel: deriveContextLabel(stop, stops[i - 1]),
+    skipLabel: deriveSkipLabel(stop),
+  }))
+
+  // The stop the crew is standing at: whatever is in progress, else the first not-yet-done
+  // stop. A day with everything closed out correctly yields null and the empty state.
+  const activeIndex = stops.findIndex((s) => s.status === 'in_progress')
+  const nextIndex = stops.findIndex((s) => s.status === 'scheduled')
+  const currentIndex = activeIndex !== -1 ? activeIndex : nextIndex
+  const current = currentIndex === -1 ? undefined : stops[currentIndex]
+
+  let currentVisit: CurrentVisit | null = null
+  if (current) {
+    const elapsedMinutes =
+      current.arrivalAt === null
+        ? null
+        : Math.max(0, Math.round((Date.now() - current.arrivalAt.getTime()) / 60_000))
+
+    currentVisit = {
+      visitId: current.visitId,
+      propertyId: current.propertyId,
+      addressLine1: current.addressLine1,
+      city: current.city,
+      division: toFieldDivision(current.divisionName),
+      serviceType: current.serviceType as ServiceType,
+      serviceLabel: SERVICE_LABELS[current.serviceType],
+      status: current.status as VisitStatus,
+      // The ESTIMATE only. Average-actual is an office analysis figure; putting it in front
+      // of a crew turns a planning number into a stopwatch (CORRECTION 2).
+      estimatedMinutes: current.estimatedServiceMinutes,
+      startedAtLabel: current.arrivalAt === null ? null : formatTime(current.arrivalAt),
+      elapsedMinutes,
+      navigationHref: deriveNavigationHref(current),
+      crewNotes: deriveCrewNotes(current),
+      scope: deriveScope(current),
+      lastVisit: await deriveLastVisit(current, deps.fileStore),
+    }
+  }
+
+  const { paceLabel, isAheadOfPace } = derivePace(stops)
+  const remaining = stops.filter((s) => s.status === 'scheduled' || s.status === 'in_progress').length
+
+  return {
+    dayLabel: formatWeekday(parseCalendarDate(localDate)),
+    crewLabel: viewer.crewLabel ?? current?.assignedCrew ?? 'Unassigned',
+    sequence: current?.sequence ?? stops.length,
+    totalStops: stops.length,
+    remainingStops: remaining,
+    paceLabel,
+    isAheadOfPace,
+    currentVisit,
+    route,
+    notePresets: NOTE_PRESETS,
+  }
+}

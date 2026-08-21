@@ -1,0 +1,329 @@
+// The office property record, assembled for the screen that renders it.
+//
+// WHY THIS FILE EXISTS
+// `property-activity.ts` returns database rows: exact column values, string decimals, raw
+// storage keys. `src/components/office/property-view-model.ts` wants a view model: formatted
+// labels, presigned photo URLs, and two derived figures the database does not store
+// (average actual service time with its sample size, and the labor-overage flag).
+//
+// Putting that mapping in a Server Component would duplicate it on every page that shows a
+// property. Putting it in the row query would make the row query know about presentation.
+// So it lives here — one seam, one place to test.
+//
+// This module is the ONLY thing the property page calls.
+
+import 'server-only'
+
+import type { Role } from '@/lib/auth'
+import { formatDate, formatMinutes, parseCalendarDate } from '@/lib/datetime'
+import type { FileStore } from '@/adapters/storage/types'
+import type {
+  ActivityEntry,
+  PropertyRecord,
+  ServiceType,
+  SkipDetails,
+  StandingCrewNote,
+  VisitMaterials,
+  VisitPhoto,
+  VisitStatus,
+} from '@/components/office/property-view-model'
+
+import {
+  getPropertyActivityThread,
+  type PropertyActivityPhoto,
+  type PropertyActivityVisit,
+  type PropertyActivityThread,
+} from './property-activity'
+
+/** How long a photo read URL stays valid. Long enough to browse a thread, not to share. */
+const PHOTO_URL_TTL_SECONDS = 60 * 15
+
+/** Below this, an "average" is an anecdote. Reported anyway, with the sample size visible. */
+const MIN_SAMPLE_FOR_AVERAGE = 1
+
+/** Actual labor over estimate by this fraction earns a warning on the entry. */
+const OVERAGE_THRESHOLD = 0.15
+
+export type GetPropertyRecordDeps = {
+  /**
+   * Optional so the page can render without object storage configured — photos then carry
+   * no URL rather than the whole page failing. A property record is still useful without
+   * its pictures; it is not useful with a 500.
+   */
+  fileStore?: FileStore
+}
+
+/**
+ * Compute average actual service minutes from completed visits.
+ *
+ * CORRECTION 2 (docs/domain-rules.md): an estimate and an actual are different numbers and
+ * the screen shows both. Derived from the arrival→departure span, not `laborHours`, because
+ * labor hours are multiplied by crew size and would double-count a two-person crew.
+ */
+function deriveAverageActualMinutes(visits: readonly PropertyActivityVisit[]): {
+  averageActualMinutes: number | null
+  sampleSize: number
+} {
+  const spans = visits
+    .filter((v) => v.status === 'complete' && v.arrivalAt !== null && v.departureAt !== null)
+    .map((v) => (v.departureAt!.getTime() - v.arrivalAt!.getTime()) / 60_000)
+    // A negative or absurd span means bad data, not a fast crew. Excluded rather than
+    // averaged in, where one bad row would skew the figure a quote gets built from.
+    .filter((minutes) => minutes > 0 && minutes < 24 * 60)
+
+  if (spans.length < MIN_SAMPLE_FOR_AVERAGE) {
+    return { averageActualMinutes: null, sampleSize: 0 }
+  }
+
+  const total = spans.reduce((sum, m) => sum + m, 0)
+  return {
+    averageActualMinutes: Math.round(total / spans.length),
+    sampleSize: spans.length,
+  }
+}
+
+/**
+ * Standing crew notes, high-stakes flags first.
+ *
+ * The boolean flag columns exist precisely so a gate code or a dog warning is not buried in
+ * free text (domain-rules §6). They render above the prose.
+ */
+function deriveStandingNotes(
+  property: PropertyActivityThread['property'],
+): readonly StandingCrewNote[] {
+  const notes: StandingCrewNote[] = []
+
+  if (property.requiresAccessCode) {
+    notes.push({
+      id: 'flag-access-code',
+      body: property.gateDetails ?? 'Access code required — see gate details.',
+      flag: 'access_code',
+    })
+  }
+  if (property.hasAnimalWarning) {
+    notes.push({
+      id: 'flag-animal',
+      body: 'Animal on property. Confirm secured before opening any gate.',
+      flag: 'animal_warning',
+    })
+  }
+  if (property.isNoSalt) {
+    notes.push({
+      id: 'flag-no-salt',
+      body: 'NO SALT at this property. Use traction material only.',
+      flag: 'no_salt',
+    })
+  }
+
+  for (const [key, body] of [
+    ['notes', property.crewNotes],
+    ['obstacles', property.obstacles],
+    ['slope', property.slopeNotes],
+    ['parking', property.parkingNotes],
+  ] as const) {
+    if (body && body.trim() !== '') {
+      notes.push({ id: `note-${key}`, body: body.trim(), flag: null })
+    }
+  }
+
+  return notes
+}
+
+function deriveMaterials(visit: PropertyActivityVisit): VisitMaterials | null {
+  // Conditional, not an empty row: mowing bills no materials, snow always does
+  // (CORRECTION 7). Money keys are absent entirely for a crew caller, so `in` — not a
+  // null check — decides whether they are readable.
+  const hasSummary = visit.materialsUsed !== null && visit.materialsUsed.trim() !== ''
+  const costMicros = 'materialsBilledMicros' in visit ? (visit.materialsBilledMicros ?? null) : null
+  if (!hasSummary && costMicros === null) return null
+
+  return {
+    summary: visit.materialsUsed?.trim() ?? 'Materials used',
+    costMicros: null,
+    billedMicros: costMicros,
+  }
+}
+
+function deriveSkip(visit: PropertyActivityVisit): SkipDetails | null {
+  if (visit.status !== 'skipped' || visit.skipReason === null) return null
+
+  return {
+    reason: visit.skipReason as SkipDetails['reason'],
+    note: visit.skipNote,
+    // A skipped visit is not billable unless explicitly marked. `isBillable` is nullable
+    // and only meaningful when skipped, so null means "not billed".
+    isBillable: visit.isBillable === true,
+    // The rescheduled-to visit is a forward reference; the label needs its row, which this
+    // thread may not contain. Resolved below, where the full visit list is in scope.
+    rescheduledTo: null,
+  }
+}
+
+function deriveOverageNote(
+  visit: PropertyActivityVisit,
+  estimatedMinutes: number | null,
+): string | null {
+  if (estimatedMinutes === null || visit.arrivalAt === null || visit.departureAt === null) {
+    return null
+  }
+  const actualMinutes = (visit.departureAt.getTime() - visit.arrivalAt.getTime()) / 60_000
+  if (actualMinutes <= 0) return null
+
+  const overage = (actualMinutes - estimatedMinutes) / estimatedMinutes
+  if (overage < OVERAGE_THRESHOLD) return null
+
+  return `Ran ${formatMinutes(Math.round(actualMinutes - estimatedMinutes))} over estimate`
+}
+
+async function derivePhotos(
+  photos: readonly PropertyActivityPhoto[],
+  fileStore: FileStore | undefined,
+): Promise<readonly VisitPhoto[]> {
+  if (photos.length === 0) return []
+
+  // Presigned, never a raw bucket URL: photo evidence attaches to a customer's property and
+  // must not be world-readable by anyone who guesses a key (adapters/storage/types.ts).
+  return Promise.all(
+    photos.map(async (photo) => {
+      let url = ''
+      if (fileStore) {
+        const signed = await fileStore.getSignedUrl(photo.storageKey, PHOTO_URL_TTL_SECONDS)
+        // A single unsignable photo must not take down the page — the entry renders with a
+        // broken-image placeholder instead.
+        if (signed.ok) url = signed.data.url
+      }
+      return {
+        id: photo.id,
+        url,
+        alt: photo.caption ?? 'Job site photo',
+      }
+    }),
+  )
+}
+
+function toActivityEntry(
+  visit: PropertyActivityVisit,
+  estimatedMinutes: number | null,
+  photos: readonly VisitPhoto[],
+): ActivityEntry {
+  const occurredAt = visit.completedAt ?? visit.arrivalAt ?? parseCalendarDate(visit.scheduledDate)
+
+  return {
+    kind: 'visit',
+    id: visit.id,
+    status: visit.status as VisitStatus,
+    serviceType: visit.serviceType as ServiceType,
+    occurredAtLabel: formatDate(occurredAt),
+    sortKey: occurredAt.toISOString(),
+    crewNote: visit.crewNote,
+    photos,
+    materials: deriveMaterials(visit),
+    revenueMicros: 'revenueMicros' in visit ? (visit.revenueMicros ?? null) : null,
+    // Invoicing is not in Slice 1 (visits.invoice_id is a nullable seam with no FK yet).
+    invoice: null,
+    accumulationInches: visit.accumulationInches,
+    // Structured service area arrives with the snow contract work in a later slice; until
+    // then the crew note carries it.
+    serviceArea: null,
+    laborHoursLabel: visit.laborHours === null ? null : `${visit.laborHours} hr`,
+    overageNote: deriveOverageNote(visit, estimatedMinutes),
+    skip: deriveSkip(visit),
+    // A snow visit's timestamps ARE the liability record — that is why arrival and
+    // departure are required on one (domain-rules §4).
+    isLiabilityRecord:
+      visit.serviceType === 'snow' && visit.arrivalAt !== null && visit.departureAt !== null,
+  }
+}
+
+/**
+ * The office property record: property, customer, standing notes, and the unified activity
+ * thread. Returns null when the property does not exist or the viewer may not see it.
+ *
+ * Money fields are absent, not null, for a viewer without `financials:read` — the row query
+ * omits the keys so they never reach the RSC payload.
+ */
+export async function getPropertyRecord(
+  propertyId: string,
+  viewer: { role: Role },
+  deps: GetPropertyRecordDeps = {},
+): Promise<PropertyRecord | null> {
+  const thread = await getPropertyActivityThread(propertyId, viewer)
+  if (thread === null) return null
+
+  const { property, visits } = thread
+  const { averageActualMinutes, sampleSize } = deriveAverageActualMinutes(visits)
+
+  const photosByVisit = await Promise.all(
+    visits.map((visit) => derivePhotos(visit.photos, deps.fileStore)),
+  )
+
+  const activity = visits.map((visit, i) =>
+    toActivityEntry(visit, property.estimatedServiceMinutes, photosByVisit[i] ?? []),
+  )
+
+  // Resolve the rain-delay chain now that every entry is in scope: skipped Aug 7 →
+  // completed Aug 8 (CORRECTION 5). A forward reference outside this page's window stays
+  // null rather than triggering another query.
+  const byId = new Map(activity.map((entry) => [entry.id, entry]))
+  for (const [i, visit] of visits.entries()) {
+    const entry = activity[i]
+    if (!entry?.skip || visit.rescheduledToVisitId === null) continue
+    const target = byId.get(visit.rescheduledToVisitId)
+    if (!target) continue
+    entry.skip = {
+      ...entry.skip,
+      rescheduledTo: {
+        visitId: target.id,
+        dateLabel: target.occurredAtLabel,
+        status: target.status,
+      },
+    }
+  }
+
+  return {
+    property: {
+      id: property.id,
+      addressLine1: property.addressLine1,
+      addressLine2: property.addressLine2,
+      city: property.city,
+      state: property.state,
+      postalCode: property.postalCode,
+      propertyType: property.type,
+      turfAreaSqft: property.turfAreaSqft,
+      gateDetails: property.gateDetails,
+      slopeNotes: property.slopeNotes,
+      obstacles: property.obstacles,
+      parkingNotes: property.parkingNotes,
+      // CORRECTION 2: an estimate and an actual are two numbers, never one. CORRECTION 1
+      // is enforced by absence — there is no drive-time field here, because drive time is
+      // route-sequence dependent and belongs on a route stop.
+      serviceTime: {
+        estimatedMinutes: property.estimatedServiceMinutes,
+        averageActualMinutes,
+        sampleSize,
+      },
+    },
+    customer: {
+      id: property.customerId,
+      name: property.customerName,
+      status: property.customerStatus,
+      // `property-activity.ts` deliberately narrows the customer join to name + status:
+      // terms, tax-exempt certificate, and invoice-delivery method are all restricted
+      // fields (src/lib/auth/roles.ts) and none are rendered here. Contact details are not
+      // restricted, but widening that query is `conduit`'s call, not this mapper's.
+      // TODO(TURF-009): select billing_phone, billing_email, invoice_delivery_method, and
+      // customer_since in getPropertyActivityThread, then populate these four fields.
+      phone: null,
+      email: null,
+      preferencesLabel: null,
+      customerSinceLabel: null,
+    },
+    // Recurrence is out of Slice 1 (visits.agreement_id is a nullable seam). Empty until
+    // agreements exist, so the screen shows its empty state rather than inventing cadence.
+    agreements: [],
+    crewNotes: deriveStandingNotes(property),
+    activity,
+    hasEarlierActivity: visits.length >= 25,
+    earlierActivityRangeLabel: null,
+  }
+}
