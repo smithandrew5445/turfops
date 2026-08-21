@@ -1,0 +1,44 @@
+# Two uses, deliberately the same file:
+#   1. Local development database:  docker compose up db
+#   2. The phase-2 VPS deployment:  docker compose up --build
+# Portability budget rule 2 — proving the image runs outside Vercel from day one.
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - '3000:3000'
+    environment:
+      # Inside the compose network the host is the service name, not localhost.
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/turfops
+      AUTH_SECRET: ${AUTH_SECRET:-dev-only-not-a-real-secret}
+      AUTH_URL: ${AUTH_URL:-http://localhost:3000}
+      NODE_ENV: production
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:17-alpine
+    ports:
+      # Exposed so drizzle-kit and `npm run dev` on the host can reach it.
+      - '5432:5432'
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: turfops
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # Without this the app starts before Postgres accepts connections and crash-loops.
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d turfops']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  pgdata:

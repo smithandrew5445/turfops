@@ -1,0 +1,388 @@
+import { sql } from 'drizzle-orm'
+import {
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  numeric,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core'
+import { divisions } from './divisions'
+import { properties } from './properties'
+
+export const visitStatus = pgEnum('visit_status', [
+  'scheduled',
+  'in_progress',
+  'complete',
+  'skipped',
+  'canceled',
+])
+
+// Snow is not "mowing in winter" — trigger, pricing, materials and liability data all
+// differ (docs/domain-rules.md §4), so the service type is on the visit and drives which
+// of the conditional columns below are expected to be populated.
+export const serviceType = pgEnum('service_type', [
+  'mowing',
+  'cleanup_spring',
+  'cleanup_fall',
+  'snow',
+  'landscape',
+  'treatment',
+])
+
+// Geofenced capture is deferred (Slice 4) but writes to these SAME columns. Recording the
+// source now is what makes that a new writer rather than a migration, and lets the two
+// methods be compared for accuracy afterwards.
+export const timestampSource = pgEnum('timestamp_source', ['manual', 'geofence'])
+
+// An enumeration, not free text, because "how many mows did rain cost us in July" is a
+// report the operator actually runs. Free text cannot be grouped.
+export const skipReason = pgEnum('skip_reason', [
+  'rain',
+  'snow_below_trigger',
+  'equipment_failure',
+  'customer_request',
+  'gate_locked_no_access',
+  'unsafe_conditions',
+])
+
+export const cancelReason = pgEnum('cancel_reason', [
+  'customer_canceled_service',
+  'scheduling_error',
+  'crew_unavailable',
+  'duplicate',
+  'converted_to_different_service',
+])
+
+export const visits = pgTable(
+  'visits',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+
+    // `restrict`: a completed visit is a financial and legal record. Deleting a property
+    // must never cascade away the history that proves work was done and billed.
+    propertyId: uuid('property_id')
+      .notNull()
+      .references(() => properties.id, { onDelete: 'restrict', onUpdate: 'cascade' }),
+
+    divisionId: uuid('division_id')
+      .notNull()
+      .references(() => divisions.id, { onDelete: 'restrict', onUpdate: 'cascade' }),
+
+    // Nullable and, for now, unconstrained: recurrence is not in Slice 1, so there is no
+    // `agreements` table to point at yet. Every row is null until TURF-0xx creates that
+    // table, at which point `add constraint … foreign key` is a non-destructive ALTER —
+    // no backfill, nothing to rewrite. Null also stays correct permanently for one-offs
+    // (cleanups, special projects), which never have an agreement.
+    agreementId: uuid('agreement_id'),
+
+    // Same additive reasoning as agreement_id: billing is a later slice. Non-null here
+    // will mean "already on an invoice", which is what blocks edits to revenue.
+    invoiceId: uuid('invoice_id'),
+
+    serviceType: serviceType('service_type').notNull(),
+
+    // A calendar date, not a timestamptz: a visit is scheduled for "Tuesday", not for
+    // 09:00Z. Storing an instant would shift the day across DST and make the route sheet
+    // wrong twice a year.
+    scheduledDate: date('scheduled_date').notNull(),
+
+    status: visitStatus('status').notNull().default('scheduled'),
+
+    // Crew is free text in Slice 1 per TURF-004; the crew table and its FK arrive with
+    // equipment/assignment in Slice 2. The column name stays the same, so that is an
+    // additive change.
+    assignedCrew: text('assigned_crew'),
+
+    // Foreman-recorded, to the nearest few minutes, often at end of route. Deliberately
+    // NOT per-worker punch in/out — that is enterprise construction ceremony this trade
+    // does not run (§2). Required on a snow visit for slip-and-fall defence.
+    arrivalAt: timestamp('arrival_at', { withTimezone: true }),
+    arrivalSource: timestampSource('arrival_source'),
+    departureAt: timestamp('departure_at', { withTimezone: true }),
+    departureSource: timestampSource('departure_source'),
+
+    // (departure - arrival) x crew size, stored rather than derived because the foreman
+    // must be able to override it for breaks or cross-crew help.
+    laborHours: numeric('labor_hours', { precision: 6, scale: 2 }),
+
+    equipmentUsed: text('equipment_used'),
+
+    // Integer cents, never float. Nullable on purpose: a seasonal flat snow contract bills
+    // the season, so an individual push legitimately generates no separate revenue — which
+    // is different from "we forgot to enter it".
+    revenueCents: integer('revenue_cents'),
+
+    // Office-entered or derived once per-worker pay rates exist. Office-only, never shown
+    // on a crew screen (CLAUDE.md).
+    laborCostCents: integer('labor_cost_cents'),
+
+    // "accumulation" is the trade term (§7). Snow only — it decides billing on a per-inch
+    // tiered contract, so it is measured, not estimated.
+    accumulationInches: numeric('accumulation_inches', { precision: 4, scale: 1 }),
+
+    // Interim text capture: mowing uses no billable materials, but snow always does (salt)
+    // and treatment/landscape usually do. Structured line items (material FK, quantity)
+    // are a later, additive table; a nullable text column plus the two cost columns keeps
+    // "50 lbs salt — $8 cost, $35 billed" recordable today without guessing that schema.
+    materialsUsed: text('materials_used'),
+    materialsCostCents: integer('materials_cost_cents'),
+    materialsBilledCents: integer('materials_billed_cents'),
+
+    crewNote: text('crew_note'),
+
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+
+    skipReason: skipReason('skip_reason'),
+    skipNote: text('skip_note'),
+
+    // Only meaningful on a skipped visit. Rain is not billable; a locked gate that is the
+    // customer's fault is. The check constraint below pins the reasons that can never bill.
+    isBillable: boolean('is_billable'),
+
+    // FK to the replacement visit, not a bare date, so the rain-delay chain
+    // (skipped Aug 5 → completed Aug 8) is traceable. `set null` on delete: losing the
+    // pointer is acceptable, losing the skipped visit is not.
+    rescheduledToVisitId: uuid('rescheduled_to_visit_id').references(
+      (): import('drizzle-orm/pg-core').AnyPgColumn => visits.id,
+      { onDelete: 'set null' },
+    ),
+
+    cancelReason: cancelReason('cancel_reason'),
+    cancelNote: text('cancel_note'),
+    // No FK yet: Better Auth owns the users table and it lands in TURF-011. Adding the
+    // constraint later is additive because every row is null until then.
+    canceledByUserId: uuid('canceled_by_user_id'),
+    canceledAt: timestamp('canceled_at', { withTimezone: true }),
+
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+
+    // Soft delete. A completed visit is a record, not a row to discard: it may already be
+    // invoiced and it is the evidence behind every job-costing number.
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [
+    // FK index. Serves: select … from visits where property_id = $1 and deleted_at is null
+    // order by scheduled_date desc (the visit activity feed on property detail, TURF-006).
+    index('visits_property_date_idx').on(t.propertyId, t.deletedAt, t.scheduledDate.desc()),
+
+    // Serves the day's work, the single most-run query in the app:
+    // … where scheduled_date = $1 and status = 'scheduled' and deleted_at is null.
+    index('visits_schedule_idx').on(t.scheduledDate, t.status, t.deletedAt),
+
+    // FK index. Serves: … where division_id = $1 and scheduled_date between $2 and $3
+    // (per-division revenue and volume reporting).
+    index('visits_division_idx').on(t.divisionId, t.scheduledDate),
+
+    // FK index, and serves: … where agreement_id = $1 order by scheduled_date
+    // (an agreement's generated visits, once recurrence ships). Partial — every row is
+    // null in Slice 1, so a full index would be pure write cost.
+    index('visits_agreement_idx')
+      .on(t.agreementId, t.scheduledDate)
+      .where(sql`${t.agreementId} is not null`),
+
+    // FK index, and serves the unbilled-work queue:
+    // … where invoice_id is null and status = 'complete'.
+    index('visits_invoice_idx').on(t.invoiceId).where(sql`${t.invoiceId} is not null`),
+
+    // FK index for the reschedule chain lookup.
+    index('visits_rescheduled_to_idx')
+      .on(t.rescheduledToVisitId)
+      .where(sql`${t.rescheduledToVisitId} is not null`),
+
+    // Serves: … where status = 'in_progress' (the office "who is on site now" view) and
+    // the crew's own open-visit lookup.
+    index('visits_status_idx').on(t.status, t.deletedAt),
+
+    // Serves: … where skip_reason is not null and scheduled_date between $1 and $2
+    // (the rain-day / skip-reason report, §1 — the reason enum exists for this query).
+    index('visits_skip_reason_idx')
+      .on(t.skipReason, t.scheduledDate)
+      .where(sql`${t.skipReason} is not null`),
+
+    // `duplicate` is a real cancel reason, so two visits on one date are legal and this is
+    // deliberately NOT a unique constraint on (property, date, service_type).
+
+    check(
+      'visits_labor_hours_positive',
+      sql`${t.laborHours} is null or ${t.laborHours} > 0`,
+    ),
+
+    // A departure before arrival is always a typo and would produce negative labor hours,
+    // which silently corrupts revenue-per-hour for the whole crew that week.
+    check(
+      'visits_arrival_before_departure',
+      sql`${t.arrivalAt} is null or ${t.departureAt} is null or ${t.arrivalAt} <= ${t.departureAt}`,
+    ),
+
+    // A timestamp without its source cannot be audited once geofencing writes here too.
+    check(
+      'visits_arrival_source_present',
+      sql`(${t.arrivalAt} is null) = (${t.arrivalSource} is null)`,
+    ),
+    check(
+      'visits_departure_source_present',
+      sql`(${t.departureAt} is null) = (${t.departureSource} is null)`,
+    ),
+
+    // Job costing is the point of the system: a visit cannot reach `complete` without the
+    // who/when/how-long that every downstream analysis divides by.
+    check(
+      'visits_complete_requires_costing',
+      sql`${t.status} <> 'complete' or (
+            ${t.arrivalAt} is not null
+        and ${t.departureAt} is not null
+        and ${t.laborHours} is not null
+        and ${t.assignedCrew} is not null
+        and ${t.completedAt} is not null
+      )`,
+    ),
+
+    // The reason is what makes `skipped` honest. Without it crews mark rain-outs
+    // `complete` to avoid friction and the costing data is worthless (§1).
+    check(
+      'visits_skipped_requires_reason',
+      sql`${t.status} <> 'skipped' or (${t.skipReason} is not null and ${t.isBillable} is not null)`,
+    ),
+
+    // These four reasons are never billable under any agreement in this trade — billing a
+    // customer for our own equipment failure or for rain loses the account.
+    check(
+      'visits_never_billable_skip_reasons',
+      sql`${t.skipReason} is null
+          or ${t.skipReason} not in ('rain', 'snow_below_trigger', 'equipment_failure', 'unsafe_conditions')
+          or ${t.isBillable} = false`,
+    ),
+
+    check(
+      'visits_canceled_requires_reason',
+      sql`${t.status} <> 'canceled' or (${t.cancelReason} is not null and ${t.canceledAt} is not null)`,
+    ),
+
+    // Reason columns belong only to the state that produced them; a skipped visit carrying
+    // a cancel reason means the transition logic was bypassed.
+    check(
+      'visits_skip_fields_only_when_skipped',
+      sql`${t.status} = 'skipped' or (${t.skipReason} is null and ${t.skipNote} is null)`,
+    ),
+    check(
+      'visits_cancel_fields_only_when_canceled',
+      sql`${t.status} = 'canceled' or (${t.cancelReason} is null and ${t.cancelNote} is null and ${t.canceledAt} is null)`,
+    ),
+
+    // Accumulation only means something for snow, and a snow visit with 0" recorded is a
+    // below-trigger skip, not a push.
+    check(
+      'visits_accumulation_snow_only',
+      sql`${t.accumulationInches} is null or (${t.serviceType} = 'snow' and ${t.accumulationInches} >= 0)`,
+    ),
+
+    // Money is unsigned here: a credit belongs on an invoice, not on a visit record.
+    check('visits_revenue_non_negative', sql`${t.revenueCents} is null or ${t.revenueCents} >= 0`),
+    check(
+      'visits_labor_cost_non_negative',
+      sql`${t.laborCostCents} is null or ${t.laborCostCents} >= 0`,
+    ),
+    check(
+      'visits_materials_cost_non_negative',
+      sql`${t.materialsCostCents} is null or ${t.materialsCostCents} >= 0`,
+    ),
+    check(
+      'visits_materials_billed_non_negative',
+      sql`${t.materialsBilledCents} is null or ${t.materialsBilledCents} >= 0`,
+    ),
+
+    check('visits_no_self_reschedule', sql`${t.rescheduledToVisitId} <> ${t.id} or ${t.rescheduledToVisitId} is null`),
+  ],
+)
+
+// Cross-crew help is PER VISIT, not per property (§3). Recording it on the property would
+// lose the time series that answers "did Crew 1's help make Crew 2 more efficient over
+// time" and "is Crew 1 finishing early because their route is too light".
+export const visitCrewAssists = pgTable(
+  'visit_crew_assists',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+
+    // `cascade`: an assist row has no meaning without its visit, and it is not itself a
+    // financial record — the visit it hangs off is.
+    visitId: uuid('visit_id')
+      .notNull()
+      .references(() => visits.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+
+    // Text for the same reason as visits.assigned_crew: the crew table is Slice 2.
+    assistingCrew: text('assisting_crew').notNull(),
+
+    // Nullable: sometimes the office only knows that Crew 1 helped, not for how long, and
+    // recording the help without the hours is still worth more than recording nothing.
+    // When present it counts AGAINST the assisting crew's revenue-per-hour and reduces the
+    // labor cost attributed to the primary crew.
+    laborHours: numeric('labor_hours', { precision: 6, scale: 2 }),
+
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // FK index. Serves: select … from visit_crew_assists where visit_id = $1
+    // (rendering the assisting crews on visit detail).
+    index('visit_crew_assists_visit_idx').on(t.visitId),
+
+    // Serves: … where assisting_crew = $1 (per-crew assisting-hours totals, office-only).
+    index('visit_crew_assists_crew_idx').on(t.assistingCrew),
+
+    // One row per crew per visit — a second row would double-count that crew's hours in
+    // every profitability figure.
+    unique('visit_crew_assists_visit_crew_unique').on(t.visitId, t.assistingCrew),
+
+    check(
+      'visit_crew_assists_hours_positive',
+      sql`${t.laborHours} is null or ${t.laborHours} > 0`,
+    ),
+  ],
+)
+
+// TURF-003 requires every transition logged with timestamp and actor. Kept as an append-only
+// side table rather than columns on `visits` because a visit has one current status but an
+// unbounded number of transitions, and because "who marked this complete" is the first
+// question asked when a costing number looks wrong.
+export const visitStatusEvents = pgTable(
+  'visit_status_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+
+    // `cascade` is safe only because visits are soft-deleted; a hard delete of a visit is
+    // an administrative act that should take its audit trail with it.
+    visitId: uuid('visit_id')
+      .notNull()
+      .references(() => visits.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+
+    // Null when the visit was created, since there is no prior state to move out of.
+    fromStatus: visitStatus('from_status'),
+    toStatus: visitStatus('to_status').notNull(),
+
+    // No FK until Better Auth owns the users table (TURF-011). Nullable because a
+    // system-generated transition has no human actor.
+    actorUserId: uuid('actor_user_id'),
+
+    // Idempotency key for field mutations (ADR-0003 §3): a crew member tapping "Complete"
+    // five times at a spinner must produce one transition, not five.
+    idempotencyKey: text('idempotency_key'),
+
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // FK index. Serves: select … from visit_status_events where visit_id = $1
+    // order by occurred_at (the visit's audit timeline).
+    index('visit_status_events_visit_idx').on(t.visitId, t.occurredAt),
+
+    unique('visit_status_events_idempotency_unique').on(t.visitId, t.idempotencyKey),
+
+    check('visit_status_events_no_self_transition', sql`${t.fromStatus} is distinct from ${t.toStatus}`),
+  ],
+)

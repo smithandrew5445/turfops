@@ -13,3 +13,5 @@ test-results/
 next-env.d.ts
 .vercel
 *.tsbuildinfo
+.turfops/notes.log
+.turfops/agents.tsv
