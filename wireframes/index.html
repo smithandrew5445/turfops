@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TurfOps — Wireframes</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 text-slate-900">
+<div class="mx-auto max-w-3xl px-6 py-12">
+  <h1 class="text-2xl font-semibold">TurfOps — Wireframes</h1>
+  <p class="mt-2 text-slate-600">Field-service management for a lawncare, landscape, and snow-removal operation.</p>
+
+  <div class="mt-6 rounded border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+    <strong>The problem being solved:</strong> today the same job's information lives in three
+    places — scope of work in Word, money in QuickBooks, property details on paper in the truck.
+    Nothing reconciles. This app makes one durable record per property that carries scope, custom
+    details, service history, and money in a single thread: quote → scheduled work → completed
+    work → invoice, where each stage inherits from the last instead of being retyped.
+  </div>
+
+  <h2 class="mt-8 text-sm font-semibold uppercase tracking-wide text-slate-500">Hero screens — styled</h2>
+  <ul class="mt-3 space-y-2">
+    <li><a class="block rounded border border-slate-300 bg-white p-3 hover:border-slate-500" href="property.html">
+      <span class="font-medium">Property record</span>
+      <span class="block text-sm text-slate-600">The centerpiece. Custom details, service history, quotes, and invoices in one view.</span></a></li>
+    <li><a class="block rounded border border-slate-300 bg-white p-3 hover:border-slate-500" href="quote.html">
+      <span class="font-medium">Quote builder</span>
+      <span class="block text-sm text-slate-600">Catalog line items, materials + labor + drive time + disposal, PDF preview.</span></a></li>
+    <li><a class="block rounded border border-slate-300 bg-white p-3 hover:border-slate-500" href="route.html">
+      <span class="font-medium">Today's route</span>
+      <span class="block text-sm text-slate-600">Office view. Drag to sequence; the order sticks week over week.</span></a></li>
+    <li><a class="block rounded border border-slate-300 bg-white p-3 hover:border-slate-500" href="field.html">
+      <span class="font-medium">Field job view — phone</span>
+      <span class="block text-sm text-slate-600">Gloved, one-handed, two taps to complete. Open this one on a phone.</span></a></li>
+    <li><a class="block rounded border border-slate-300 bg-white p-3 hover:border-slate-500" href="field-tablet.html">
+      <span class="font-medium">Field job view — tablet</span>
+      <span class="block text-sm text-slate-600">Handheld, works portrait or landscape. Actions at the bottom; route pane appears when landscape.</span></a></li>
+    <li><a class="block rounded border border-slate-300 bg-white p-3 hover:border-slate-500" href="calculator.html">
+      <span class="font-medium">Estimate calculator — internal</span>
+      <span class="block text-sm text-slate-600">Material quantities with cost, margin, and labor. Pushes straight into a quote.</span></a></li>
+    <li><a class="block rounded border border-emerald-400 bg-emerald-50 p-3 hover:border-emerald-600" href="calculator-public.html">
+      <span class="font-medium">Estimate calculator — public</span>
+      <span class="block text-sm text-slate-700">Customer-facing on the marketing site. Same engine, no cost or margin exposed. Doubles as lead capture.</span></a></li>
+  </ul>
+
+  <div class="mt-4 rounded border border-slate-300 bg-white p-4 text-sm text-slate-700">
+    <strong>Note on the calculators:</strong> mulch and topsoil sell by <em>volume</em> (cubic yards) while
+    decorative rock and gravel sell by <em>weight</em> (tons). One calculator with two output units — a
+    single "yards" output would leave customers badly under-ordering stone.
+  </div>
+
+  <h2 class="mt-8 text-sm font-semibold uppercase tracking-wide text-slate-500">Supporting screens — gray-box</h2>
+  <ul class="mt-3 space-y-2">
+    <li><a class="block rounded border border-slate-300 bg-white p-3 hover:border-slate-500" href="board.html">Schedule board — week view by division</a></li>
+    <li><a class="block rounded border border-slate-300 bg-white p-3 hover:border-slate-500" href="customers.html">Customer list</a></li>
+    <li><a class="block rounded border border-slate-300 bg-white p-3 hover:border-slate-500" href="invoices.html">Invoice list — with QuickBooks sync status</a></li>
+    <li><a class="block rounded border border-slate-300 bg-white p-3 hover:border-slate-500" href="invoice-detail.html">Invoice detail — including failed-sync state</a></li>
+    <li><a class="block rounded border border-slate-300 bg-white p-3 hover:border-slate-500" href="settings.html">Settings — divisions and service catalog</a></li>
+  </ul>
+
+  <p class="mt-8 text-sm text-slate-500">
+    Static HTML + Tailwind. Clickable, responsive, no backend. Demo data is representative, not real.
+    Money is QuickBooks-sourced: this app drafts and pushes invoices; QuickBooks sends them and owns payment status.
+  </p>
+</div>
+</body>
+</html>

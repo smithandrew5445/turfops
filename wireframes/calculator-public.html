@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Material Calculator — Hollen Outdoor</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<!-- PUBLIC, customer-facing. No login. No cost, no margin, no labor rates.
+     Goal: confidence in quantity and price, then a low-friction lead. -->
+<body class="bg-white text-slate-900">
+
+<header class="border-b border-slate-200">
+  <div class="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
+    <span class="font-semibold">Hollen Outdoor Services</span>
+    <nav class="hidden gap-4 text-sm text-slate-600 sm:flex">
+      <a href="#" class="hover:text-slate-900">Services</a>
+      <a href="#" class="hover:text-slate-900">Calculators</a>
+      <a href="#" class="hover:text-slate-900">Contact</a>
+    </nav>
+    <a href="calculator.html" class="rounded border border-slate-300 px-2 py-1 text-xs text-slate-500">← internal view</a>
+  </div>
+</header>
+
+<div class="mx-auto max-w-5xl px-4 py-10">
+  <div class="mx-auto max-w-2xl text-center">
+    <h1 class="text-3xl font-bold">How much mulch do I need?</h1>
+    <p class="mt-2 text-slate-600">
+      Measure your beds, pick a depth, and see exactly how much material to order and what it costs.
+      No email required.
+    </p>
+  </div>
+
+  <div class="mt-8 grid gap-6 lg:grid-cols-5">
+
+    <!-- Inputs: simplified vs internal -->
+    <div class="lg:col-span-3">
+      <div class="rounded-lg border border-slate-200 p-5">
+
+        <label class="block">
+          <span class="text-sm font-medium">What are you filling?</span>
+          <select class="mt-1.5 w-full rounded border border-slate-300 px-3 py-2.5">
+            <option selected>Mulch — sold by the cubic yard</option>
+            <option>Decorative rock — sold by the ton</option>
+            <option>Topsoil — sold by the cubic yard</option>
+          </select>
+        </label>
+
+        <div class="mt-5">
+          <span class="text-sm font-medium">Your beds</span>
+          <p class="text-xs text-slate-500">Rough measurements are fine — we'll confirm on site.</p>
+
+          <div class="mt-2 space-y-2">
+            <div class="flex items-end gap-2 rounded border border-slate-200 bg-slate-50 p-3">
+              <label class="flex-1"><span class="text-xs text-slate-500">Length (ft)</span>
+                <input value="24" class="mt-1 w-full rounded border border-slate-300 px-2 py-2"></label>
+              <span class="pb-2.5 text-slate-400">×</span>
+              <label class="flex-1"><span class="text-xs text-slate-500">Width (ft)</span>
+                <input value="6" class="mt-1 w-full rounded border border-slate-300 px-2 py-2"></label>
+              <button class="pb-2.5 text-xs text-slate-400 hover:text-slate-600">Remove</button>
+            </div>
+            <div class="flex items-end gap-2 rounded border border-slate-200 bg-slate-50 p-3">
+              <label class="flex-1"><span class="text-xs text-slate-500">Length (ft)</span>
+                <input value="38" class="mt-1 w-full rounded border border-slate-300 px-2 py-2"></label>
+              <span class="pb-2.5 text-slate-400">×</span>
+              <label class="flex-1"><span class="text-xs text-slate-500">Width (ft)</span>
+                <input value="4" class="mt-1 w-full rounded border border-slate-300 px-2 py-2"></label>
+              <button class="pb-2.5 text-xs text-slate-400 hover:text-slate-600">Remove</button>
+            </div>
+          </div>
+          <button class="mt-2 w-full rounded border border-dashed border-slate-300 py-2 text-sm text-slate-600 hover:bg-slate-50">+ Add another bed</button>
+        </div>
+
+        <div class="mt-5">
+          <span class="text-sm font-medium">How deep?</span>
+          <div class="mt-2 grid gap-2 sm:grid-cols-3">
+            <label class="cursor-pointer rounded border border-slate-300 p-3 text-center hover:border-slate-500">
+              <input type="radio" name="d" class="sr-only">
+              <span class="block font-semibold">2″</span>
+              <span class="block text-xs text-slate-500">Freshening up</span>
+            </label>
+            <label class="cursor-pointer rounded border-2 border-emerald-600 bg-emerald-50 p-3 text-center">
+              <input type="radio" name="d" checked class="sr-only">
+              <span class="block font-semibold">3″</span>
+              <span class="block text-xs text-emerald-800">Most common</span>
+            </label>
+            <label class="cursor-pointer rounded border border-slate-300 p-3 text-center hover:border-slate-500">
+              <input type="radio" name="d" class="sr-only">
+              <span class="block font-semibold">4″</span>
+              <span class="block text-xs text-slate-500">New beds, weed control</span>
+            </label>
+          </div>
+        </div>
+
+        <label class="mt-5 block">
+          <span class="text-sm font-medium">Material</span>
+          <select class="mt-1.5 w-full rounded border border-slate-300 px-3 py-2.5">
+            <option>Shredded hardwood — $62/yd</option>
+            <option>Dyed black — $68/yd</option>
+            <option>Dyed brown — $68/yd</option>
+            <option>Cedar — $79/yd</option>
+          </select>
+        </label>
+      </div>
+    </div>
+
+    <!-- Result: quantity + price only -->
+    <div class="lg:col-span-2">
+      <div class="rounded-lg border-2 border-emerald-600 bg-emerald-50 p-5">
+        <p class="text-sm font-medium text-emerald-900">You'll need about</p>
+        <p class="mt-1 text-4xl font-bold text-emerald-950">3 cubic yards</p>
+        <p class="mt-1 text-sm text-emerald-900">covering 296 sq ft at 3 inches deep</p>
+
+        <div class="mt-4 border-t border-emerald-200 pt-4">
+          <div class="flex items-baseline justify-between">
+            <span class="text-sm text-emerald-900">Material delivered</span>
+            <span class="text-xl font-bold text-emerald-950">$186</span>
+          </div>
+          <p class="mt-1 text-xs text-emerald-800">
+            Delivery included within 15 miles. 3 yd minimum for bulk — you're right at it.
+          </p>
+        </div>
+
+        <div class="mt-4 border-t border-emerald-200 pt-4">
+          <p class="text-sm font-medium text-emerald-900">Want us to install it?</p>
+          <p class="text-xs text-emerald-800">Includes bed edging, weed pull, spreading, and cleanup.</p>
+          <p class="mt-1 text-lg font-bold text-emerald-950">$383 installed</p>
+        </div>
+      </div>
+
+      <!-- Lead capture, low friction, after value delivered -->
+      <div class="mt-4 rounded-lg border border-slate-200 p-5">
+        <p class="font-semibold">Get this as a written quote</p>
+        <p class="mt-1 text-sm text-slate-600">We'll confirm measurements and send a firm price. No obligation.</p>
+        <input placeholder="Email or phone" class="mt-3 w-full rounded border border-slate-300 px-3 py-2.5">
+        <input placeholder="Property address" class="mt-2 w-full rounded border border-slate-300 px-3 py-2.5">
+        <button class="mt-3 w-full rounded bg-emerald-700 py-2.5 font-semibold text-white hover:bg-emerald-800">
+          Send me this quote
+        </button>
+        <p class="mt-2 text-center text-xs text-slate-500">Or call (317) 555-0100</p>
+      </div>
+
+      <p class="mt-3 text-xs text-slate-500">
+        Estimates are based on the measurements you entered and include a 10% waste allowance.
+        Final pricing confirmed after an on-site look.
+      </p>
+    </div>
+  </div>
+
+  <!-- Cross-sell to the other public calculators -->
+  <div class="mt-12 border-t border-slate-200 pt-8">
+    <h2 class="text-lg font-semibold">Other calculators</h2>
+    <div class="mt-3 grid gap-3 sm:grid-cols-3">
+      <div class="rounded-lg border border-slate-200 p-4">
+        <p class="font-medium">Decorative rock</p>
+        <p class="mt-1 text-sm text-slate-600">Sold by the <strong>ton</strong>, not the yard — we do the conversion for you.</p>
+      </div>
+      <div class="rounded-lg border border-slate-200 p-4">
+        <p class="font-medium">Topsoil &amp; fill</p>
+        <p class="mt-1 text-sm text-slate-600">Leveling low spots or building a new bed.</p>
+      </div>
+      <div class="rounded-lg border border-slate-200 p-4">
+        <p class="font-medium">Sod</p>
+        <p class="mt-1 text-sm text-slate-600">Rolls needed, plus how much to order for cuts and waste.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<footer class="mt-8 border-t border-slate-200 py-6 text-center text-xs text-slate-500">
+  Same calculation engine as our internal estimating tool — the numbers you see are the numbers we use.
+</footer>
+</body>
+</html>

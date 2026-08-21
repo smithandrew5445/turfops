@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field — TurfOps</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<!-- Field view: high contrast for sunlight, 48px+ targets for gloves, thumb-reachable actions. -->
+<body class="bg-slate-900 text-white">
+
+<div class="mx-auto max-w-md pb-32">
+
+  <!-- Offline banner: honest sync state, never a silent failure -->
+  <div class="bg-amber-500 px-4 py-2 text-center text-sm font-semibold text-amber-950">
+    Offline — 2 updates queued, will sync
+  </div>
+
+  <header class="border-b border-slate-700 px-4 py-3">
+    <div class="flex items-center justify-between">
+      <div>
+        <p class="text-xs uppercase tracking-wide text-slate-400">Thursday · Crew A</p>
+        <p class="text-lg font-bold">Stop 3 of 9</p>
+      </div>
+      <div class="flex gap-2">
+        <a href="field-tablet.html" class="rounded bg-slate-800 px-3 py-2 text-sm text-slate-300">Tablet</a>
+        <a href="route.html" class="rounded bg-slate-800 px-3 py-2 text-sm text-slate-300">Route</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Current job -->
+  <main class="px-4 py-4">
+    <div class="rounded-lg border-2 border-emerald-500 bg-slate-800 p-4">
+      <span class="rounded bg-emerald-500 px-2 py-0.5 text-xs font-bold uppercase text-emerald-950">Lawncare</span>
+      <h1 class="mt-2 text-2xl font-bold leading-tight">1418 Kestrel Ridge Ln</h1>
+      <p class="text-slate-300">Westfield · Mowing · 45 min est.</p>
+      <p class="mt-1 text-sm text-emerald-400 font-semibold">Started 9:12am · running 12 min</p>
+
+      <a href="#" class="mt-4 flex min-h-[56px] items-center justify-center rounded-lg bg-slate-700 text-lg font-bold">
+        Navigate here
+      </a>
+    </div>
+
+    <!-- The paper-in-the-truck replacement, on the phone -->
+    <div class="mt-4 rounded-lg border-2 border-amber-400 bg-amber-100 p-4 text-amber-950">
+      <p class="text-xs font-bold uppercase tracking-wide text-amber-800">Standing notes — read every visit</p>
+      <ul class="mt-2 space-y-2 text-base font-medium leading-snug">
+        <li>• <strong>Gate code 4417.</strong> Latch sticks — lift, don't pull.</li>
+        <li>• Two dogs — confirm inside before opening gate.</li>
+        <li>• Don't blow clippings toward the pool.</li>
+        <li>• Bag clippings Apr–Jun. Mulch after.</li>
+      </ul>
+    </div>
+
+    <!-- Presets, not typing -->
+    <div class="mt-4">
+      <p class="text-sm font-semibold text-slate-400">Add a note</p>
+      <div class="mt-2 grid grid-cols-2 gap-2">
+        <button class="min-h-[52px] rounded-lg bg-slate-800 px-2 text-base font-semibold">Extra trimming</button>
+        <button class="min-h-[52px] rounded-lg bg-slate-800 px-2 text-base font-semibold">Turf issue</button>
+        <button class="min-h-[52px] rounded-lg bg-slate-800 px-2 text-base font-semibold">Irrigation issue</button>
+        <button class="min-h-[52px] rounded-lg bg-slate-800 px-2 text-base font-semibold">Debris hauled</button>
+      </div>
+      <div class="mt-2 grid grid-cols-2 gap-2">
+        <button class="min-h-[52px] rounded-lg border-2 border-slate-600 text-base font-semibold">📷 Photo</button>
+        <button class="min-h-[52px] rounded-lg border-2 border-slate-600 text-base font-semibold">🎤 Voice note</button>
+      </div>
+    </div>
+
+    <!-- Up next -->
+    <div class="mt-6">
+      <p class="text-sm font-semibold text-slate-400">Up next</p>
+      <ul class="mt-2 space-y-2">
+        <li class="flex min-h-[56px] items-center gap-3 rounded-lg bg-slate-800 px-3">
+          <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-700 text-sm font-bold">4</span>
+          <div class="min-w-0 flex-1">
+            <p class="truncate font-semibold">418 Ridgeway Dr</p>
+            <p class="truncate text-sm text-slate-400">Mowing · 2 min away</p>
+          </div>
+        </li>
+        <li class="flex min-h-[56px] items-center gap-3 rounded-lg bg-violet-900 px-3">
+          <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-violet-700 text-sm font-bold">5</span>
+          <div class="min-w-0 flex-1">
+            <p class="truncate font-semibold">1102 Braeburn Ct</p>
+            <p class="truncate text-sm text-violet-300">Mulch install · 3.5 hr</p>
+          </div>
+        </li>
+      </ul>
+    </div>
+
+    <p class="mt-6 text-center text-xs text-slate-500">
+      No pricing shown in field view — crew role can't read customer financials.
+    </p>
+  </main>
+
+  <!-- Thumb zone: the two taps that matter -->
+  <div class="fixed inset-x-0 bottom-0 mx-auto max-w-md border-t border-slate-700 bg-slate-900 p-3">
+    <div class="flex gap-2">
+      <button class="min-h-[64px] flex-1 rounded-lg bg-emerald-500 text-lg font-bold text-emerald-950">
+        Complete
+      </button>
+      <button class="min-h-[64px] w-28 rounded-lg border-2 border-amber-400 text-base font-bold text-amber-400">
+        Skip
+      </button>
+    </div>
+    <p class="mt-1.5 text-center text-xs text-slate-500">Works offline — queues and syncs later</p>
+  </div>
+</div>
+</body>
+</html>

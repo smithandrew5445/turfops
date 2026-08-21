@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field (tablet) — TurfOps</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<!-- Tablet field view. HANDHELD, not mounted — so:
+     - Actions live in a fixed bottom bar, thumb-reachable when held in two hands.
+     - Works in BOTH orientations: portrait = single column, landscape = two panes.
+       (Route pane is hidden in portrait; reachable via the Route button.)
+     - Type is larger than the phone view throughout; nothing relies on a wide viewport. -->
+<body class="bg-slate-900 text-white">
+
+<!-- Offline state: honest, never silent -->
+<div class="bg-amber-500 px-4 py-2.5 text-center text-base font-bold text-amber-950">
+  Offline — 2 updates queued, will sync when back in range
+</div>
+
+<header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700 px-5 py-3">
+  <div>
+    <p class="text-xs uppercase tracking-wide text-slate-400">Thursday, Aug 20 · Crew A</p>
+    <p class="text-xl font-bold">Stop 3 of 9 · 6 left</p>
+  </div>
+  <div class="flex items-center gap-3">
+    <div class="text-right">
+      <p class="text-xs text-slate-400">On pace</p>
+      <p class="text-lg font-bold text-emerald-400">+8 min</p>
+    </div>
+    <!-- Route toggle matters in portrait, where the left pane is hidden -->
+    <button class="min-h-[48px] rounded-lg bg-slate-800 px-4 text-base font-semibold text-slate-200 landscape:hidden">
+      Route
+    </button>
+    <a href="field.html" class="min-h-[48px] rounded-lg bg-slate-800 px-4 py-3 text-sm text-slate-300">Phone view</a>
+  </div>
+</header>
+
+<!-- Two panes in landscape, single column in portrait -->
+<div class="flex pb-28">
+
+  <!-- Route pane: visible in landscape only -->
+  <aside class="hidden w-72 shrink-0 border-r border-slate-700 bg-slate-950 landscape:block lg:w-80">
+    <p class="px-4 py-2.5 text-xs font-bold uppercase tracking-wide text-slate-500">Today's route</p>
+    <ol class="space-y-1 px-2 pb-4">
+      <li class="flex min-h-[60px] items-center gap-2.5 rounded-lg px-2.5 opacity-50">
+        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-bold">✓</span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate font-semibold">218 Locust Ln</p>
+          <p class="truncate text-xs text-slate-400">Mowing · 8:14am</p>
+        </div>
+      </li>
+      <li class="flex min-h-[60px] items-center gap-2.5 rounded-lg px-2.5 opacity-50">
+        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-bold">✓</span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate font-semibold">224 Locust Ln</p>
+          <p class="truncate text-xs text-slate-400">Mowing · 8:52am</p>
+        </div>
+      </li>
+      <li class="flex min-h-[68px] items-center gap-2.5 rounded-lg border-2 border-emerald-500 bg-slate-800 px-2.5">
+        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-sm font-bold text-emerald-950">3</span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate font-bold">1418 Kestrel Ridge Ln</p>
+          <p class="truncate text-xs text-emerald-400">In progress · 12 min</p>
+        </div>
+      </li>
+      <li class="flex min-h-[60px] items-center gap-2.5 rounded-lg bg-slate-800 px-2.5">
+        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-700 text-sm font-bold">4</span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate font-semibold">418 Ridgeway Dr</p>
+          <p class="truncate text-xs text-slate-400">Mowing · 2 min away</p>
+        </div>
+      </li>
+      <li class="flex min-h-[60px] items-center gap-2.5 rounded-lg bg-violet-900 px-2.5">
+        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-violet-700 text-sm font-bold">5</span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate font-semibold">1102 Braeburn Ct</p>
+          <p class="truncate text-xs text-violet-300">Mulch install · 3.5 hr</p>
+        </div>
+      </li>
+      <li class="flex min-h-[60px] items-center gap-2.5 rounded-lg bg-slate-800 px-2.5">
+        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-700 text-sm font-bold">6</span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate font-semibold">85 Wheeler Rd</p>
+          <p class="truncate text-xs text-slate-400">Mowing · 14 min drive</p>
+        </div>
+      </li>
+      <li class="flex min-h-[60px] items-center gap-2.5 rounded-lg border border-amber-500 bg-amber-950 px-2.5">
+        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-500 text-sm font-bold text-amber-950">7</span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate font-semibold text-amber-200">91 Wheeler Rd</p>
+          <p class="truncate text-xs text-amber-400">Skipped — standing water</p>
+        </div>
+      </li>
+      <li class="flex min-h-[60px] items-center gap-2.5 rounded-lg bg-slate-800 px-2.5">
+        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-700 text-sm font-bold">8</span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate font-semibold">7 Kestrel Way</p>
+          <p class="truncate text-xs text-slate-400">Mowing + trim · 45 min</p>
+        </div>
+      </li>
+      <li class="flex min-h-[60px] items-center gap-2.5 rounded-lg bg-slate-800 px-2.5">
+        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-700 text-sm font-bold">9</span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate font-semibold">15 Kestrel Way</p>
+          <p class="truncate text-xs text-slate-400">Mowing · 30 min</p>
+        </div>
+      </li>
+    </ol>
+  </aside>
+
+  <!-- Current job -->
+  <main class="min-w-0 flex-1 p-5">
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <span class="rounded bg-emerald-500 px-2 py-0.5 text-sm font-bold uppercase text-emerald-950">Lawncare</span>
+        <h1 class="mt-2 text-3xl font-bold leading-tight">1418 Kestrel Ridge Ln</h1>
+        <p class="text-lg text-slate-300">Westfield · Mowing · 45 min est.</p>
+        <p class="mt-1 font-semibold text-emerald-400">Started 9:12am · running 12 min</p>
+      </div>
+      <a href="#" class="flex min-h-[56px] items-center rounded-lg bg-slate-700 px-6 text-lg font-bold">Navigate</a>
+    </div>
+
+    <!-- Stacks in portrait, side by side only when genuinely wide -->
+    <div class="mt-5 grid gap-4 xl:grid-cols-2">
+
+      <!-- The paper-in-the-truck replacement -->
+      <div class="rounded-lg border-2 border-amber-400 bg-amber-100 p-4 text-amber-950">
+        <p class="text-sm font-bold uppercase tracking-wide text-amber-800">Standing notes — read every visit</p>
+        <ul class="mt-2 space-y-2 text-lg font-medium leading-snug">
+          <li>• <strong>Gate code 4417.</strong> Latch sticks — lift, don't pull.</li>
+          <li>• Two dogs — confirm inside before opening gate.</li>
+          <li>• Don't blow clippings toward the pool.</li>
+          <li>• Bag clippings Apr–Jun. Mulch after.</li>
+          <li>• Snow: driveway only, <strong>no salt</strong> — dog paws.</li>
+        </ul>
+      </div>
+
+      <div class="space-y-4">
+        <!-- Scope checklist — room the phone doesn't have -->
+        <div class="rounded-lg bg-slate-800 p-4">
+          <p class="text-sm font-bold uppercase tracking-wide text-slate-400">Scope this visit</p>
+          <ul class="mt-2 space-y-2.5 text-lg">
+            <li class="flex items-center gap-3"><input type="checkbox" checked class="h-6 w-6"> Mow — 8,400 sq ft</li>
+            <li class="flex items-center gap-3"><input type="checkbox" checked class="h-6 w-6"> Trim &amp; edge walks</li>
+            <li class="flex items-center gap-3"><input type="checkbox" class="h-6 w-6"> Blow hardscape</li>
+            <li class="flex items-center gap-3"><input type="checkbox" class="h-6 w-6"> Bag clippings <span class="text-sm text-slate-400">(Apr–Jun)</span></li>
+          </ul>
+        </div>
+
+        <!-- Last visit context -->
+        <div class="rounded-lg bg-slate-800 p-4">
+          <p class="text-sm font-bold uppercase tracking-wide text-slate-400">Last visit — Aug 14</p>
+          <p class="mt-1.5 text-lg text-slate-200">
+            “Front bed edged. Sprinkler head cracked near mailbox — flagged.”
+          </p>
+          <div class="mt-2 flex gap-2">
+            <span class="h-20 w-20 rounded bg-slate-700"></span>
+            <span class="h-20 w-20 rounded bg-slate-700"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Presets over typing -->
+    <div class="mt-5">
+      <p class="text-sm font-bold uppercase tracking-wide text-slate-400">Add a note</p>
+      <div class="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+        <button class="min-h-[60px] rounded-lg bg-slate-800 px-2 text-lg font-semibold">Extra trimming</button>
+        <button class="min-h-[60px] rounded-lg bg-slate-800 px-2 text-lg font-semibold">Turf issue</button>
+        <button class="min-h-[60px] rounded-lg bg-slate-800 px-2 text-lg font-semibold">Irrigation issue</button>
+        <button class="min-h-[60px] rounded-lg bg-slate-800 px-2 text-lg font-semibold">Debris hauled</button>
+        <button class="min-h-[60px] rounded-lg bg-slate-800 px-2 text-lg font-semibold">Pet waste</button>
+        <button class="min-h-[60px] rounded-lg bg-slate-800 px-2 text-lg font-semibold">Gate issue</button>
+        <button class="min-h-[60px] rounded-lg border-2 border-slate-600 text-lg font-semibold">📷 Photo</button>
+        <button class="min-h-[60px] rounded-lg border-2 border-slate-600 text-lg font-semibold">🎤 Voice</button>
+      </div>
+    </div>
+
+    <!-- Up next: matters in portrait, where the route pane is hidden -->
+    <div class="mt-6 landscape:hidden">
+      <p class="text-sm font-bold uppercase tracking-wide text-slate-400">Up next</p>
+      <ul class="mt-2 space-y-2">
+        <li class="flex min-h-[64px] items-center gap-3 rounded-lg bg-slate-800 px-3">
+          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-700 font-bold">4</span>
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-lg font-semibold">418 Ridgeway Dr</p>
+            <p class="truncate text-sm text-slate-400">Mowing · 2 min away</p>
+          </div>
+        </li>
+        <li class="flex min-h-[64px] items-center gap-3 rounded-lg bg-violet-900 px-3">
+          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-700 font-bold">5</span>
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-lg font-semibold">1102 Braeburn Ct</p>
+            <p class="truncate text-sm text-violet-300">Mulch install · 3.5 hr</p>
+          </div>
+        </li>
+      </ul>
+    </div>
+
+    <p class="mt-5 text-sm text-slate-500">
+      No pricing in field view — crew role can't read customer financials.
+    </p>
+  </main>
+</div>
+
+<!-- Handheld: actions at the bottom, thumb-reachable in either orientation -->
+<div class="fixed inset-x-0 bottom-0 border-t border-slate-700 bg-slate-900 px-4 py-3">
+  <div class="mx-auto flex max-w-4xl gap-2.5">
+    <button class="min-h-[68px] flex-1 rounded-lg bg-emerald-500 text-xl font-bold text-emerald-950">
+      Complete
+    </button>
+    <button class="min-h-[68px] w-36 rounded-lg border-2 border-amber-400 text-lg font-bold text-amber-400">
+      Skip
+    </button>
+    <button class="min-h-[68px] w-28 rounded-lg border-2 border-slate-600 text-lg font-semibold text-slate-300">
+      Pause
+    </button>
+  </div>
+  <p class="mt-1.5 text-center text-xs text-slate-500">
+    Queues locally and syncs when back in range — tapping twice won't double-log
+  </p>
+</div>
+</body>
+</html>

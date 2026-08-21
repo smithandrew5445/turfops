@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings — TurfOps</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+
+<nav class="border-b border-slate-200 bg-white">
+  <div class="mx-auto flex max-w-7xl items-center gap-1 overflow-x-auto px-4 py-2 text-sm">
+    <a href="index.html" class="mr-3 font-semibold text-slate-900">TurfOps</a>
+    <a href="route.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Today</a>
+    <a href="board.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Schedule</a>
+    <a href="customers.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Customers</a>
+    <a href="quote.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Quotes</a>
+    <a href="calculator.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Calculators</a>
+    <a href="invoices.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Invoices</a>
+    <a href="settings.html" class="rounded bg-slate-100 px-2 py-1 font-medium text-slate-900">Settings</a>
+  </div>
+</nav>
+
+<div class="mx-auto max-w-4xl px-4 py-6">
+  <p class="mb-3 inline-block rounded bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-600">Gray-box wireframe</p>
+  <h1 class="text-2xl font-semibold">Settings</h1>
+
+  <!-- Divisions: customizable, seeded with three -->
+  <section class="mt-5 rounded border border-slate-200 bg-white">
+    <div class="flex items-center justify-between border-b border-slate-200 px-4 py-2.5">
+      <h2 class="text-sm font-semibold">Divisions</h2>
+      <button class="rounded border border-slate-300 px-2.5 py-1 text-sm hover:bg-slate-50">+ Add division</button>
+    </div>
+    <ul class="divide-y divide-slate-100 text-sm">
+      <li class="flex items-center gap-3 px-4 py-2.5">
+        <span class="cursor-grab text-slate-300">⠿</span>
+        <span class="h-5 w-5 rounded bg-emerald-500"></span>
+        <span class="flex-1 font-medium">Lawncare</span>
+        <span class="text-slate-500">31 active properties</span>
+        <button class="text-slate-500 hover:underline">Edit</button>
+      </li>
+      <li class="flex items-center gap-3 px-4 py-2.5">
+        <span class="cursor-grab text-slate-300">⠿</span>
+        <span class="h-5 w-5 rounded bg-violet-500"></span>
+        <span class="flex-1 font-medium">Landscape</span>
+        <span class="text-slate-500">8 open jobs</span>
+        <button class="text-slate-500 hover:underline">Edit</button>
+      </li>
+      <li class="flex items-center gap-3 px-4 py-2.5">
+        <span class="cursor-grab text-slate-300">⠿</span>
+        <span class="h-5 w-5 rounded bg-sky-500"></span>
+        <span class="flex-1 font-medium">Snow</span>
+        <span class="text-slate-500">14 seasonal contracts</span>
+        <button class="text-slate-500 hover:underline">Edit</button>
+      </li>
+    </ul>
+    <p class="border-t border-slate-200 px-4 py-2 text-xs text-slate-500">
+      Add your own (Irrigation, Hardscape, Fertilization). A division with history can be deactivated, not deleted.
+    </p>
+  </section>
+
+  <!-- Service catalog: what makes quotes reusable -->
+  <section class="mt-5 rounded border border-slate-200 bg-white">
+    <div class="flex items-center justify-between border-b border-slate-200 px-4 py-2.5">
+      <h2 class="text-sm font-semibold">Service catalog &amp; rates</h2>
+      <button class="rounded border border-slate-300 px-2.5 py-1 text-sm hover:bg-slate-50">+ Add item</button>
+    </div>
+    <table class="w-full text-sm">
+      <thead class="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+        <tr>
+          <th class="px-4 py-2 text-left font-medium">Item</th>
+          <th class="px-4 py-2 text-left font-medium">Division</th>
+          <th class="px-4 py-2 text-left font-medium">Unit</th>
+          <th class="px-4 py-2 text-right font-medium">Rate</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100">
+        <tr><td class="px-4 py-2">Crew labor</td><td class="px-4 py-2 text-slate-600">All</td><td class="px-4 py-2 text-slate-600">hour</td><td class="px-4 py-2 text-right">$68.00</td></tr>
+        <tr><td class="px-4 py-2">Hardwood mulch — installed</td><td class="px-4 py-2 text-slate-600">Landscape</td><td class="px-4 py-2 text-slate-600">cu yd</td><td class="px-4 py-2 text-right">$62.00</td></tr>
+        <tr><td class="px-4 py-2">Decorative rock — installed</td><td class="px-4 py-2 text-slate-600">Landscape</td><td class="px-4 py-2 text-slate-600">ton</td><td class="px-4 py-2 text-right">$148.00</td></tr>
+        <tr><td class="px-4 py-2">Disposal fee</td><td class="px-4 py-2 text-slate-600">All</td><td class="px-4 py-2 text-slate-600">load</td><td class="px-4 py-2 text-right">$45.00</td></tr>
+        <tr><td class="px-4 py-2">Snow push — per event</td><td class="px-4 py-2 text-slate-600">Snow</td><td class="px-4 py-2 text-slate-600">visit</td><td class="px-4 py-2 text-right">$65.00</td></tr>
+        <tr><td class="px-4 py-2">Ice melt applied</td><td class="px-4 py-2 text-slate-600">Snow</td><td class="px-4 py-2 text-slate-600">50 lb bag</td><td class="px-4 py-2 text-right">$32.00</td></tr>
+      </tbody>
+    </table>
+    <p class="border-t border-slate-200 px-4 py-2 text-xs text-slate-500">
+      Quotes, calculators, and invoice drafts all read these rates — change a price once, everywhere follows.
+    </p>
+  </section>
+
+  <div class="mt-5 grid gap-5 md:grid-cols-2">
+    <section class="rounded border border-slate-200 bg-white">
+      <h2 class="border-b border-slate-200 px-4 py-2.5 text-sm font-semibold">QuickBooks connection</h2>
+      <div class="p-4 text-sm">
+        <p class="flex items-center gap-2"><span class="h-2 w-2 rounded-full bg-emerald-500"></span>Connected — Hollen Outdoor Services LLC</p>
+        <p class="mt-1 text-xs text-slate-500">Last successful sync Aug 20, 6:02am. 1 invoice currently failing.</p>
+        <div class="mt-3 flex gap-2">
+          <button class="rounded border border-slate-300 px-2.5 py-1.5 text-sm hover:bg-slate-50">Sync now</button>
+          <button class="rounded border border-slate-300 px-2.5 py-1.5 text-sm hover:bg-slate-50">Customer mapping</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="rounded border border-slate-200 bg-white">
+      <h2 class="border-b border-slate-200 px-4 py-2.5 text-sm font-semibold">Public calculators</h2>
+      <div class="space-y-2 p-4 text-sm">
+        <label class="flex items-center gap-2"><input type="checkbox" checked> Mulch <span class="text-xs text-slate-500">— live</span></label>
+        <label class="flex items-center gap-2"><input type="checkbox" checked> Decorative rock <span class="text-xs text-slate-500">— live</span></label>
+        <label class="flex items-center gap-2"><input type="checkbox"> Topsoil</label>
+        <label class="flex items-center gap-2"><input type="checkbox"> Sod</label>
+        <p class="pt-1 text-xs text-slate-500">Public calculators show quantity and material price only — never labor rates, cost, or margin.</p>
+      </div>
+    </section>
+  </div>
+</div>
+</body>
+</html>

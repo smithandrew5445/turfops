@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoices — TurfOps</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+
+<nav class="border-b border-slate-200 bg-white">
+  <div class="mx-auto flex max-w-7xl items-center gap-1 overflow-x-auto px-4 py-2 text-sm">
+    <a href="index.html" class="mr-3 font-semibold text-slate-900">TurfOps</a>
+    <a href="route.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Today</a>
+    <a href="board.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Schedule</a>
+    <a href="customers.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Customers</a>
+    <a href="quote.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Quotes</a>
+    <a href="invoices.html" class="rounded bg-slate-100 px-2 py-1 font-medium text-slate-900">Invoices</a>
+    <a href="settings.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Settings</a>
+  </div>
+</nav>
+
+<div class="mx-auto max-w-7xl px-4 py-6">
+  <p class="mb-3 inline-block rounded bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-600">Gray-box wireframe</p>
+
+  <div class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h1 class="text-2xl font-semibold">Invoices</h1>
+      <p class="text-sm text-slate-600">QuickBooks is the source of truth. This app drafts from completed work and pushes; QB sends and records payment.</p>
+    </div>
+    <button class="rounded bg-slate-900 px-3 py-2 text-sm font-medium text-white">Draft from completed work (7)</button>
+  </div>
+
+  <!-- Sync health -->
+  <div class="mt-4 grid gap-3 sm:grid-cols-4">
+    <div class="rounded border border-slate-200 bg-white p-3">
+      <p class="text-xs text-slate-500">Ready to push</p><p class="text-xl font-semibold">7</p>
+    </div>
+    <div class="rounded border border-slate-200 bg-white p-3">
+      <p class="text-xs text-slate-500">Awaiting payment</p><p class="text-xl font-semibold">$4,820</p>
+    </div>
+    <div class="rounded border border-slate-200 bg-white p-3">
+      <p class="text-xs text-slate-500">Overdue 30+</p><p class="text-xl font-semibold text-amber-700">$1,140</p>
+    </div>
+    <div class="rounded border border-red-300 bg-red-50 p-3">
+      <p class="text-xs text-red-700">Sync failed</p><p class="text-xl font-semibold text-red-800">1</p>
+    </div>
+  </div>
+
+  <div class="mt-5 overflow-x-auto rounded border border-slate-200 bg-white">
+    <table class="w-full text-sm">
+      <thead class="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+        <tr>
+          <th class="px-4 py-2 text-left font-medium">#</th>
+          <th class="px-4 py-2 text-left font-medium">Property</th>
+          <th class="px-4 py-2 text-left font-medium">Work</th>
+          <th class="px-4 py-2 text-right font-medium">Amount</th>
+          <th class="px-4 py-2 text-left font-medium">QuickBooks</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100">
+        <tr class="bg-red-50">
+          <td class="px-4 py-2.5 font-medium">1187</td>
+          <td class="px-4 py-2.5">85 Wheeler Rd</td>
+          <td class="px-4 py-2.5 text-slate-600">Mowing ×2</td>
+          <td class="px-4 py-2.5 text-right">$104.00</td>
+          <td class="px-4 py-2.5">
+            <span class="rounded bg-red-200 px-2 py-0.5 text-xs font-medium text-red-900">Sync failed</span>
+            <a href="invoice-detail.html" class="ml-1 text-xs underline">Details</a>
+          </td>
+        </tr>
+        <tr>
+          <td class="px-4 py-2.5 font-medium">1186</td>
+          <td class="px-4 py-2.5">1102 Braeburn Ct</td>
+          <td class="px-4 py-2.5 text-slate-600">Mulch install</td>
+          <td class="px-4 py-2.5 text-right">$1,240.00</td>
+          <td class="px-4 py-2.5"><span class="rounded bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-700">Draft — not pushed</span></td>
+        </tr>
+        <tr>
+          <td class="px-4 py-2.5 font-medium">1185</td>
+          <td class="px-4 py-2.5">7 Kestrel Way</td>
+          <td class="px-4 py-2.5 text-slate-600">Mowing + trim</td>
+          <td class="px-4 py-2.5 text-right">$68.00</td>
+          <td class="px-4 py-2.5"><span class="rounded bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-900">Sent by QB</span></td>
+        </tr>
+        <tr>
+          <td class="px-4 py-2.5 font-medium">1184</td>
+          <td class="px-4 py-2.5"><a href="property.html" class="underline">1418 Kestrel Ridge Ln</a></td>
+          <td class="px-4 py-2.5 text-slate-600">Mowing</td>
+          <td class="px-4 py-2.5 text-right">$52.00</td>
+          <td class="px-4 py-2.5"><span class="rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900">Paid Aug 18</span></td>
+        </tr>
+        <tr>
+          <td class="px-4 py-2.5 font-medium">1179</td>
+          <td class="px-4 py-2.5">218 Locust Ln</td>
+          <td class="px-4 py-2.5 text-slate-600">Fall cleanup</td>
+          <td class="px-4 py-2.5 text-right">$485.00</td>
+          <td class="px-4 py-2.5"><span class="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">Overdue 34d</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="mt-3 text-xs text-slate-500">
+    Status flow: <strong>Draft</strong> (built here from completed work) → <strong>Pushed to QB</strong> →
+    <strong>Sent by QB</strong> → <strong>Paid</strong>. Payment status is read back from QuickBooks, never edited here.
+  </p>
+</div>
+</body>
+</html>

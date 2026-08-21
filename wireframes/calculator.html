@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estimate calculators — TurfOps</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+
+<nav class="border-b border-slate-200 bg-white">
+  <div class="mx-auto flex max-w-7xl items-center gap-1 overflow-x-auto px-4 py-2 text-sm">
+    <a href="index.html" class="mr-3 font-semibold text-slate-900">TurfOps</a>
+    <a href="route.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Today</a>
+    <a href="board.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Schedule</a>
+    <a href="customers.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Customers</a>
+    <a href="quote.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Quotes</a>
+    <a href="calculator.html" class="rounded bg-slate-100 px-2 py-1 font-medium text-slate-900">Calculators</a>
+    <a href="invoices.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Invoices</a>
+    <a href="settings.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Settings</a>
+  </div>
+</nav>
+
+<div class="mx-auto max-w-7xl px-4 py-6">
+  <div class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h1 class="text-2xl font-semibold">Estimate calculators</h1>
+      <p class="text-sm text-slate-600">Internal view — shows cost, margin, and labor. The public version hides all of it.</p>
+    </div>
+    <a href="calculator-public.html" class="rounded border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50">
+      View public version →
+    </a>
+  </div>
+
+  <!-- Calculator picker -->
+  <div class="mt-4 flex flex-wrap gap-2 text-sm">
+    <button class="rounded-full bg-slate-900 px-3 py-1.5 font-medium text-white">Mulch</button>
+    <button class="rounded-full border border-slate-300 bg-white px-3 py-1.5 hover:bg-slate-50">Rock &amp; gravel</button>
+    <button class="rounded-full border border-slate-300 bg-white px-3 py-1.5 hover:bg-slate-50">Topsoil</button>
+    <button class="rounded-full border border-slate-300 bg-white px-3 py-1.5 hover:bg-slate-50">Sod</button>
+    <button class="rounded-full border border-slate-300 bg-white px-3 py-1.5 hover:bg-slate-50">Mowing (recurring)</button>
+    <button class="rounded-full border border-slate-300 bg-white px-3 py-1.5 hover:bg-slate-50">Snow (seasonal)</button>
+  </div>
+
+  <div class="mt-6 grid gap-6 lg:grid-cols-5">
+
+    <!-- Inputs -->
+    <div class="lg:col-span-3 space-y-4">
+      <section class="rounded border border-slate-200 bg-white">
+        <h2 class="border-b border-slate-200 px-4 py-2.5 text-sm font-semibold">Mulch — bed measurements</h2>
+        <div class="space-y-4 p-4">
+
+          <div class="rounded border border-slate-200 bg-slate-50 p-3">
+            <div class="flex items-center justify-between">
+              <p class="text-sm font-medium">Bed 1 — front foundation</p>
+              <button class="text-xs text-slate-500 hover:underline">Remove</button>
+            </div>
+            <div class="mt-2 grid grid-cols-3 gap-2">
+              <label class="block">
+                <span class="text-xs text-slate-500">Length (ft)</span>
+                <input value="24" class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm">
+              </label>
+              <label class="block">
+                <span class="text-xs text-slate-500">Width (ft)</span>
+                <input value="6" class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm">
+              </label>
+              <label class="block">
+                <span class="text-xs text-slate-500">Shape</span>
+                <select class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm">
+                  <option>Rectangle</option><option>Circle</option><option>Irregular</option>
+                </select>
+              </label>
+            </div>
+            <p class="mt-2 text-xs text-slate-500">144 sq ft</p>
+          </div>
+
+          <div class="rounded border border-slate-200 bg-slate-50 p-3">
+            <div class="flex items-center justify-between">
+              <p class="text-sm font-medium">Bed 2 — along walk</p>
+              <button class="text-xs text-slate-500 hover:underline">Remove</button>
+            </div>
+            <div class="mt-2 grid grid-cols-3 gap-2">
+              <label class="block"><span class="text-xs text-slate-500">Length (ft)</span>
+                <input value="38" class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm"></label>
+              <label class="block"><span class="text-xs text-slate-500">Width (ft)</span>
+                <input value="4" class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm"></label>
+              <label class="block"><span class="text-xs text-slate-500">Shape</span>
+                <select class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm"><option>Rectangle</option></select></label>
+            </div>
+            <p class="mt-2 text-xs text-slate-500">152 sq ft</p>
+          </div>
+
+          <button class="w-full rounded border border-dashed border-slate-300 py-2 text-sm text-slate-600 hover:bg-slate-50">+ Add bed</button>
+
+          <div class="grid gap-3 sm:grid-cols-3 border-t border-slate-200 pt-4">
+            <label class="block">
+              <span class="text-xs text-slate-500">Depth</span>
+              <select class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm">
+                <option>2″ — top-dress existing</option>
+                <option selected>3″ — standard refresh</option>
+                <option>4″ — new bed / weed suppression</option>
+              </select>
+            </label>
+            <label class="block">
+              <span class="text-xs text-slate-500">Material</span>
+              <select class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm">
+                <option selected>Hardwood, shredded</option>
+                <option>Dyed black</option>
+                <option>Dyed brown</option>
+                <option>Cedar</option>
+              </select>
+            </label>
+            <label class="block">
+              <span class="text-xs text-slate-500">Existing mulch removal</span>
+              <select class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm">
+                <option selected>No — top-dress over</option>
+                <option>Yes — haul away</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- The math, shown openly -->
+      <section class="rounded border border-slate-200 bg-white">
+        <h2 class="border-b border-slate-200 px-4 py-2.5 text-sm font-semibold">How this is calculated</h2>
+        <div class="space-y-1.5 px-4 py-3 font-mono text-xs text-slate-600">
+          <p>total area = 144 + 152 = <span class="text-slate-900">296 sq ft</span></p>
+          <p>volume = 296 sq ft × (3 in ÷ 12) = <span class="text-slate-900">74 cu ft</span></p>
+          <p>yards = 74 ÷ 27 = <span class="font-semibold text-slate-900">2.74 cu yd</span></p>
+          <p>with 10% waste factor = <span class="font-semibold text-slate-900">3.0 cu yd</span></p>
+          <p class="pt-1 text-slate-500">// mulch sells by volume; rock sells by weight — see the rock calculator</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- Internal result: cost + margin -->
+    <div class="lg:col-span-2 space-y-4">
+      <section class="rounded border-2 border-slate-900 bg-white">
+        <h2 class="border-b border-slate-200 bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white">Result</h2>
+        <div class="p-4">
+          <p class="text-3xl font-bold">3.0 cu yd</p>
+          <p class="text-sm text-slate-600">hardwood mulch at 3″ over 296 sq ft</p>
+        </div>
+        <dl class="divide-y divide-slate-100 border-t border-slate-200 text-sm">
+          <div class="flex justify-between px-4 py-2"><dt class="text-slate-500">Material cost</dt><dd>$132.00</dd></div>
+          <div class="flex justify-between px-4 py-2"><dt class="text-slate-500">Material price</dt><dd>$186.00</dd></div>
+          <div class="flex justify-between px-4 py-2"><dt class="text-slate-500">Labor 2.5 hr @ $68</dt><dd>$170.00</dd></div>
+          <div class="flex justify-between px-4 py-2"><dt class="text-slate-500">Drive time 0.4 hr</dt><dd>$27.20</dd></div>
+          <div class="flex justify-between bg-slate-50 px-4 py-3 font-semibold"><dt>Quote total</dt><dd>$383.20</dd></div>
+        </dl>
+        <div class="border-t border-slate-200 bg-emerald-50 px-4 py-2.5 text-sm">
+          <div class="flex justify-between"><span class="text-emerald-900">Material margin</span><span class="font-semibold text-emerald-900">29%</span></div>
+          <div class="flex justify-between"><span class="text-emerald-900">Effective rate</span><span class="font-semibold text-emerald-900">$71.10/hr</span></div>
+        </div>
+        <div class="space-y-2 border-t border-slate-200 p-4">
+          <a href="quote.html" class="block rounded bg-slate-900 py-2 text-center text-sm font-medium text-white">Push to quote</a>
+          <button class="w-full rounded border border-slate-300 py-2 text-sm font-medium hover:bg-slate-50">Save to property</button>
+        </div>
+      </section>
+
+      <section class="rounded border border-slate-200 bg-white p-4">
+        <h2 class="text-sm font-semibold">Sanity checks</h2>
+        <ul class="mt-2 space-y-2 text-sm">
+          <li class="text-slate-600">• 10% waste factor applied — settling and spillage.</li>
+          <li class="text-slate-600">• Bulk delivery minimum is 3 yd. This order meets it.</li>
+          <li class="text-amber-800">• Labor estimate assumes wheelbarrow access. Back beds here are sloped.</li>
+        </ul>
+      </section>
+
+      <section class="rounded border border-slate-200 bg-white p-4">
+        <h2 class="text-sm font-semibold">Published publicly?</h2>
+        <label class="mt-2 flex items-start gap-2 text-sm">
+          <input type="checkbox" checked class="mt-0.5">
+          <span>Mulch calculator is live on the marketing site (material quantity + price only).</span>
+        </label>
+        <p class="mt-2 text-xs text-slate-500">Labor rates, cost, and margin are never exposed publicly.</p>
+      </section>
+    </div>
+  </div>
+</div>
+</body>
+</html>

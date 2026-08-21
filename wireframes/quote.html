@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quote builder — TurfOps</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+
+<nav class="border-b border-slate-200 bg-white">
+  <div class="mx-auto flex max-w-7xl items-center gap-1 overflow-x-auto px-4 py-2 text-sm">
+    <a href="index.html" class="mr-3 font-semibold text-slate-900">TurfOps</a>
+    <a href="route.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Today</a>
+    <a href="board.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Schedule</a>
+    <a href="customers.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Customers</a>
+    <a href="quote.html" class="rounded bg-slate-100 px-2 py-1 font-medium text-slate-900">Quotes</a>
+    <a href="invoices.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Invoices</a>
+    <a href="settings.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Settings</a>
+  </div>
+</nav>
+
+<div class="mx-auto max-w-7xl px-4 py-6">
+  <div class="flex flex-wrap items-start justify-between gap-4">
+    <div>
+      <h1 class="text-2xl font-semibold">Quote #Q-2026-089</h1>
+      <p class="text-sm text-slate-600">
+        <a href="property.html" class="underline">1418 Kestrel Ridge Ln</a> · Marge Hollen · Draft
+      </p>
+    </div>
+    <div class="flex gap-2">
+      <button class="rounded border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50">Preview PDF</button>
+      <button class="rounded bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-700">Send to customer</button>
+    </div>
+  </div>
+
+  <!-- The "don't rebuild from scratch" affordance -->
+  <div class="mt-4 flex flex-wrap items-center gap-3 rounded border border-violet-300 bg-violet-50 px-4 py-3 text-sm">
+    <span class="text-violet-900">
+      <strong>Started from last year's quote</strong> (Jul 2025, mulch refresh — $1,180, accepted).
+      Quantities and labor hours carried over; unit prices updated to current catalog.
+    </span>
+    <button class="ml-auto shrink-0 rounded border border-violet-400 bg-white px-2.5 py-1 text-xs font-medium text-violet-900">Compare to 2025</button>
+  </div>
+
+  <div class="mt-6 grid gap-6 lg:grid-cols-3">
+
+    <!-- Line items -->
+    <div class="lg:col-span-2 space-y-4">
+      <section class="rounded border border-slate-200 bg-white">
+        <div class="flex items-center justify-between border-b border-slate-200 px-4 py-2.5">
+          <h2 class="text-sm font-semibold">Line items</h2>
+          <span class="text-xs text-slate-500">Division: <span class="rounded bg-violet-100 px-1.5 py-0.5 font-medium text-violet-900">Landscape</span></span>
+        </div>
+
+        <table class="w-full text-sm">
+          <thead class="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+            <tr>
+              <th class="px-4 py-2 text-left font-medium">Item</th>
+              <th class="px-2 py-2 text-right font-medium">Qty</th>
+              <th class="px-2 py-2 text-right font-medium">Unit</th>
+              <th class="px-4 py-2 text-right font-medium">Total</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <tr>
+              <td class="px-4 py-2.5">
+                <p class="font-medium">Hardwood mulch — installed</p>
+                <p class="text-xs text-slate-500">Material · 6 beds, measured 2025</p>
+              </td>
+              <td class="px-2 py-2.5 text-right">4.2 yd</td>
+              <td class="px-2 py-2.5 text-right">$62.00</td>
+              <td class="px-4 py-2.5 text-right font-medium">$260.40</td>
+            </tr>
+            <tr>
+              <td class="px-4 py-2.5">
+                <p class="font-medium">Bed prep — edge &amp; weed</p>
+                <p class="text-xs text-slate-500">Labor</p>
+              </td>
+              <td class="px-2 py-2.5 text-right">3.5 hr</td>
+              <td class="px-2 py-2.5 text-right">$68.00</td>
+              <td class="px-4 py-2.5 text-right font-medium">$238.00</td>
+            </tr>
+            <tr>
+              <td class="px-4 py-2.5">
+                <p class="font-medium">Mulch spreading</p>
+                <p class="text-xs text-slate-500">Labor · 2 crew × 2.5 hr</p>
+              </td>
+              <td class="px-2 py-2.5 text-right">5.0 hr</td>
+              <td class="px-2 py-2.5 text-right">$68.00</td>
+              <td class="px-4 py-2.5 text-right font-medium">$340.00</td>
+            </tr>
+            <tr class="bg-amber-50">
+              <td class="px-4 py-2.5">
+                <p class="font-medium">Drive time</p>
+                <p class="text-xs text-amber-800">Auto-added — 12 min each way from prior stop</p>
+              </td>
+              <td class="px-2 py-2.5 text-right">0.4 hr</td>
+              <td class="px-2 py-2.5 text-right">$68.00</td>
+              <td class="px-4 py-2.5 text-right font-medium">$27.20</td>
+            </tr>
+            <tr class="bg-amber-50">
+              <td class="px-4 py-2.5">
+                <p class="font-medium">Disposal</p>
+                <p class="text-xs text-amber-800">Auto-added — old mulch &amp; weed debris</p>
+              </td>
+              <td class="px-2 py-2.5 text-right">1</td>
+              <td class="px-2 py-2.5 text-right">$45.00</td>
+              <td class="px-4 py-2.5 text-right font-medium">$45.00</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="flex flex-wrap gap-2 border-t border-slate-200 px-4 py-3">
+          <button class="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-sm hover:bg-slate-50">+ From catalog</button>
+          <button class="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-sm hover:bg-slate-50">+ Material</button>
+          <button class="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-sm hover:bg-slate-50">+ Labor</button>
+          <button class="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-sm hover:bg-slate-50">+ Custom line</button>
+        </div>
+      </section>
+
+      <!-- The underpricing guard -->
+      <section class="rounded border border-slate-200 bg-white">
+        <h2 class="border-b border-slate-200 px-4 py-2.5 text-sm font-semibold">Estimate check</h2>
+        <div class="space-y-2.5 px-4 py-3 text-sm">
+          <div class="flex items-start gap-2">
+            <span class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"></span>
+            <p><strong>Fall cleanup at this property ran 1.5 hrs over estimate</strong> in Nov 2025.
+              Labor hours here may be optimistic for a sloped back yard.</p>
+          </div>
+          <div class="flex items-start gap-2">
+            <span class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400"></span>
+            <p>Effective rate: <strong>$63.40/hr</strong> across 14.6 total hrs. Your target is $65.00.</p>
+          </div>
+          <div class="flex items-start gap-2">
+            <span class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400"></span>
+            <p>Material margin: <strong>22%</strong> — within your 20–30% range.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Totals -->
+    <div class="space-y-4">
+      <section class="rounded border border-slate-200 bg-white">
+        <h2 class="border-b border-slate-200 px-4 py-2.5 text-sm font-semibold">Totals</h2>
+        <dl class="divide-y divide-slate-100 text-sm">
+          <div class="flex justify-between px-4 py-2"><dt class="text-slate-500">Materials</dt><dd>$305.40</dd></div>
+          <div class="flex justify-between px-4 py-2"><dt class="text-slate-500">Labor (12.9 hr)</dt><dd>$605.20</dd></div>
+          <div class="flex justify-between px-4 py-2"><dt class="text-slate-500">Subtotal</dt><dd>$910.60</dd></div>
+          <div class="flex justify-between px-4 py-2"><dt class="text-slate-500">Tax (7%)</dt><dd>$63.74</dd></div>
+          <div class="flex justify-between bg-slate-50 px-4 py-3 text-base font-semibold"><dt>Total</dt><dd>$974.34</dd></div>
+        </dl>
+      </section>
+
+      <section class="rounded border border-slate-200 bg-white p-4">
+        <h2 class="text-sm font-semibold">On acceptance</h2>
+        <label class="mt-2 flex items-start gap-2 text-sm">
+          <input type="checkbox" checked class="mt-0.5">
+          <span>Create a scheduled job in <strong>Landscape</strong>, carrying these line items and the property's crew notes.</span>
+        </label>
+        <label class="mt-2 flex items-start gap-2 text-sm">
+          <input type="checkbox" checked class="mt-0.5">
+          <span>Draft the invoice from actuals when the job is completed.</span>
+        </label>
+        <p class="mt-3 text-xs text-slate-500">Invoice is pushed to QuickBooks for sending — see Invoices.</p>
+      </section>
+
+      <section class="rounded border border-dashed border-slate-300 bg-white p-4">
+        <p class="text-xs font-medium uppercase tracking-wide text-slate-400">PDF preview</p>
+        <div class="mt-2 space-y-1.5">
+          <div class="h-2 w-1/3 rounded bg-slate-200"></div>
+          <div class="h-2 w-full rounded bg-slate-100"></div>
+          <div class="h-2 w-full rounded bg-slate-100"></div>
+          <div class="h-2 w-2/3 rounded bg-slate-100"></div>
+          <div class="mt-3 h-2 w-1/4 self-end rounded bg-slate-200"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+</body>
+</html>

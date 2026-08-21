@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1418 Kestrel Ridge Ln — TurfOps</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+
+<nav class="border-b border-slate-200 bg-white">
+  <div class="mx-auto flex max-w-7xl items-center gap-1 overflow-x-auto px-4 py-2 text-sm">
+    <a href="index.html" class="mr-3 font-semibold text-slate-900">TurfOps</a>
+    <a href="route.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Today</a>
+    <a href="board.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Schedule</a>
+    <a href="customers.html" class="rounded bg-slate-100 px-2 py-1 font-medium text-slate-900">Customers</a>
+    <a href="quote.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Quotes</a>
+    <a href="invoices.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Invoices</a>
+    <a href="settings.html" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Settings</a>
+  </div>
+</nav>
+
+<div class="mx-auto max-w-7xl px-4 py-6">
+
+  <!-- Header -->
+  <div class="flex flex-wrap items-start justify-between gap-4">
+    <div>
+      <a href="customers.html" class="text-sm text-slate-500 hover:underline">← Marge Hollen</a>
+      <h1 class="mt-1 text-2xl font-semibold">1418 Kestrel Ridge Ln</h1>
+      <p class="text-sm text-slate-600">Westfield, IN 46074 · Residential · Customer since Apr 2022</p>
+      <div class="mt-2 flex flex-wrap gap-1.5">
+        <span class="rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900">Lawncare — weekly</span>
+        <span class="rounded bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-900">Snow — seasonal flat</span>
+      </div>
+    </div>
+    <div class="flex gap-2">
+      <button class="rounded border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50">Edit</button>
+      <a href="quote.html" class="rounded border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50">New quote</a>
+      <button class="rounded bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-700">Add job</button>
+    </div>
+  </div>
+
+  <div class="mt-6 grid gap-6 lg:grid-cols-3">
+
+    <!-- LEFT: the paper-in-the-truck replacement -->
+    <div class="space-y-4">
+
+      <section class="rounded border border-slate-200 bg-white">
+        <h2 class="border-b border-slate-200 px-4 py-2.5 text-sm font-semibold">Property details</h2>
+        <dl class="divide-y divide-slate-100 text-sm">
+          <div class="flex justify-between px-4 py-2"><dt class="text-slate-500">Turf area</dt><dd class="font-medium">8,400 sq ft</dd></div>
+          <div class="flex justify-between px-4 py-2"><dt class="text-slate-500">Mow time</dt><dd class="font-medium">45 min</dd></div>
+          <div class="flex justify-between px-4 py-2"><dt class="text-slate-500">Gate</dt><dd class="font-medium">Yes — 36″ side</dd></div>
+          <div class="flex justify-between px-4 py-2"><dt class="text-slate-500">Slope</dt><dd class="font-medium">Moderate, back</dd></div>
+          <div class="flex justify-between px-4 py-2"><dt class="text-slate-500">Obstacles</dt><dd class="font-medium">6 beds, 3 trees</dd></div>
+          <div class="flex justify-between px-4 py-2"><dt class="text-slate-500">Drive time</dt><dd class="font-medium">12 min from prior</dd></div>
+        </dl>
+      </section>
+
+      <!-- This block is the whole point: what's currently on paper -->
+      <section class="rounded border-2 border-amber-300 bg-amber-50">
+        <h2 class="flex items-center justify-between border-b border-amber-200 px-4 py-2.5 text-sm font-semibold text-amber-900">
+          Crew notes — standing
+          <button class="text-xs font-normal text-amber-800 underline">Edit</button>
+        </h2>
+        <ul class="space-y-2 px-4 py-3 text-sm text-amber-950">
+          <li>• <strong>Gate code 4417.</strong> Latch sticks — lift, don't pull.</li>
+          <li>• Two dogs. Confirm they're inside before opening the gate.</li>
+          <li>• Do <strong>not</strong> blow clippings toward the pool.</li>
+          <li>• Bag clippings Apr–Jun only; mulch rest of season.</li>
+          <li>• Snow: driveway only, <strong>no salt</strong> — dog paws. Owner requested.</li>
+        </ul>
+        <p class="border-t border-amber-200 px-4 py-2 text-xs text-amber-800">Shown to crew on every visit to this property.</p>
+      </section>
+
+      <section class="rounded border border-slate-200 bg-white">
+        <h2 class="border-b border-slate-200 px-4 py-2.5 text-sm font-semibold">Contact</h2>
+        <div class="space-y-1 px-4 py-3 text-sm">
+          <p class="font-medium">Marge Hollen</p>
+          <p class="text-slate-600">(317) 555-0148</p>
+          <p class="text-slate-600">m.hollen@example.com</p>
+          <p class="pt-1 text-xs text-slate-500">Prefers email · Invoices emailed via QuickBooks</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- CENTER: one thread, every stage -->
+    <div class="lg:col-span-2">
+      <section class="rounded border border-slate-200 bg-white">
+        <div class="flex items-center justify-between border-b border-slate-200 px-4 py-2.5">
+          <h2 class="text-sm font-semibold">Activity — everything on this property</h2>
+          <div class="flex gap-1 text-xs">
+            <button class="rounded bg-slate-900 px-2 py-1 font-medium text-white">All</button>
+            <button class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Visits</button>
+            <button class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Quotes</button>
+            <button class="rounded px-2 py-1 text-slate-600 hover:bg-slate-100">Invoices</button>
+          </div>
+        </div>
+
+        <ol class="divide-y divide-slate-100">
+
+          <li class="flex gap-3 px-4 py-3">
+            <span class="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-emerald-500"></span>
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <p class="text-sm font-medium">Mowing — completed</p>
+                <span class="text-xs text-slate-500">Aug 14, 2026 · 9:12–9:58am</span>
+              </div>
+              <p class="mt-0.5 text-sm text-slate-600">Crew note: “Front bed edged. Sprinkler head cracked near mailbox — flagged.”</p>
+              <div class="mt-1.5 flex gap-1.5">
+                <span class="h-12 w-12 rounded bg-slate-200"></span>
+                <span class="h-12 w-12 rounded bg-slate-200"></span>
+              </div>
+              <p class="mt-1.5 text-xs text-slate-500">$52.00 · <a href="invoice-detail.html" class="underline">Invoice #1184</a></p>
+            </div>
+          </li>
+
+          <li class="flex gap-3 px-4 py-3">
+            <span class="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-amber-500"></span>
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <p class="text-sm font-medium">Mowing — skipped</p>
+                <span class="text-xs text-slate-500">Aug 7, 2026</span>
+              </div>
+              <p class="mt-0.5 text-sm text-slate-600">Reason: rain, 1.4″. Not billed. Rescheduled to Aug 8, completed.</p>
+            </div>
+          </li>
+
+          <li class="flex gap-3 bg-slate-50 px-4 py-3">
+            <span class="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-violet-500"></span>
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <p class="text-sm font-medium">Quote — mulch refresh, 6 beds</p>
+                <span class="text-xs text-slate-500">Jul 22, 2026</span>
+              </div>
+              <p class="mt-0.5 text-sm text-slate-600">$1,240.00 — <span class="font-medium text-emerald-700">accepted Jul 24</span>, scheduled Aug 21.</p>
+              <p class="mt-1 text-xs text-slate-500">
+                <a href="quote.html" class="underline">View quote</a> ·
+                Reused as the basis for this year's estimate — 4.2 yd hardwood, 3.5 labor hrs.
+              </p>
+            </div>
+          </li>
+
+          <li class="flex gap-3 px-4 py-3">
+            <span class="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-sky-500"></span>
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <p class="text-sm font-medium">Snow push — completed</p>
+                <span class="text-xs text-slate-500">Feb 3, 2026 · 4:22am</span>
+              </div>
+              <p class="mt-0.5 text-sm text-slate-600">3.1″ accumulation. Driveway + walk. No salt (per standing note). Seasonal contract — not separately billed.</p>
+              <div class="mt-1.5 flex gap-1.5">
+                <span class="h-12 w-12 rounded bg-slate-200"></span>
+              </div>
+              <p class="mt-1.5 text-xs text-slate-500">Timestamped for liability record.</p>
+            </div>
+          </li>
+
+          <li class="flex gap-3 px-4 py-3">
+            <span class="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-slate-400"></span>
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <p class="text-sm font-medium">Fall cleanup — completed</p>
+                <span class="text-xs text-slate-500">Nov 12, 2025</span>
+              </div>
+              <p class="mt-0.5 text-sm text-slate-600">11 bags hauled. Disposal fee $34. 5.5 labor hrs — <span class="text-amber-700">ran 1.5 hrs over estimate.</span></p>
+              <p class="mt-1 text-xs text-slate-500">$485.00 · Paid</p>
+            </div>
+          </li>
+        </ol>
+
+        <div class="border-t border-slate-200 px-4 py-2.5 text-center">
+          <button class="text-sm text-slate-600 hover:underline">Load earlier activity (2022–2025)</button>
+        </div>
+      </section>
+
+      <p class="mt-3 text-xs text-slate-500">
+        Every stage inherits from the one before it: last year's quote becomes this year's estimate;
+        a completed visit becomes an invoice line. Nothing is retyped.
+      </p>
+    </div>
+  </div>
+</div>
+</body>
+</html>
