@@ -1,5 +1,11 @@
 # Project Context
 
+**Working name: TurfOps** — a placeholder that will change. The name lives only in
+`src/config/brand.ts`; never hardcode it anywhere else (ADR-0004).
+
+Read before writing code: `docs/standards.md` (naming, comments, tickets, commits) and
+`docs/decisions/` (ADRs). Build order: `docs/roadmap.md`.
+
 Field-service management software for a small lawncare, landscaping, and snow-removal
 operation.
 
