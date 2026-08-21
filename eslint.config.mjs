@@ -1,11 +1,6 @@
-import { dirname } from 'path'
-import { fileURLToPath } from 'url'
-import { FlatCompat } from '@eslint/eslintrc'
-
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = dirname(__filename)
-
-const compat = new FlatCompat({ baseDirectory: __dirname })
+// eslint-config-next 16 ships native flat config. Do NOT wrap it in FlatCompat —
+// that reintroduces the eslintrc loader and fails with a circular-structure error.
+import next from 'eslint-config-next'
 
 // ADR-0001: layering is one-directional and enforced here, not by package boundaries.
 //
@@ -39,7 +34,7 @@ const DOMAIN_FORBIDDEN = [
 ]
 
 const eslintConfig = [
-  ...compat.extends('next/core-web-vitals', 'next/typescript'),
+  ...next,
   {
     ignores: [
       'node_modules/**',

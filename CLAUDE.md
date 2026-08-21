@@ -19,8 +19,14 @@ Not for sale. No multi-tenancy, no billing/subscription system, no white-labelin
 
 ## Stack
 
-Next.js 15 (App Router) · TypeScript (strict) · Tailwind + shadcn/ui · Postgres ·
+Next.js 16 (App Router) · TypeScript (strict) · Tailwind + shadcn/ui · Postgres ·
 Drizzle ORM · Better Auth · Vitest + Playwright · S3-compatible object storage.
+
+**Next 16, not 15** — upgraded 2026-08-21 to clear 3 high-severity CVEs (sharp/libvips)
+whose only fix was the major bump. Breaking changes from 15: `eslint-config-next` ships
+native flat config and must NOT be wrapped in `FlatCompat`. See the Next.js agent rules
+block at the bottom of this file and read `node_modules/next/dist/docs/` before writing
+UI code — APIs and conventions differ from pre-16 training data.
 
 Phase 1 hosting: Vercel Hobby + free Postgres tier + Cloudflare R2 (~$0/mo).
 Phase 2 hosting: small VPS running the Docker image (~$5–15/mo).
@@ -133,3 +139,13 @@ Talk to **`foreman`**; it runs the others.
 
 Standard feature flow: `scope-warden` → `green-thumb` (+ `field-scout` if crew-facing) →
 `blueprint` → `bedrock` + `conduit` → `palette` → `redline` → `scribe`.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+# This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
