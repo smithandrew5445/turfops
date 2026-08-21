@@ -90,10 +90,13 @@ async function seed(writer: Pick<typeof db, 'insert'>): Promise<void> {
   //
   // TODO(TURF-011): auth is not wired yet — src/lib/auth uses denyAllSessionProvider, so nothing
   // reads these hashes today. Verify a real sign-in against them when Better Auth is mounted.
+  //
+  // The column is `password`, not `password_hash`: Better Auth's `findCredentialAccount` reads
+  // the Drizzle property by that name (ADR-0012). It still holds a hash.
   const accountRows = await Promise.all(
     credentialRows.map(async ({ row, password }) => ({
       ...row,
-      passwordHash: await hashPassword(password),
+      password: await hashPassword(password),
     })),
   )
   counts.push(['accounts', await upsert(writer, accounts, accountRows)])
