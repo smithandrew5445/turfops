@@ -362,6 +362,70 @@ describe('a crew member may only touch their own visits, on their own day', () =
     expect(result.error.code).toBe('VISIT_NOT_FOUND')
   })
 
+  // THE MIDNIGHT PROBLEM (field-scout, TURF-013). A snow push tapped at 11:52pm and flushed at
+  // 12:07am reaches a server whose businessLocalDate has already rolled over. Without a carried
+  // work date the crew's OWN completion is rejected as VISIT_NOT_FOUND — and snow is overnight
+  // work, so that is most of December through March, discarding a liability record.
+  describe('a queued write that flushes across midnight', () => {
+    const YESTERDAY = '2026-08-20' // TODAY is 2026-08-21
+
+    it("accepts the crew's own visit from yesterday when the write carries that date", async () => {
+      selectQueue = [[], [visitRow({ scheduledDate: YESTERDAY })]]
+
+      const result = await startVisit({ ...START_INPUT, workDate: YESTERDAY })
+
+      expect(result.ok).toBe(true)
+    })
+
+    it('still refuses the same visit when no work date is carried', async () => {
+      // Proves the fix is the carried date doing the work, not a weakened check.
+      selectQueue = [[], [visitRow({ scheduledDate: YESTERDAY })]]
+
+      const result = await startVisit(START_INPUT)
+
+      expect(result.ok).toBe(false)
+      if (result.ok) return
+      expect(result.error.code).toBe('VISIT_NOT_FOUND')
+    })
+
+    it('refuses a claim older than one midnight, so a tablet cannot reopen last week', async () => {
+      // The bound is what keeps this from being a hole: a queue flushing across ONE midnight is
+      // the real case. "Close out the route from six days ago" is not.
+      for (const stale of ['2026-08-19', '2026-08-15', '2026-07-21']) {
+        selectQueue = [[], [visitRow({ scheduledDate: stale })]]
+        const result = await startVisit({ ...START_INPUT, workDate: stale })
+        expect(result.ok, stale).toBe(false)
+      }
+    })
+
+    it('refuses a FUTURE claimed date', async () => {
+      selectQueue = [[], [visitRow({ scheduledDate: '2026-08-22' })]]
+
+      const result = await startVisit({ ...START_INPUT, workDate: '2026-08-22' })
+
+      expect(result.ok).toBe(false)
+    })
+
+    it("never lets a carried date reach another crew's work", async () => {
+      // The date check widens by one day; the CREW check does not widen at all.
+      selectQueue = [[], [visitRow({ assignedCrew: 'Crew 1', scheduledDate: YESTERDAY })]]
+
+      const result = await startVisit({ ...START_INPUT, workDate: YESTERDAY })
+
+      expect(result.ok).toBe(false)
+      if (result.ok) return
+      expect(result.error.code).toBe('VISIT_NOT_FOUND')
+    })
+
+    it('rejects a malformed or unreal carried date at the boundary', async () => {
+      for (const bad of ['not-a-date', '2026-02-30', '08/20/2026', '2026-8-20']) {
+        selectQueue = [[], [visitRow({ scheduledDate: YESTERDAY })]]
+        const result = await startVisit({ ...START_INPUT, workDate: bad })
+        expect(result.ok, bad).toBe(false)
+      }
+    })
+  })
+
   it('uses an indistinguishable error, so visit ids cannot be enumerated', async () => {
     selectQueue = [[], []]
     const absent = await startVisit(START_INPUT)

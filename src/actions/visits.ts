@@ -115,14 +115,42 @@ async function loadVisitState(visitId: string): Promise<VisitStateRow | null> {
  * crew tablet could close out another crew's whole week. The scope arrives from the guard, so
  * the WHERE clause and the permission travel together (src/lib/auth/authorize.ts).
  */
-function authorizeVisitRow(auth: Authorized, visit: VisitStateRow): Result<true> {
+function authorizeVisitRow(
+  auth: Authorized,
+  visit: VisitStateRow,
+  /**
+   * The crew's local business date at the moment they TAPPED, carried by an offline write.
+   * Client-supplied, so it may only ever widen the DATE check by one bounded step — never the
+   * crew check, and never into an unbounded past.
+   */
+  claimedWorkDate?: string,
+): Result<true> {
   const { scope } = auth
   if (scope.kind === 'all') return ok(true)
   if (scope.kind === 'none') return err(VISIT_NOT_FOUND)
 
   if (visit.assignedCrew !== scope.assignedCrew) return err(VISIT_NOT_FOUND)
-  if (visit.scheduledDate !== scope.localDate) return err(VISIT_NOT_FOUND)
-  return ok(true)
+
+  // THE MIDNIGHT PROBLEM. `scope.localDate` is resolved on the SERVER when the request arrives.
+  // A snow push tapped at 11:52pm and flushed at 12:07am reaches a server whose local date has
+  // already rolled over, so the crew's own completion was rejected as VISIT_NOT_FOUND — verified
+  // against businessLocalDate: tap 2026-01-13, flush 2026-01-14, no match. Snow is overnight work
+  // (CLAUDE.md), so that is most of December through March, and the discarded write is a liability
+  // record (field-scout, TURF-013).
+  //
+  // So a queued write may present the date it was tapped on. The claim is bounded rather than
+  // trusted: it must be the day immediately before the server's date. That covers the only real
+  // case — a queue flushing across one midnight — while refusing a tablet that asks to close out
+  // last week's route, which is the hole this check exists to close.
+  if (visit.scheduledDate === scope.localDate) return ok(true)
+
+  if (claimedWorkDate !== undefined && visit.scheduledDate === claimedWorkDate) {
+    const dayBefore = new Date(`${scope.localDate}T00:00:00Z`)
+    dayBefore.setUTCDate(dayBefore.getUTCDate() - 1)
+    if (claimedWorkDate === dayBefore.toISOString().slice(0, 10)) return ok(true)
+  }
+
+  return err(VISIT_NOT_FOUND)
 }
 
 /**
@@ -289,7 +317,7 @@ export async function startVisit(input: unknown): Promise<Result<VisitMutationRe
   const visit = await loadVisitState(visitId)
   if (!visit) return err(VISIT_NOT_FOUND)
 
-  const rowAuth = authorizeVisitRow(auth.data, visit)
+  const rowAuth = authorizeVisitRow(auth.data, visit, parsed.data.workDate)
   if (!rowAuth.ok) return rowAuth
 
   // The domain layer decides. This action does not know which transitions are legal.
@@ -337,7 +365,7 @@ export async function completeVisit(input: unknown): Promise<Result<VisitMutatio
   const visit = await loadVisitState(data.visitId)
   if (!visit) return err(VISIT_NOT_FOUND)
 
-  const rowAuth = authorizeVisitRow(auth.data, visit)
+  const rowAuth = authorizeVisitRow(auth.data, visit, parsed.data.workDate)
   if (!rowAuth.ok) return rowAuth
 
   // Money on a visit is a job-costing write, which is a SEPARATE permission from field progress.
@@ -429,7 +457,7 @@ export async function skipVisit(input: unknown): Promise<Result<VisitMutationRes
   const visit = await loadVisitState(data.visitId)
   if (!visit) return err(VISIT_NOT_FOUND)
 
-  const rowAuth = authorizeVisitRow(auth.data, visit)
+  const rowAuth = authorizeVisitRow(auth.data, visit, parsed.data.workDate)
   if (!rowAuth.ok) return rowAuth
 
   // The reason requirement and the billability rules live in the domain layer — including that

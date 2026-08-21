@@ -277,9 +277,20 @@ describe('completeVisitSchema', () => {
     }
   })
 
-  it('rejects zero and negative labor hours', () => {
-    for (const laborHours of ['0', '0.00', '-1']) {
-      expect(completeVisitSchema.safeParse({ ...valid, laborHours }).success).toBe(false)
+  it('ACCEPTS zero labor hours — the 4-minute salt pass is the trade\'s commonest short visit', () => {
+    // A salt-only de-ice pass is 2-5 minutes and you may do twenty in one freezing-rain night.
+    // Start and Complete inside the same minute truncates to 0.00, and that is an honest
+    // measurement, not a mis-tap. Rejecting it told the crew their real record was invalid
+    // (green-thumb). No floor is applied anywhere: rounding twenty salt passes up to a quarter
+    // hour would store 5.0h against 1.2h worked and make the owner drop his best winter accounts.
+    for (const laborHours of ['0', '0.00', '0.07']) {
+      expect(completeVisitSchema.safeParse({ ...valid, laborHours }).success, laborHours).toBe(true)
+    }
+  })
+
+  it('still rejects negative labor hours', () => {
+    for (const laborHours of ['-1', '-0.01']) {
+      expect(completeVisitSchema.safeParse({ ...valid, laborHours }).success, laborHours).toBe(false)
     }
   })
 

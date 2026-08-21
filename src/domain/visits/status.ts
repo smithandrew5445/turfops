@@ -33,9 +33,21 @@ export type CancelReason = (typeof CANCEL_REASONS)[number]
 // traceable instead of overwriting the fact that a skip happened.
 const TERMINAL_STATUSES = ['complete', 'skipped', 'canceled'] as const satisfies readonly VisitStatus[]
 
+// `in_progress -> skipped` is legal, and that is a trade fact rather than a convenience.
+// "Start" is not a commitment: it is the moment the truck stops, and everything a crew learns
+// about whether the job is DOABLE happens after that — you cannot see the back gate, the ice
+// under the snow, the loose dog, or the car parked across the drive from the street.
+//
+// green-thumb's numbers: 1-3 abandonments a week in mowing season, and 5-15 in a SINGLE snow
+// night. Without this transition a crew at 3am can neither skip nor cancel (cancel needs
+// visit:write:schedule, which crew does not hold), so a dozen visits sit `in_progress` with
+// their clocks running until the office wakes up — fabricating multi-hour durations in exactly
+// the per-event and revenue-per-worker-hour figures the schema exists to produce.
+//
+// `canceled` stays office-only. A crew must never be able to make a visit disappear.
 const LEGAL_TRANSITIONS: Record<VisitStatus, readonly VisitStatus[]> = {
   scheduled: ['in_progress', 'skipped', 'canceled'],
-  in_progress: ['complete', 'canceled'],
+  in_progress: ['complete', 'skipped', 'canceled'],
   complete: [],
   skipped: [],
   canceled: [],
@@ -179,8 +191,25 @@ function resolveCompletion(completion: CompletionDetails): Result<TransitionOutc
     fields.departureAt = 'Departure cannot be before arrival.'
   }
 
-  if (!Number.isFinite(completion.laborHours) || completion.laborHours <= 0) {
-    fields.laborHours = 'Labor hours must be greater than zero.'
+  // ZERO IS LEGAL, AND NO FLOOR IS APPLIED. EVER.
+  //
+  // The 4-minute visit is the most common short job in this trade: a salt-only de-ice pass is
+  // 2-5 minutes and you may do twenty of them in one freezing-rain night. A crew tapping Start
+  // and Complete inside the same minute is not a mis-tap, and rejecting it told them their honest
+  // record was invalid (green-thumb).
+  //
+  // The floor is the part that matters. Rounding twenty salt passes up to a quarter hour each
+  // stores 5.0 labor hours against 1.2 actually worked, which divides revenue-per-worker-hour by
+  // four for that night. The owner then reads his winter numbers, concludes salt-only routes lose
+  // money, and drops the highest-margin work in the business — high revenue, near-zero time,
+  // trivial equipment wear. That is not a distorted report; it is a wrong keep/drop decision, one
+  // of the seven features CLAUDE.md says are all this one record.
+  //
+  // Stored labor time is a MEASUREMENT. It is never adjusted to make billing convenient. Minimum
+  // charges and trip charges are real and belong on the agreement, applied at invoicing (TURF-016
+  // territory), because once a measurement is inflated to serve a price the original is gone.
+  if (!Number.isFinite(completion.laborHours) || completion.laborHours < 0) {
+    fields.laborHours = 'Labor hours cannot be negative.'
   }
 
   if (completion.revenueMicros !== null) {

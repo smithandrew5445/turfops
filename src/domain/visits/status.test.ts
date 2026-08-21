@@ -43,6 +43,10 @@ const LEGAL: ReadonlyArray<{ from: VisitStatus; input: TransitionInput }> = [
   { from: 'scheduled', input: { to: 'skipped', skip: { reason: 'rain' } } },
   { from: 'scheduled', input: { to: 'canceled', cancel: cancel() } },
   { from: 'in_progress', input: { to: 'complete', completion: completion() } },
+  // A crew that has STARTED can still abandon the visit: the truck stopping is not a commitment,
+  // and the ice under the snow is only visible from the driveway. 5-15 times in one snow night
+  // (green-thumb), and without it a crew at 3am can neither skip nor cancel.
+  { from: 'in_progress', input: { to: 'skipped', skip: { reason: 'unsafe_conditions' } } },
   { from: 'in_progress', input: { to: 'canceled', cancel: cancel() } },
 ]
 
@@ -66,7 +70,7 @@ describe('legal transitions', () => {
     })
   }
 
-  it('covers exactly the five transitions the domain rules list', () => {
+  it('covers exactly the six transitions the domain rules list', () => {
     const derived = VISIT_STATUSES.flatMap((from) =>
       legalTransitionsFrom(from).map((to) => `${from}->${to}`),
     ).sort()
@@ -75,6 +79,10 @@ describe('legal transitions', () => {
       [
         'in_progress->canceled',
         'in_progress->complete',
+        // A crew that has STARTED can still abandon: the truck stopping is not a commitment, and
+        // the ice under the snow is only visible once you are standing on it. 5-15 times in one
+        // snow night (green-thumb). Without it a crew at 3am can neither skip nor cancel.
+        'in_progress->skipped',
         'scheduled->canceled',
         'scheduled->in_progress',
         'scheduled->skipped',
@@ -179,7 +187,7 @@ describe('completion requires job-costing data', () => {
 
   it.each([
     ['assignedCrew', { assignedCrew: '   ' }],
-    ['laborHours', { laborHours: 0 }],
+    // NOT laborHours: 0 — a 4-minute salt pass truncates to zero and is honest (green-thumb).
     ['laborHours', { laborHours: -2 }],
     ['revenueMicros', { revenueMicros: -1n }],
     ['revenueMicros', { revenueMicros: 62.5 as unknown as bigint }],
@@ -222,10 +230,37 @@ describe('completion requires job-costing data', () => {
     expect(result.error.fields?.arrivalAt).toBeDefined()
   })
 
+  it('ACCEPTS zero labor hours, and applies no floor', () => {
+    // The 4-minute salt-only de-ice pass is the commonest short visit in this trade, and twenty of
+    // them happen in one freezing-rain night. Start and Complete inside the same minute truncates
+    // to 0.00 — an honest measurement, not a mis-tap.
+    //
+    // The floor is the part that matters: rounding those twenty up to a quarter hour each stores
+    // 5.0 labor hours against 1.2 worked, divides revenue-per-worker-hour by four for the night,
+    // and leads the owner to drop the highest-margin work in the business. Stored labor time is a
+    // measurement, never adjusted to make billing convenient — minimum and trip charges live on
+    // the agreement (green-thumb).
+    for (const laborHours of [0, 0.07, 0.13]) {
+      const result = transitionVisitStatus(inProgress, {
+        to: 'complete',
+        completion: completion({ laborHours }),
+      })
+      expect(result.ok, String(laborHours)).toBe(true)
+    }
+  })
+
+  it('still rejects negative labor hours', () => {
+    const result = transitionVisitStatus(inProgress, {
+      to: 'complete',
+      completion: completion({ laborHours: -0.5 }),
+    })
+    expect(result.ok).toBe(false)
+  })
+
   it('reports every missing costing field at once so the crew fixes one form, not five', () => {
     const result = transitionVisitStatus(inProgress, {
       to: 'complete',
-      completion: completion({ assignedCrew: '', laborHours: 0, revenueMicros: -5n }),
+      completion: completion({ assignedCrew: '', laborHours: -2, revenueMicros: -5n }),
     })
     expect(result.ok).toBe(false)
     if (result.ok) return

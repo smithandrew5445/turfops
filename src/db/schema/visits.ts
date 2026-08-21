@@ -244,9 +244,13 @@ export const visits = pgTable(
     // `duplicate` is a real cancel reason, so two visits on one date are legal and this is
     // deliberately NOT a unique constraint on (property, date, service_type).
 
+    // >= 0, not > 0. A salt-only de-ice pass is 2-5 minutes and is the most common short visit in
+    // the trade; a crew tapping Start and Complete in the same minute stores 0.00 honestly. No
+    // floor is applied anywhere — see the long note in resolveCompletion for why a quarter-hour
+    // floor would make the owner drop his best winter accounts (green-thumb).
     check(
-      'visits_labor_hours_positive',
-      sql`${t.laborHours} is null or ${t.laborHours} > 0`,
+      'visits_labor_hours_not_negative',
+      sql`${t.laborHours} is null or ${t.laborHours} >= 0`,
     ),
 
     // A departure before arrival is always a typo and would produce negative labor hours,

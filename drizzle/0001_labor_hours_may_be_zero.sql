@@ -1,0 +1,2 @@
+ALTER TABLE "visits" DROP CONSTRAINT "visits_labor_hours_positive";--> statement-breakpoint
+ALTER TABLE "visits" ADD CONSTRAINT "visits_labor_hours_not_negative" CHECK ("visits"."labor_hours" is null or "visits"."labor_hours" >= 0);

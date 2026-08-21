@@ -176,7 +176,10 @@ const laborHours = z
   .string()
   .trim()
   .regex(/^\d{1,4}(\.\d{1,2})?$/, 'Labor hours must be a number with at most two decimals.')
-  .refine((value) => Number(value) > 0, 'Labor hours must be greater than zero.')
+  // Zero permitted: a salt-only pass is 2-5 minutes and a Start/Complete inside one minute
+  // truncates to 0.00 honestly. The regex already forbids a negative. No floor is applied — see
+  // resolveCompletion in src/domain/visits/status.ts for why a floor corrupts job costing.
+  .refine((value) => Number(value) >= 0, 'Labor hours cannot be negative.')
 
 /**
  * IDEMPOTENCY KEY — the field app's retry contract (ADR-0003 §3). Client-generated, one per
@@ -194,6 +197,36 @@ const idempotencyKey = z
   .max(128, 'That retry key is too long.')
   .regex(/^[A-Za-z0-9_-]+$/, 'That retry key has invalid characters.')
 
+/**
+ * THE CREW'S LOCAL BUSINESS DATE AT THE MOMENT OF THE TAP — not at the moment of the flush.
+ *
+ * `authorizeVisitRow` scopes a crew write to `visit.scheduledDate === scope.localDate`, and the
+ * scope's date is resolved on the SERVER when the request arrives. For an online tap those are the
+ * same day, so this looks redundant. Offline, it is the difference between a saved record and a
+ * lost one:
+ *
+ *   11:52pm — crew taps Complete on a snow push. Queued; no signal.
+ *   12:07am — signal returns, the queue flushes.
+ *   The server resolves localDate as the NEW day, the visit's scheduledDate is the OLD day,
+ *   and the crew's own completion is rejected as VISIT_NOT_FOUND.
+ *
+ * Snow is overnight work (CLAUDE.md), so that is most of December through March, and the rejected
+ * write is a liability record. Verified against `businessLocalDate` before this field existed:
+ * tap 2026-01-13, flush 2026-01-14, no match.
+ *
+ * Sent by the client and therefore NOT TRUSTED as authority — it may only ever NARROW what the
+ * scope already allows. `authorizeVisitRow` accepts the visit if its scheduled date matches either
+ * the server's date or this carried date, and the carried date is bounded to a small window so a
+ * hostile caller cannot claim last month's route.
+ */
+const workDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date in YYYY-MM-DD form.')
+  .refine((value) => {
+    const parsed = new Date(`${value}T00:00:00Z`)
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+  }, 'That date does not exist.')
+
 // ---------------------------------------------------------------------------
 // Crew-facing field mutations — every one carries an idempotency key
 // ---------------------------------------------------------------------------
@@ -201,6 +234,8 @@ const idempotencyKey = z
 export const startVisitSchema = z.object({
   visitId: uuidField('Visit'),
   idempotencyKey,
+  /** The crew's local business date when they TAPPED. See `workDate`. */
+  workDate: workDate.optional(),
   /** When the crew actually arrived, which is not when the request reached us: a tablet that
    *  was offline for an hour must record the real arrival, not the sync time. */
   arrivalAt: instant,
@@ -209,6 +244,8 @@ export const startVisitSchema = z.object({
 export const completeVisitSchema = z.object({
   visitId: uuidField('Visit'),
   idempotencyKey,
+  /** The crew's local business date when they TAPPED. See `workDate`. */
+  workDate: workDate.optional(),
   assignedCrew: requiredText('Crew', 120),
   arrivalAt: instant,
   departureAt: instant,
@@ -238,6 +275,8 @@ export const completeVisitSchema = z.object({
 export const skipVisitSchema = z.object({
   visitId: uuidField('Visit'),
   idempotencyKey,
+  /** The crew's local business date when they TAPPED. See `workDate`. */
+  workDate: workDate.optional(),
   // The enum from the domain module, not a re-typed copy: a reason added there without being
   // added here would be silently rejected at the boundary.
   reason: z.enum(SKIP_REASONS, { message: 'Choose a skip reason.' }),
