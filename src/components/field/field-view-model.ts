@@ -86,7 +86,7 @@ export type ScopeItem = {
 export type LastVisitContext = {
   dateLabel: string
   crewNote: string | null
-  photos: readonly { id: string; url: string; alt: string }[]
+  photos: readonly { id: string; url: string | null; alt: string }[]
 }
 
 export type CurrentVisit = {

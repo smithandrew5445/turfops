@@ -1,0 +1,80 @@
+import { assertDisposableDatabase } from '@/db/destructive/allowed-database'
+import { resetDemoDatabase } from '@/db/destructive/demo-reset'
+import { db } from '@/db/client'
+import { pruneExpiredSessions } from '@/db/maintenance/prune-sessions'
+
+// THE SCHEDULED DEMO RESET (TURF-036). An authenticated route handler, not a platform primitive —
+// portability budget rule 3, so the same endpoint works behind Vercel Cron in phase 1 and behind
+// `curl` in a crontab on the VPS in phase 2.
+//
+// Two things happen here, and only one of them is destructive in the ticket's sense:
+//   1. the demo reset, which deletes visitor rows and is refused unless the database is disposable;
+//   2. expired-session pruning, which is safe and wanted everywhere (see its own module).
+//
+// AUTHORIZED BY A SHARED SECRET, NOT BY A SESSION. There is no user here — a scheduler has no
+// session cookie — so `requirePermission` has nothing to check. `CRON_SECRET` is compared in
+// constant time, and a missing or placeholder secret FAILS CLOSED rather than defaulting to open.
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+const PLACEHOLDER_SECRET = 'replace-me-with-a-generated-secret'
+
+/**
+ * Constant-time comparison. A `===` on a secret leaks its length and its matching prefix through
+ * timing; the cost of doing it properly is one allocation.
+ */
+function matchesSecret(provided: string, expected: string): boolean {
+  if (provided.length !== expected.length) return false
+  let difference = 0
+  for (let index = 0; index < provided.length; index += 1) {
+    difference |= provided.charCodeAt(index) ^ expected.charCodeAt(index)
+  }
+  return difference === 0
+}
+
+function isAuthorized(request: Request): boolean {
+  const expected = process.env.CRON_SECRET
+  // Unset or still the placeholder means the endpoint is not configured, and an unconfigured
+  // destructive endpoint must be unreachable rather than unprotected.
+  if (expected === undefined || expected === '' || expected === PLACEHOLDER_SECRET) return false
+
+  const header = request.headers.get('authorization')
+  if (header === null || !header.startsWith('Bearer ')) return false
+
+  return matchesSecret(header.slice('Bearer '.length), expected)
+}
+
+async function handle(request: Request): Promise<Response> {
+  // BEFORE the database is touched: `db` is a lazy Proxy, so an unauthorized call opens no
+  // connection. It also returns 404 rather than 401 — an unauthenticated caller learns nothing
+  // about whether a reset endpoint exists on this deployment.
+  if (!isAuthorized(request)) {
+    return Response.json({ error: 'Not found.' }, { status: 404 })
+  }
+
+  // The allow-list, asserted here and not inside `resetDemoDatabase` (which receives a writer and
+  // cannot see the connection string). Throwing reaches the catch below and becomes a 500 with the
+  // reason, which is the correct outcome: a demo reset endpoint deployed against the business
+  // database must fail loudly on every scheduled run until someone fixes the configuration.
+  let target: string
+  try {
+    target = assertDisposableDatabase(process.env.DATABASE_URL)
+  } catch (error: unknown) {
+    return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 })
+  }
+
+  const report = await db.transaction(async (tx) => resetDemoDatabase(tx))
+  const prunedSessions = await pruneExpiredSessions(db)
+
+  return Response.json({
+    database: target,
+    purged: report.purged.filter(({ rows }) => rows > 0),
+    restoredTables: report.restored.length,
+    prunedSessions,
+  })
+}
+
+// POST, because it changes state and a GET that deletes rows is one browser prefetch away from
+// running itself. Vercel Cron and `curl -X POST` both send POST happily.
+export const POST = handle

@@ -333,6 +333,128 @@ portal makes them *externally* untrusted (`photos.source = 'customer'`).
 
 ---
 
+## 4a. The public demo is a writable deployment — TURF-036
+
+### The problem, stated exactly
+
+Three individually-correct facts:
+
+1. The demo office credentials are printed on `src/components/public/demo-credentials.tsx`, on a
+   landing page that sets `robots: { index: true }`. **That is correct** for a portfolio piece — a
+   demo nobody can enter demonstrates nothing — and it is out of scope to change.
+2. RBAC is working. The office role legitimately holds `customer:write`, `property:write`,
+   `visit:write:schedule` and `equipment:write`, and **sixteen write actions** are reachable with
+   those credentials.
+3. `src/db/seed/index.ts` never deletes, which is right for a database that doubles as the owner's
+   real one — and therefore **cannot clean up after a visitor.**
+
+Jointly: anyone who finds the demo can write rows that persist indefinitely, are visible to the
+next reader, and that the documented recovery path (`npm run db:seed`) cannot remove.
+`updateCrewNotes` is the shortest path from an anonymous visitor to arbitrary text on the crew
+screen. The sentence worth keeping: **the seed being clean does not help, because the seed is not
+the only writer.**
+
+### The decision: scoped persistence, not scoped permission
+
+Three options were on the table — (a) write-denial for the demo account outside an allow-list,
+(b) a scheduled truncate-and-reseed, (c) both. **We chose (b), and deliberately did not add (a).**
+
+The reasoning, including what it costs:
+
+- **Write-denial breaks the demo's main claim.** "The office can book, cancel and reschedule work"
+  is a large fraction of what a hiring manager should see working, and the writes a visitor
+  naturally tries — book a visit, cancel one, edit a note — are exactly the ones that demonstrate
+  it. A read-only demo of a field-service app is a screenshot gallery with a login.
+- **An allow-list of permitted screens is a second authorization model,** which has to be correct
+  on both settings and is therefore only exercised on one deployment. That is the code path nobody
+  tests. It would also have put a "this is a demo" wall in front of a visitor *after* they invested
+  effort in a form.
+- **The real requirement is not "the visitor must not write". It is "the visitor's writes must not
+  outlive their visit."** Deleting them afterwards satisfies that without touching the request path
+  at all, so the demo and the business run byte-identical write logic.
+
+**What it costs, stated plainly: the demo stays dirty until the next reset.** The window is up to
+24 hours on a nightly schedule. That is acceptable because the blast radius inside the window is a
+degraded demo and nothing more — every visitor-writable table today holds business records, not
+person-shaped ones, and the reset restores the seeded state exactly. It stops being acceptable the
+moment a `crew_members` record is reachable, which is why TURF-036's last criterion (**no
+person-shaped record on the public demo until this ships**) is a hard requirement, and why this
+section exists rather than a comment in a script.
+
+The residual risk the reset does not cover: **a visitor can degrade the demo for other visitors
+during the window.** Accepted, and the tightest available mitigation is the reset cadence, which
+is a config change.
+
+### The mechanism, and where it sits
+
+Nothing in the request path. Four pieces:
+
+| Piece | File | What it does |
+|---|---|---|
+| Allow-list guard | `src/db/destructive/allowed-database.ts` | Refuses any destructive run whose `DATABASE_URL` does not name a disposable database |
+| Seeded-id set | `src/db/destructive/seeded-ids.ts` | Derives, from the seed's own row objects, exactly which ids the seed owns |
+| Purge + restore | `src/db/destructive/demo-reset.ts` | Deletes non-seeded rows, then re-upserts the seeded ones over whatever a visitor left in them |
+| Entry points | `src/db/destructive/reset-demo.ts`, `src/app/api/cron/reset-demo/route.ts` | CLI (`npm run db:reset-demo`) and authenticated cron route |
+
+Two halves, because a visitor degrades a demo in two ways and only one is a new row: the
+**purge** removes the customer they invented; the **restore** fixes the crew note they rewrote and
+the visit they cancelled, which no delete can repair.
+
+`NEXT_PUBLIC_DEMO_MODE` (`src/lib/demo/demo-mode.ts`) controls **one thing only**: the banner
+telling visitors their changes reset nightly. It gates no permission, query or write path, so a
+misconfigured flag can mislabel a banner and can never grant or deny a write. That banner is this
+design's answer to the ticket's "readable message explaining this is a demo" criterion — because
+nothing is denied, the message belongs up front rather than on a wall.
+
+### The guard on the destructive path
+
+**An allow-list of database names, not a deny-list, and no environment override.** Only
+`turfops_demo`, `turfops_test`, `turfops_e2e`, `turfops_scratch`, or a name ending `_demo` /
+`_test` / `_e2e` / `_scratch` may be reset. `turfops` — today both the owner's real database and
+the demo — is refused, which is what forces the two-connection-string deployment (README §
+Hosting) to be real rather than documented. TURF-034 uses the same guard for its scratch database;
+one implementation, because the copy that drifts is the one that drops the owner's data.
+
+It throws rather than returning a `Result` (a deliberate ADR-0003 § 2 case: a destructive script
+aimed at the wrong database is a configuration error, not a failure a caller should get to step
+past), and it asserts **before** the lazy `db` proxy is woken, so a refused run opens no connection
+at all.
+
+### Verified by execution, not by reading
+
+- The refusal fires and exits non-zero on a non-disposable name, with no connection opened.
+- Against a `pg_dump` copy of the live database (`turf036_verify_scratch`, dropped afterwards),
+  seeded with a simulated visitor's damage — an invented customer, property and equipment record,
+  a rewritten crew note on 12 seeded properties, the in-progress visit cancelled, and a status
+  event written against a seeded visit — the reset purged 4 non-seeded rows and restored the demo
+  to **exactly** the pre-damage counts: 71 visits, 185 status events, 10 customers, 16 properties,
+  16 equipment, 14 photos, 10 assignments, 3 assists, 3 divisions, 2 crews, 2 users. The
+  vandalised note was gone and the in-progress visit was back.
+- A second consecutive run purged 0 rows and changed no counts, so the reset is idempotent.
+- `src/db/destructive/seeded-ids.test.ts` fails if a new table is added to the schema without
+  being classified purgeable or exempt — the check that stops this ticket reopening silently.
+- The live `turfops` database was never a target of a destructive run and its row counts are
+  unchanged.
+
+## 4b. Session telemetry now has a retention bound
+
+`sessions` stores `ip_address` and `user_agent` beside a raw bearer token (ADR-0012), and nothing
+ever deleted a row — the demo database had accumulated **658**. An expired session cannot
+authenticate anyone (`isUsableSession` rejects it on `expires_at`), so what was actually being kept
+forever was a record of when a named employee was working, for no purpose anyone chose.
+
+`pruneExpiredSessions` (`src/db/maintenance/prune-sessions.ts`) deletes only rows already past
+`expires_at`, using the `sessions_expires_idx` index that existed for this sweep and had no caller.
+It runs on the same cron as the demo reset.
+
+It is **not** behind the disposable-database allow-list, deliberately: it is correct and wanted on
+the owner's real database, and it can only remove rows that are already unusable. It is also not
+`revokeSessionsForUser` (still unwritten), which must kill **live** sessions on a role change — the
+opposite predicate, and still listed in § 5 below as outstanding.
+
+Verified by execution on the scratch copy: with 5 rows backdated past expiry, the prune deleted
+exactly those 5 and left the 653 live rows alone.
+
 ## 5. Deliberately NOT hardened in phase 1
 
 Recorded honestly. These are accepted risks for a seeded demo, **not** oversights.

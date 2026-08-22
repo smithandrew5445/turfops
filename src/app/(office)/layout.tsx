@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { DemoBanner } from '@/components/shared/demo-banner'
 import { brand } from '@/config/brand'
 
 // OFFICE SHELL. `.scheme-office` is applied here rather than on <body> so the two modes stay
@@ -36,6 +37,10 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
       >
         Skip to content
       </a>
+
+      {/* Above the nav: a visitor should read "this resets" before they invest effort in a form,
+          not after they come back and find the row gone (TURF-036). */}
+      <DemoBanner />
 
       <header className="border-b border-hairline bg-surface">
         <nav aria-label="Main" className="mx-auto flex max-w-7xl items-center gap-1 px-4 py-2">

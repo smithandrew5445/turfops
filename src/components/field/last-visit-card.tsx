@@ -28,7 +28,12 @@ export function LastVisitCard({ lastVisit }: { lastVisit: LastVisitContext }) {
       )}
       {lastVisit.photos.length > 0 ? (
         <ul className="mt-2.5 flex flex-wrap gap-2">
-          {lastVisit.photos.map((photo) => (
+          {/* Unsignable photos are dropped, not rendered with an empty src — that makes the browser
+              re-request the whole document, which on a crew tablet on cell data is the last thing
+              this screen should do. See the note in src/db/queries/properties.ts. */}
+          {lastVisit.photos
+            .filter((photo): photo is typeof photo & { url: string } => photo.url !== null)
+            .map((photo) => (
             <li key={photo.id}>
               <a
                 href={photo.url}

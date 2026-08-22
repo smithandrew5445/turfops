@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { brand } from '@/config/brand'
 import { requirePermission } from '@/auth/guard'
 import { getEquipmentList, parseEquipmentListFilters } from '@/db/queries/equipment-list'
+import { getOpenAssignments } from '@/db/queries/crew-assignments'
 
 // THE FLEET LIST (Slice 2, TURF-032) — the first screen in the app that reads the equipment
 // tables at all. Before this, `equipment` and `crew_equipment_assignments` were written once by
@@ -66,10 +67,16 @@ export default async function EquipmentPage({
   // and the category group is resolved to a known list of enum members rather than interpolated.
   const filters = parseEquipmentListFilters(await searchParams)
 
-  const { rows, counts, filters: applied } = await getEquipmentList(
-    { role: auth.data.role },
-    filters,
-  )
+  const viewer = { role: auth.data.role }
+
+  const [{ rows, counts, filters: applied }, openAssignments] = await Promise.all([
+    getEquipmentList(viewer, filters),
+    // WHO HOLDS EACH MACHINE (TURF-033). One grouped statement for the whole list rather than a
+    // lookup per row, and deliberately NOT joined into `getEquipmentList`: the open-row predicate
+    // (`released_on is null`) is the same one the history screen reads, and keeping it in one query
+    // module means the fleet list and the history cannot disagree about who has what.
+    getOpenAssignments(viewer),
+  ])
 
   return (
     <>
@@ -125,7 +132,11 @@ export default async function EquipmentPage({
       ) : (
         <>
           <EquipmentListSummary rows={rows} counts={counts} />
-          <EquipmentListTable rows={rows} filters={applied} />
+          <EquipmentListTable
+            rows={rows}
+            filters={applied}
+            openAssignments={openAssignments}
+          />
           <p className="mt-3 max-w-prose text-xs text-ink-subtle">
             A machine with no carrier is free-standing, which is a real state and not missing
             information — in August the plows are off the trucks and on a stand in the shop. Sold

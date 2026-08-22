@@ -458,7 +458,7 @@ describe('photo URLs', () => {
     )
     // A property record is still useful without its pictures; it is not useful as a 500.
     const record = await getPropertyRecord('prop-1', OFFICE)
-    expect(record?.activity[0]?.photos[0]?.url).toBe('')
+    expect(record?.activity[0]?.photos[0]?.url).toBeNull()
   })
 
   it('drops a single unsignable photo URL without failing the page', async () => {
@@ -483,7 +483,7 @@ describe('photo URLs', () => {
       getSignedUrl: vi.fn().mockResolvedValue({ ok: false, error: { code: 'X', message: 'no' } }),
     }
     const record = await getPropertyRecord('prop-1', OFFICE, { fileStore: fileStore as never })
-    expect(record?.activity[0]?.photos[0]?.url).toBe('')
+    expect(record?.activity[0]?.photos[0]?.url).toBeNull()
   })
 })
 

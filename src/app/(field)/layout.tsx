@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 
+import { DemoBanner } from '@/components/shared/demo-banner'
+
 // FIELD SHELL. `.scheme-field` is applied here, so the near-black high-contrast palette is a
 // property of the route group rather than a user preference someone can flip off by accident at
 // 4am. Dark is not a toggle here: it is the working condition (docs/domain-rules.md §4).
@@ -43,6 +45,10 @@ export default function FieldLayout({ children }: { children: React.ReactNode })
       >
         Skip to current stop
       </a>
+      {/* The crew screen is the one a hiring manager is most likely to be looking at, and
+          `updateCrewNotes` is the shortest path from a visitor to arbitrary text on it (TURF-036).
+          Semantic tokens only, so this reads correctly in the dark field palette too. */}
+      <DemoBanner />
       {children}
     </div>
   )

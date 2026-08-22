@@ -202,11 +202,23 @@ async function derivePhotos(
   // must not be world-readable by anyone who guesses a key (adapters/storage/types.ts).
   return Promise.all(
     photos.map(async (photo) => {
-      let url = ''
+      // NULL, NOT '' — and the difference is a real bug rather than a style preference.
+      //
+      // An unsignable photo used to yield an empty string, on the reasoning that one broken photo
+      // must not take down a page. That reasoning is right; the sentinel was wrong. `<img src="">`
+      // does not render a placeholder: the browser resolves the empty string against the current
+      // document and RE-REQUESTS THE WHOLE PAGE. Next warns about it explicitly, and it showed up
+      // in the e2e log four times per run:
+      //
+      //   An empty string ("") was passed to the src attribute. This may cause the browser to
+      //   download the whole page again over the network.
+      //
+      // So the failure mode of "storage is unconfigured" was a duplicate page load per photo,
+      // against a demo whose whole point is being cheap to host. Null lets the component render
+      // nothing at all, which is what the original comment intended.
+      let url: string | null = null
       if (fileStore) {
         const signed = await fileStore.getSignedUrl(photo.storageKey, PHOTO_URL_TTL_SECONDS)
-        // A single unsignable photo must not take down the page — the entry renders with a
-        // broken-image placeholder instead.
         if (signed.ok) url = signed.data.url
       }
       return {

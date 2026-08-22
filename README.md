@@ -143,6 +143,23 @@ The dataset is **idempotent** — deterministic UUIDs from `src/db/seed/ids.ts` 
 upserts rather than duplicating, and it never deletes, so a row you created by hand survives a
 re-seed. Verified across three consecutive runs against real Postgres.
 
+> **`db:seed` is not a reset, and the difference matters.** It restores every row the seed owns
+> and **removes nothing else**. A customer, property, visit or equipment record added through the
+> UI — by you, or by a visitor to the public demo — survives every future `db:seed` untouched.
+> That is deliberate: this database doubles as the owner's real one, and a seed that truncated
+> would delete real work.
+>
+> The destructive counterpart is a separate command:
+>
+> ```bash
+> npm run db:reset-demo   # DELETES every row the seed does not own, then restores the seeded rows
+> ```
+>
+> It **refuses to run unless the database is named `turfops_demo`, `turfops_test`, `turfops_e2e`,
+> `turfops_scratch`, or ends in `_demo` / `_test` / `_e2e` / `_scratch`**
+> (`src/db/destructive/allowed-database.ts`). The business database is deliberately not on that
+> list and there is no override flag. See `docs/security-baseline.md` § 4a and TURF-036.
+
 What it loads: 3 divisions, 10 customers (one suspended for non-payment, one closed after the
 2025 season), 16 properties, 70 visits, 184 status events, 14 photo rows, 3 cross-crew assists,
 and 2 user accounts.
@@ -212,7 +229,8 @@ Unit tests are colocated (`money.ts` beside `money.test.ts`). End-to-end tests l
 npm run db:up          # docker compose up -d db
 npm run db:generate    # drizzle-kit generate — new migration from schema changes
 npm run db:migrate     # drizzle-kit migrate — apply pending migrations
-npm run db:seed        # load the demo dataset, idempotent
+npm run db:seed        # load the demo dataset, idempotent — restores seeded rows, deletes nothing
+npm run db:reset-demo  # DESTRUCTIVE: deletes non-seeded rows, then restores the demo. Demo DB only
 npm run db:push        # drizzle-kit push — schema straight to DB, development only
 npm run db:studio      # drizzle-kit studio
 ```
@@ -250,6 +268,43 @@ crash-loops.
 - **Phase 1:** Vercel Hobby + a free Postgres tier + Cloudflare R2 — about $0/mo plus a
   domain.
 - **Phase 2:** a small VPS running the Docker image — about $8/mo.
+
+### Two databases, and this is not optional
+
+**The public demo deployment and the business deployment use different connection strings,
+pointing at different databases.** They are the same code and the same image; only
+`DATABASE_URL` differs.
+
+| Deployment | `DATABASE_URL` database | `NEXT_PUBLIC_DEMO_MODE` | Nightly `db:reset-demo` |
+|---|---|---|---|
+| Public demo | `turfops_demo` | `true` | yes |
+| The business | `turfops` | unset | **never — it is refused** |
+
+The reason is the whole of TURF-036: the demo login is printed on a page that is deliberately
+indexed, so **anyone who finds the demo can write to whatever database it is connected to.** That
+is acceptable against a disposable copy and unacceptable against the operating record of a real
+business. The write actions are not restricted on the demo — a visitor can genuinely book, cancel
+and reschedule work, which is most of what there is to show — so the protection is entirely that
+those writes do not survive the night.
+
+Setting it up:
+
+```bash
+createdb turfops_demo
+DATABASE_URL=postgres://…/turfops_demo npm run db:migrate
+DATABASE_URL=postgres://…/turfops_demo npm run db:seed
+```
+
+Then schedule the reset. It is an authenticated route handler, not a platform primitive
+(portability budget rule 3), so the same endpoint works on Vercel Cron in phase 1 and in a VPS
+crontab in phase 2:
+
+```bash
+curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://demo.example/api/cron/reset-demo
+```
+
+It returns 404 without a correct `CRON_SECRET`, and an unset or placeholder secret makes the
+endpoint unreachable rather than unprotected. It also prunes expired sessions on the same run.
 
 Vercel's Hobby tier forbids commercial use and free Postgres tiers pause on inactivity, so
 the phase-2 move is inevitable. It is budgeted as a config change rather than a rewrite:

@@ -141,7 +141,7 @@ export type CustomerContact = {
 export type VisitPhoto = {
   id: string
   /** Presigned by the storage adapter in the query layer — never a raw bucket URL. */
-  url: string
+  url: string | null
   alt: string
 }
 

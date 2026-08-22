@@ -1,6 +1,8 @@
 import postgres from 'postgres'
 import { expect, test } from '@playwright/test'
 
+import { E2E_LIKE, E2E_PREFIX, e2eName } from './test-prefix'
+
 // END-TO-END FOR THE FLEET RECORD (TURF-032): create a machine through the real form and see it in
 // the real list.
 //
@@ -29,13 +31,22 @@ import { expect, test } from '@playwright/test'
 // that module is `server-only` and carries the hot-reload pool singleton, neither of which belongs
 // in a Playwright worker.
 
-// The prefix the cleanup keys on. Long and obviously synthetic so it can never collide with a name
-// an operator would type.
-const TEST_PREFIX = 'E2E-TURF032'
+// THE PREFIX IS NOW SHARED (e2e/test-prefix.ts), AND THAT IS A BUG FIX.
+//
+// This spec used to own a private `E2E-TURF032` prefix and count the real fleet as "everything not
+// matching MY prefix". That is correct exactly as long as this is the only spec creating equipment.
+// When crew-assignments.spec.ts began creating `E2E-TURF033` machines for TURF-033, those rows counted
+// as REAL FLEET here and the assertion below drifted — 81 passed / 2 failed against a baseline of
+// 78/0, with different tests failing each run and both specs passing in isolation. A shared-database
+// race, not a logic bug, and the kind that gets written off as flakiness.
+//
+// One common `E2E-` prefix means `not like 'E2E-%'` excludes every spec's rows including specs that do
+// not exist yet, so the next author inherits the exclusion rather than having to remember it.
+const TEST_PREFIX = `${E2E_PREFIX}TURF032`
 
 /** A name unique to this run, so a leftover row cannot fail the next run on the unique index. */
 function testMachineName(label: string): string {
-  return `${TEST_PREFIX} ${label} ${Date.now()}`
+  return e2eName('TURF032', label)
 }
 
 function connect() {
@@ -46,32 +57,60 @@ function connect() {
   return postgres(url, { max: 1, onnotice: () => {} })
 }
 
-/** Deletes every row this spec could have created, and nothing else. */
+/**
+ * Deletes every row this spec could have created, and nothing else.
+ *
+ * SCOPED TO THIS SPEC'S OWN PREFIX (`E2E-TURF032`), not to the shared `E2E-` one. That asymmetry with
+ * `countRealMachines` above is deliberate and is the whole point: a spec must EXCLUDE every other
+ * spec's rows when counting, and must DELETE only its own. A teardown keyed on the shared prefix would
+ * wipe another spec's in-flight machine, which is the same race in the other direction.
+ *
+ * ASSIGNMENT ROWS GO FIRST, because `crew_equipment_assignments.equipment_id` is `on delete restrict`
+ * — deliberately, so deleting a machine can never silently delete the history that proves what it did.
+ * A machine this spec created has no assignment history today, but the ordering is stated rather than
+ * assumed: the moment a test here assigns one, an unordered teardown fails on the FK and leaves the
+ * row behind.
+ *
+ * AND IT FAILS LOUDLY. Nothing here is wrapped in a try/catch that swallows: a teardown that
+ * half-completes leaves exactly the residue that corrupts the right-sizing numbers, and a silent
+ * partial cleanup is worse than a red run.
+ */
 async function deleteTestMachines(): Promise<void> {
   const sql = connect()
+  const mine = `${TEST_PREFIX}%`
   try {
-    // Detach first: a test machine could be a parent of another test machine, and
+    await sql`
+      delete from crew_equipment_assignments
+      where equipment_id in (select id from equipment where name like ${mine})
+    `
+    // Detach next: a test machine could be a parent of another test machine, and
     // `parent_equipment_id` is `on delete set null` so this is belt-and-braces rather than
     // required. It also guarantees the delete cannot fail on ordering.
     await sql`
       update equipment set parent_equipment_id = null
-      where parent_equipment_id in (select id from equipment where name like ${TEST_PREFIX + '%'})
+      where parent_equipment_id in (select id from equipment where name like ${mine})
     `
     // The `like` is anchored at the start on a prefix no operator name begins with. A seeded row
     // cannot match.
-    await sql`delete from equipment where name like ${TEST_PREFIX + '%'}`
+    await sql`delete from equipment where name like ${mine}`
   } finally {
     await sql.end()
   }
 }
 
-/** The seeded fleet, so the spec can assert it was left alone. */
+/**
+ * The seeded fleet, so the spec can assert it was left alone.
+ *
+ * EXCLUDES EVERY E2E PREFIX, NOT JUST THIS SPEC'S — the fix for the cross-spec race described at the
+ * top. `E2E-%` covers `E2E-TURF032`, `E2E-TURF033`, and whatever the next spec calls itself, so a
+ * machine another spec has in flight is never counted as part of the real fleet.
+ */
 async function countRealMachines(): Promise<number> {
   const sql = connect()
   try {
     const rows = await sql`
       select count(*)::int as n from equipment
-      where deleted_at is null and name not like ${TEST_PREFIX + '%'}
+      where deleted_at is null and name not like ${E2E_LIKE}
     `
     return Number(rows[0]?.n ?? 0)
   } finally {

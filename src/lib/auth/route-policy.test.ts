@@ -26,17 +26,48 @@ describe('isPublicPath', () => {
 
   // Deliberately includes routes that do not exist yet: the policy default-denies by shape,
   // so adding a screen later cannot accidentally expose it to crew.
-  const privatePaths = ['/today', '/customers', '/api/cron/weather']
+  //
+  // '/api/cron/weather' USED TO BE ON THIS LIST and was correct until TURF-036 added a real cron
+  // handler. A scheduler carries no session cookie, so default-denying the prefix redirected it to
+  // /sign-in — a 307 that would have made the job silently never run while looking configured.
+  // Cron handlers authorize themselves on a shared secret instead; see the comment on
+  // PUBLIC_PREFIXES for why "public" here means "unshaped by the proxy", not "unauthenticated".
+  const privatePaths = ['/today', '/customers']
   for (const path of privatePaths) {
     it(`treats ${path} as NOT public`, () => {
       expect(isPublicPath(path)).toBe(false)
     })
   }
 
+  // A CRON HANDLER MUST REACH ITS OWN ROUTE, and nothing else in this file would have caught it.
+  //
+  // The failure was measured live, not imagined: POST /api/cron/reset-demo with no cookie returned
+  // 307 to /sign-in?next=%2Fapi%2Fcron%2Freset-demo. A scheduler follows that redirect, gets an
+  // HTML sign-in page, and reports success — so the reset silently never runs while the deployment
+  // looks correctly configured. That is the worst shape of failure available here, because the
+  // thing it protects (a demo accumulating a stranger's writes) degrades invisibly.
+  //
+  // These handlers are NOT unauthenticated. Each compares a shared secret in constant time and
+  // rejects before opening a database connection. This assertion says only that the PROXY does not
+  // stand in front of them.
+  it('lets an unauthenticated scheduler reach a cron handler', () => {
+    expect(isPublicPath('/api/cron/reset-demo')).toBe(true)
+    // Not yet built, but the weather poll is the other planned cron job (CLAUDE.md § cost rules:
+    // weather is polled on a schedule and cached, never per page load).
+    expect(isPublicPath('/api/cron/weather')).toBe(true)
+    for (const role of ['office', 'crew', 'customer'] as const) {
+      expect(routeAccessFor(role, '/api/cron/reset-demo')).toBe('allow')
+    }
+  })
+
   it('does not treat a lookalike prefix as public', () => {
     // '/sign-in-as-admin' must not inherit '/sign-in''s public status.
     expect(isPublicPath('/sign-in-as-admin')).toBe(false)
     expect(isPublicPath('/calculatorX')).toBe(false)
+    // '/api/cron' is the newest prefix and so the least battle-tested. A route named to look like
+    // it must not inherit its exemption — the prefix match requires an exact segment boundary.
+    expect(isPublicPath('/api/cronjobs')).toBe(false)
+    expect(isPublicPath('/api/cron-admin')).toBe(false)
   })
 
   // THE REGRESSION THAT MAKING '/' PUBLIC COULD CAUSE, pinned explicitly.
@@ -57,7 +88,10 @@ describe('isPublicPath', () => {
       '/reports',
       '/settings',
       '/today',
-      '/api/cron/weather',
+      // '/api/cron/weather' was here and has moved to the cron test above — it is now public to
+      // the PROXY and authorized by a shared secret in the handler. Kept as a comment rather than
+      // deleted, because a reader checking that this list is exhaustive should see that the cron
+      // prefix was considered and moved deliberately, not dropped.
       '/some-brand-new-screen',
     ]
     for (const path of mustStayPrivate) {

@@ -79,13 +79,31 @@ export default async function EditEquipmentPage({
         </Link>
       </nav>
 
-      <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-ink">
-        {machine.name}
-      </h1>
-      <p className="mt-1 max-w-prose text-sm text-ink-muted">
-        Set the status when a machine goes into the shop, gets sold, or is kept for parts — the row
-        stays either way, because the assignment history joins to it.
-      </p>
+      <div className="mt-2 flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
+            {machine.name}
+          </h1>
+          <p className="mt-1 max-w-prose text-sm text-ink-muted">
+            Set the status when a machine goes into the shop, gets sold, or is kept for parts — the
+            row stays either way, because the assignment history joins to it.
+          </p>
+        </div>
+        {/*
+          WHICH CREW HAS IT IS NOT ON THIS FORM, AND MUST NOT BE — it is a LINK to its own screen
+          (TURF-033, judgement call 1). This form is current state: every field is overwritten on
+          save. An assignment is a temporal record that is appended to and closed, never updated, so
+          a crew dropdown sitting among these eleven fields would be saved like the ten around it and
+          would overwrite the boundary the right-sizing comparison rests on.
+        */}
+        <LinkButton
+          href={`/equipment/${machine.id}/assignments`}
+          variant="outline"
+          size="lg"
+        >
+          Assignment history
+        </LinkButton>
+      </div>
 
       <EquipmentForm machine={machine} carrierOptions={carrierOptions} divisions={divisions} />
     </>

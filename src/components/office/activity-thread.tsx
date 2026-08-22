@@ -138,7 +138,14 @@ function SkipLine({ skip }: { skip: SkipDetails }) {
 function PhotoStrip({ photos }: { photos: readonly ActivityEntry['photos'][number][] }) {
   return (
     <ul className="mt-2 flex flex-wrap gap-1.5">
-      {photos.map((photo) => (
+      {/* A photo whose URL could not be signed is DROPPED, not rendered empty. `src=""` makes the
+          browser re-request the whole document, and an <a href=""> reloads the page on click —
+          both worse than the photo simply being absent. The query returns null for that case.
+          Narrowed with a type predicate rather than a cast: `as string` after a filter compiles
+          today and silently stops being true the moment the filter is edited. */}
+      {photos
+        .filter((photo): photo is typeof photo & { url: string } => photo.url !== null)
+        .map((photo) => (
         <li key={photo.id}>
           {/* A link, not a lightbox: the office user wants the full-resolution liability
               photo, and a plain anchor works with keyboard, middle-click, and no JS. */}

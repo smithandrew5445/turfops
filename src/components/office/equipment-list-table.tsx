@@ -122,12 +122,61 @@ function IdentityLine({ row }: { row: EquipmentListRowWithMoney }) {
   return <span className="block text-xs text-ink-muted">{parts.join(' ')}</span>
 }
 
+/**
+ * WHICH CREW HAS IT, AND THE WAY INTO THE HISTORY (TURF-033).
+ *
+ * The cell is a link to `/equipment/[id]/assignments` whether or not a crew holds the machine,
+ * because both answers lead to the same next question — "since when", or "why has nobody got it".
+ * Before this column, `crew_equipment_assignments` had no reader anywhere in the app and the only
+ * way to see who ran a machine was hand-typed SQL.
+ *
+ * A NULL IS NOT AN ERROR HERE, for the same reason it is not in `CarrierCell`. A plow between
+ * seasons is assigned to nobody and that is the true state — and it is the state whose LENGTH is the
+ * most useful number in the history ("mounted 19 weeks"). No warning tint, no "Unassigned" in red.
+ */
+function AssignedCell({
+  row,
+  openAssignments,
+}: {
+  row: EquipmentListRowWithMoney
+  openAssignments: ReadonlyMap<string, { crewName: string; assignedOn: string }>
+}) {
+  const open = openAssignments.get(row.id)
+  const href = `/equipment/${row.id}/assignments`
+
+  if (open === undefined) {
+    return (
+      <Link
+        href={href}
+        className="text-ink-subtle underline decoration-hairline-strong underline-offset-2 hover:text-primary"
+      >
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">Not assigned — see the assignment history</span>
+      </Link>
+    )
+  }
+
+  return (
+    <Link href={href} className="group inline-block">
+      <span className="font-medium text-ink underline decoration-hairline-strong underline-offset-2 group-hover:text-primary">
+        {open.crewName}
+      </span>
+      <span className="tabular block text-xs text-ink-subtle">since {open.assignedOn}</span>
+    </Link>
+  )
+}
+
 export function EquipmentListTable({
   rows,
   filters,
+  openAssignments,
 }: {
   rows: readonly EquipmentListRowWithMoney[]
   filters: Filters
+  /** Who currently holds each machine, keyed by equipment id. Absent means nobody — the free-standing
+   *  case, which is ordinary. Passed in rather than joined into the list query so the fleet list and
+   *  the history screen read the same one-open-row predicate from one place. */
+  openAssignments: ReadonlyMap<string, { crewName: string; assignedOn: string }>
 }) {
   return (
     <div className="mt-4 overflow-x-auto rounded-md border border-hairline bg-surface">
@@ -143,6 +192,11 @@ export function EquipmentListTable({
             <SortableHeader label="Status" column="status" filters={filters} />
             <th scope="col" className={TH}>
               Rides on
+            </th>
+            {/* WHO HAS IT — the first reader `crew_equipment_assignments` has ever had, and the way
+                into the append-only history (TURF-033). */}
+            <th scope="col" className={TH}>
+              Assigned to
             </th>
             <th scope="col" className={TH}>
               Division
@@ -193,6 +247,10 @@ export function EquipmentListTable({
 
               <td className={TD}>
                 <CarrierCell row={row} />
+              </td>
+
+              <td className={TD}>
+                <AssignedCell row={row} openAssignments={openAssignments} />
               </td>
 
               <td className={`${TD} text-ink-muted`}>

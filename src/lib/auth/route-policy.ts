@@ -8,7 +8,17 @@ import { type Role, can } from './roles'
 export type RouteAccess = 'allow' | 'redirect' | 'deny'
 
 // Route groups match src/app/: (office), (field), (public).
-const PUBLIC_PREFIXES = ['/sign-in', '/sign-out', '/api/auth', '/calculator'] as const
+//
+// '/api/cron' is here for a reason worth stating, because it reads like a hole and is not one.
+// A scheduler has NO SESSION COOKIE. The proxy's default-deny arm therefore redirected it to
+// /sign-in?next=/api/cron/reset-demo — measured as a 307, meaning the cron job would have
+// silently never run, forever, while looking configured. CLAUDE.md's portability budget makes
+// cron "an authenticated route handler" precisely so it is not a Vercel-only primitive, and
+// each such handler authorizes itself on a shared secret compared in constant time, rejecting
+// BEFORE the lazy db proxy opens a connection (see src/app/api/cron/reset-demo/route.ts). So
+// 'public' here means "the proxy does not shape its navigation", not "unauthenticated" — the
+// same distinction that already applies to '/api/auth', which Better Auth guards itself.
+const PUBLIC_PREFIXES = ['/sign-in', '/sign-out', '/api/auth', '/api/cron', '/calculator'] as const
 
 /**
  * Public routes matched EXACTLY, with no prefix descent.
