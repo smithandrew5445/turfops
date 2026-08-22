@@ -1,7 +1,7 @@
 # TURF-006: Property details screen (office view)
 
 Slice: 1 — Property record + visit tracking
-Status: partial — screen and query seam ship, 28 tests; contact fields unselected, no edit path (TURF-023)
+Status: **done** — the screen, the query seam, and as of 2026-08-22 the contact fields. Those had been selected as name+status only, so `ContactPanel` rendered its empty state on every property in the book: built, wired and silently useless. `tel:` and `mailto:` links plus "Customer since 2021" now render live. Payment terms and invoice delivery stay deliberately absent — restricted financial fields with no reader on this screen.
 Size: L
 
 ## Why

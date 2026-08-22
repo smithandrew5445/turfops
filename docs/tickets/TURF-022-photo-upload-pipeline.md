@@ -1,7 +1,16 @@
 # TURF-022: Photo upload has a schema, an adapter, and no pipeline
 
 Slice: 1 — TURF-005's remaining half
-Status: todo
+Status: **done** — shipped in f95ca3c. `src/actions/photos.ts` (server-side bytes, magic-byte
+sniffing, size cap enforced twice, mandatory re-encode, EXIF GPS stripping verified on the OUTPUT
+bytes, server-generated keys, object-then-row ordering with orphan cleanup) plus
+`src/app/api/photos/route.ts`, which exists because Server Actions cap bodies at 1MB and a phone
+photo is ~4MB. Verified end to end against real Postgres and a live bucket.
+**It also fixed a defect that made the whole feature invisible**: the property page passed no
+`fileStore`, so `derivePhotos` signed no URL, every photo came back with `url: null`, and the render
+sites correctly dropped all of them — including the 14 seeded ones. Nothing errored and nothing
+logged; the page just quietly had no pictures, which for a feature whose point is liability evidence
+on a snow visit is the worst shape of defect.
 Size: M
 
 ## Why

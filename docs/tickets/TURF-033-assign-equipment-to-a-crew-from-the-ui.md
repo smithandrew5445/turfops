@@ -1,7 +1,16 @@
 # TURF-033: Assignment history can only be written by the seed
 
 Slice: 2 — Suspended status, equipment, and assignment
-Status: todo
+Status: **done** — shipped in f62b46e at `/equipment/[id]/assignments`. Assignments close when a
+machine physically **moves**, with no season logic, so trucks and trailers stay open across the season
+boundary while plows close.
+The payoff query the table exists for now runs on real data: Crew A is 13% faster per 1,000 sq ft on
+the 52" stander (0.172 hrs) than on the 36" walk-behind (0.197) — and that comparison exists **only**
+because the assignment row closed when the machine moved on 5/31. Backdating is supported, which made
+one of `bedrock`'s own recommendations land: a Postgres exclusion constraint
+(`exclude using gist (equipment_id with =, daterange(...) with &&)`, needs `btree_gist`) would stop
+two overlapping open spans on one machine, and the schema's stated reason for omitting it — "no
+backdating" — is now false. **Still open, tracked here.**
 Size: M
 
 ## Why

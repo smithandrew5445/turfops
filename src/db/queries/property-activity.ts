@@ -107,6 +107,11 @@ export type PropertyActivityThread = {
     customerId: string
     customerName: string
     customerStatus: 'active' | 'suspended' | 'inactive'
+    /** Contact details for the record's phone/email panel. Not restricted fields; see the select. */
+    customerPhone: string | null
+    customerEmail: string | null
+    /** A calendar date (`date` column), not an instant. */
+    customerSince: string | null
   }
   visits: readonly PropertyActivityVisit[]
   /**
@@ -197,6 +202,18 @@ export async function getPropertyActivityThread(
       customerId: properties.customerId,
       customerName: customers.name,
       customerStatus: customers.status,
+      // CONTACT DETAILS AND NOTHING MORE. The office standing at a property record needs to phone the
+      // customer without navigating away — that is the panel's whole job, and until now it rendered
+      // empty because these four were never selected.
+      //
+      // Deliberately NOT widened to terms, the tax-exempt certificate or the invoice-delivery method:
+      // those are restricted financial fields (src/lib/auth/roles.ts) and nothing on this screen renders
+      // them, so selecting them would put money in a payload for no reader. `customer_since` is neither
+      // restricted nor money — it is the "customer since 2019" line that tells an operator whether they
+      // are talking to a new account or a fifteen-year one.
+      customerPhone: customers.billingPhone,
+      customerEmail: customers.billingEmail,
+      customerSince: customers.customerSince,
     })
     .from(properties)
     .innerJoin(customers, eq(properties.customerId, customers.id))

@@ -1,7 +1,10 @@
 # TURF-023: Slice 1's write paths and three routes are missing — the audit record
 
 Slice: 1
-Status: todo
+Status: **done 2026-08-22** — every criterion met, including the status reconciliation this ticket
+exists for. Kept rather than deleted: the failure it names is a planning failure that recurs, and it
+recurred in the OPPOSITE direction within days of being filed — tickets reading `todo` while their
+code had shipped. Same disagreement, same cost, different sign.
 Size: L (split before working it)
 
 ## Why
@@ -77,15 +80,28 @@ tell what is done. That is the same "information in three places that disagree" 
 product exists to solve, reproduced in our own tracker.
 
 ## Acceptance criteria
-- [ ] Split this into per-route tickets before implementing; do not work it as one item
-- [ ] Each of TURF-001..012 has its status updated to reflect what actually shipped, with the
-      deferred parts named
-- [ ] `docs/roadmap.md` states what Slice 1 delivered versus what moved, so "Slice 1 is done"
-      means something checkable
-- [ ] The `/today`-instead-of-`/field/visits/[id]` substitution is recorded in TURF-007 or an ADR
-- [ ] `createVisit` either gets a caller or is removed until it has one
-- [ ] An office landing page is either built or explicitly deferred with `ROLE_HOME` commented to
-      say why office lands on a crew screen
+- [x] Split this into per-route tickets before implementing; do not work it as one item — done: the
+      work landed as TURF-021 (sign-in), TURF-022 (photos), TURF-024 (`/`), TURF-032 and TURF-033
+      (equipment), plus the customer and property routes below.
+- [x] Each of TURF-001..012 has its status updated to reflect what actually shipped, with the
+      deferred parts named — **done 2026-08-22, and this ticket is what it was measured against.**
+      The statuses had drifted badly in the other direction by then: TURF-013, TURF-022, TURF-027,
+      TURF-031, TURF-032, TURF-033 and TURF-036 all still read `todo` or `in-progress` while their
+      code had shipped days earlier. Every claim was re-verified against the filesystem and the live
+      database rather than from memory before being written down.
+- [x] `docs/roadmap.md` states what Slice 1 delivered versus what moved — done, in the "Status as of"
+      section, with counts anchored to a commit and re-measured rather than carried forward.
+- [x] The `/today`-instead-of-`/field/visits/[id]` substitution is recorded — done, in TURF-007 and
+      in the roadmap's "Recorded substitution" note. A crew works a day, not a URL.
+- [x] `createVisit` gets a caller — done: `/properties/[id]/visits/new`, plus cancel and reschedule
+      from the property record's activity thread.
+- [x] An office landing page is built — `/board`, and `ROLE_HOME.office` now points at it. Before
+      that the office user landed on `/today`, a CREW screen that strips money server-side by design,
+      so the owner's own signature view was invisible on the first screen after signing in.
+
+**The three routes this ticket was filed about all exist now**: `/customers` with detail and edit
+(TURF-009), `/properties/new` and `/properties/[id]/edit` (TURF-010, which is what finally gave the
+Census geocoder adapter a caller), and inline crew-note editing on the property record (TURF-002).
 
 ## Notes
 Auth (ADR-0012, TURF-021), the offline queue (TURF-013), snow capture (TURF-014), and the photo

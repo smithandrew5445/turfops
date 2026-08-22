@@ -344,16 +344,22 @@ export async function getPropertyRecord(
       id: property.customerId,
       name: property.customerName,
       status: property.customerStatus,
-      // `property-activity.ts` deliberately narrows the customer join to name + status:
-      // terms, tax-exempt certificate, and invoice-delivery method are all restricted
-      // fields (src/lib/auth/roles.ts) and none are rendered here. Contact details are not
-      // restricted, but widening that query is `conduit`'s call, not this mapper's.
-      // TODO(TURF-009): select billing_phone, billing_email, invoice_delivery_method, and
-      // customer_since in getPropertyActivityThread, then populate these four fields.
-      phone: null,
-      email: null,
+      // Contact details, so the office can phone the customer from the record they are already looking
+      // at. These read empty until 2026-08-22: `property-activity.ts` selected only name and status, so
+      // ContactPanel rendered its own empty state on every property in the book — a feature that was
+      // built, wired, and silently useless, which is the same shape of defect as the property page
+      // passing no `fileStore` and showing no photos.
+      phone: property.customerPhone,
+      email: property.customerEmail,
+      // STILL NULL, and deliberately. `invoice_delivery_method` and payment terms ARE restricted
+      // financial fields (src/lib/auth/roles.ts), and this screen has no reader for them — selecting
+      // them to render a "prefers email invoices" line would put money-adjacent data in a payload for
+      // decoration. If the office needs it, it belongs on the customer record, which is authorized for it.
       preferencesLabel: null,
-      customerSinceLabel: null,
+      customerSinceLabel:
+        property.customerSince === null
+          ? null
+          : `Customer since ${parseCalendarDate(property.customerSince).getFullYear()}`,
     },
     // Recurrence is out of Slice 1 (visits.agreement_id is a nullable seam). Empty until
     // agreements exist, so the screen shows its empty state rather than inventing cadence.

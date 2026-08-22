@@ -50,6 +50,9 @@ function property(
     customerId: 'cust-1',
     customerName: 'Marge Hollen',
     customerStatus: 'active',
+    customerPhone: '317-555-0142',
+    customerEmail: 'marge.hollen@example.com',
+    customerSince: '2019-04-08',
     ...overrides,
   }
 }
@@ -291,6 +294,42 @@ describe('money visibility', () => {
     const record = await getPropertyRecord('prop-1', OFFICE)
     expect('revenueMicros' in record!.activity[0]!).toBe(true)
     expect(record?.activity[0]?.revenueMicros).toBeNull()
+  })
+})
+
+describe('the customer contact panel', () => {
+  it('carries the phone and email through, so the office can call from the record', async () => {
+    // THIS WAS SILENTLY EMPTY UNTIL 2026-08-22. `property-activity.ts` selected only name and status,
+    // so ContactPanel rendered its own empty state on every property in the book — built, wired and
+    // useless, the same shape as the property page passing no `fileStore` and showing no photos. A
+    // mocked test cannot see a missing column in a SELECT, which is why this asserts the mapped output.
+    getPropertyActivityThread.mockResolvedValue(thread([]))
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.customer.phone).toBe('317-555-0142')
+    expect(record?.customer.email).toBe('marge.hollen@example.com')
+  })
+
+  it('renders the customer-since YEAR, not the full date', async () => {
+    // "Customer since 2019" is what an operator needs — whether they are talking to a new account or a
+    // fifteen-year one. The exact day is precision nobody uses on this screen.
+    getPropertyActivityThread.mockResolvedValue(thread([]))
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.customer.customerSinceLabel).toBe('Customer since 2019')
+  })
+
+  it('leaves the since-label null rather than inventing a year', async () => {
+    getPropertyActivityThread.mockResolvedValue(thread([], { customerSince: null }))
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.customer.customerSinceLabel).toBeNull()
+  })
+
+  it('does NOT carry payment terms or invoice delivery, which are restricted', async () => {
+    // The panel's `preferencesLabel` stays null on purpose: `invoice_delivery_method` and terms are
+    // restricted financial fields, and this screen has no reader for them. Selecting them to render a
+    // decorative line would put money-adjacent data in a payload for no purpose.
+    getPropertyActivityThread.mockResolvedValue(thread([]))
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record?.customer.preferencesLabel).toBeNull()
   })
 })
 

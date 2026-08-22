@@ -1,7 +1,7 @@
 # TURF-012: Seed data for portfolio demo
 
 Slice: 1 — Property record + visit tracking
-Status: done — 70 visits, idempotent, executed against real Postgres
+Status: done — 3 divisions, 2 crews, 10 customers, 16 properties, **71 visits**, 185 status events, 14 photos, 16 equipment, 10 assignments, and Slice 3's 3 categories + 3 articles. Idempotent by deterministic UUIDv5, executed against real Postgres. **It does not delete**, which is right for a database that doubles as the owner's real one — and is why a separate destructive path exists (TURF-036).
 Size: S
 
 ## Why

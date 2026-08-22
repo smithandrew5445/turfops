@@ -1,7 +1,7 @@
 # TURF-005: Photo uploads with metadata
 
 Slice: 1 — Property record + visit tracking
-Status: partial — table, metadata and the presigned READ path ship; no upload pipeline (TURF-022)
+Status: **done** — the read path shipped here; the upload pipeline shipped as TURF-022 (f95ca3c). Photos carry an explicit uploader and a `source` (`crew` | `customer`), so a customer-submitted photo stays separable from a service record — a request, not evidence, with a different lifecycle and a moderation need.
 Size: M
 
 ## Why

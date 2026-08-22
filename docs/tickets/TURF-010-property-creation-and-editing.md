@@ -1,7 +1,7 @@
 # TURF-010: Property creation and editing
 
 Slice: 1 — Property record + visit tracking
-Status: todo — no route, no action; the Census geocoder adapter consequently has no caller
+Status: **done** — `/properties/new` and `/properties/[id]/edit`, which is what finally gave the US Census geocoder adapter a caller. Coordinates are geocoded ONCE at creation and cached forever (CLAUDE.md § Cost rules); a property does not move.
 Size: M
 
 ## Why

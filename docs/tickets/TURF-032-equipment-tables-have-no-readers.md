@@ -1,7 +1,15 @@
 # TURF-032: The equipment tables have no readers — Slice 2's "equipment list" is unbuilt
 
 Slice: 2 — Suspended status, equipment, and assignment
-Status: todo
+Status: **done** — shipped in f62b46e. Four routes: `/equipment` (grouped by kind, carriers resolved),
+`/equipment/new`, `/equipment/[id]/edit`, `/equipment/[id]/assignments`. The 21-value category picker
+is a native `<select>` with five real `<optgroup>`s, so the grouping is assertable DOM rather than a
+styling choice. `equipment_name_unique_ci` is case-insensitive, and the duplicate-name rejection is an
+inline field error rather than a 500 — which required reading the driver's code off `.cause`, because
+`error.code` is undefined there and the obvious check silently never matches.
+There is deliberately **no delete action**: `crew_equipment_assignments.equipment_id` is
+`on delete restrict` precisely because that row is the evidence behind a right-sizing decision.
+Disposal is `status = 'sold'` or `'retired'`.
 Size: M
 
 ## Why

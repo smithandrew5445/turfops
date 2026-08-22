@@ -1,7 +1,7 @@
 # TURF-009: Customer list and detail screens
 
 Slice: 1 — Property record + visit tracking
-Status: todo — no /customers route, no query, no action
+Status: **done** — `/customers`, `/customers/new`, `/customers/[id]` and `/customers/[id]/edit`, with the query and actions behind them. An account opens from a NAME ALONE: everything else is nullable, because refusing to create a customer until an email exists is how a phone call at 7am becomes a sticky note.
 Size: M
 
 ## Why

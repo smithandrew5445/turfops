@@ -1,7 +1,16 @@
 # TURF-031: "Crew" is a text string in four tables, so a rename silently splits a season's data
 
 Slice: 2 exposed it; the fix is one coordinated migration, sized for early Slice 3 or Slice 6 prep.
-Status: review
+Status: **done** — migration `0003_crews_table_and_crew_id_fks.sql`. A `crews` table, plus `crew_id` on
+all four dependants with the **composite FK `(crew_id, label) → crews (id, name)`** and
+`on update cascade`, so renaming a crew rewrites all four tables in one statement instead of silently
+splitting a season's data across "Crew A" and "Crew 1". The denormalised label survives beside the id
+and is pinned to it, so no read path had to change on the day the migration landed. Four FK constraints
+confirmed live.
+One consequence worth knowing, and it bites the seed rather than the app: **crew ids on a migrated
+database are the MIGRATION's random uuids, not the seed's derived ones**, so every crew-bearing row the
+seed or the demo reset writes is remapped through what the database actually holds
+(`crewIdsByName`). That is also why `crews` is exempt from the demo purge.
 Size: M
 
 Done BEFORE TURF-033 deliberately: assignment rows are exactly the kind of history that makes a

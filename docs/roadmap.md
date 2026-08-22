@@ -38,11 +38,30 @@ The spine, and the portfolio centerpiece. Everything else hangs off it.
 - Nullable `agreement_id` so recurrence is additive later, not a restructure.
 - Photos with explicit uploader and source (`crew` | `customer`).
 
-### Status as of 2026-08-21: sound, not done
+### Status as of 2026-08-22: built, with two named gaps
 
-The spine is right. It is not finished, and the difference is checkable rather than a
-judgement call. **Every `TURF-001..012` ticket still reads `Status: todo`** — none of them is
-complete end to end.
+The spine is right and most of it now ships. **Every ticket status was re-verified against the
+filesystem and the live database on 2026-08-22** rather than carried forward — TURF-002, 005, 006,
+007, 008, 009, 010, 013, 022, 023, 027, 031, 032, 033 and 036 all read `todo`, `partial` or
+`in-progress` while their code had shipped, several of them days earlier.
+
+**That drift is the same failure TURF-023 was filed about, with the sign reversed.** It was filed
+because tickets read `todo` for work that was genuinely unbuilt; it recurred because they read `todo`
+for work that was built. Either way the tracker disagreed with the code, which is the
+"information in three places that disagree" problem this product exists to solve, reproduced in our
+own documentation.
+
+**Two gaps remain, both real and both named:**
+
+- **Better Auth is not wired** (TURF-011, blocked on ADR-0012). The role model, permissions, guards
+  and route policy are done and tested; the session provider is still `denyAllSessionProvider`. This
+  is the largest single remaining item in Slice 1.
+- **`visits.crew_size` does not exist**, so `labor_hours` cannot be audited — two people for two hours
+  and one person for four are indistinguishable, and that ambiguity corrupts revenue-per-worker-hour
+  for the whole crew that week (TURF-004, TURF-020).
+
+Everything else in Slice 1 is reachable by a human clicking through, which is the only definition of
+done this project accepts.
 
 **Shipped and verified**
 
@@ -80,9 +99,9 @@ complete end to end.
   offline queue.
 
 **Counts above are anchored to 45714db and have moved since.** Verified 2026-08-22 by running the
-suite rather than reading the last figure: **1352 unit tests in 42 files pass**, **20 routable files
-under `src/app` (17 pages + 3 route handlers)**, **six migrations** (0005 adds `no_salt_alternative`).
-Playwright: **103 passed, 0 failed — and the flake is fixed at the cause, not retried around**
+suite rather than reading the last figure: **1391 unit tests in 43 files pass**, **27 routable files
+under `src/app` (24 pages + 3 route handlers)**, **seven migrations** (0006 adds the information section).
+Playwright: **116 passed, 0 failed — and the flake is fixed at the cause, not retried around**
 (TURF-039, closed). It was never slowness and never the shared database: `test.skip` on a describe is
 evaluated per test and does **not** skip `beforeAll`/`afterAll`, so the `field-mobile` project — which
 skips every fleet test — still ran a prefix-wide `delete` concurrently with the office project's tests
@@ -90,7 +109,7 @@ and removed the row mid-assertion. Six consecutive clean parallel runs, three ag
 The same latent shape was fixed pre-emptively in four other specs and the rule is now recorded in
 `e2e/test-prefix.ts`. Demo dataset
 unchanged: 71 visits, 185 status events, 14 photos, 10 customers, 16 properties, 2 crews, 16
-equipment, 10 assignments. Nothing here is deployed anywhere.
+equipment, 10 assignments, plus Slice 3's 3 categories and 3 articles. Nothing here is deployed anywhere.
 
 **Remaining before "Slice 1 is done" is true**
 
@@ -100,16 +119,16 @@ equipment, 10 assignments. Nothing here is deployed anywhere.
 | ~~No sign-in page exists anywhere in the app~~ — done: `/sign-in` on real Better Auth | TURF-021 |
 | ~~`/` is not in `PUBLIC_PREFIXES`, so the proxy redirects a signed-out visitor off the landing page~~ — done: `/` is public at `route-policy.ts:28` | TURF-024 |
 | ~~No photo upload path: no action, no route handler, no resize or compression~~ — done (TURF-022): upload action, route handler, resize/compress. Also fixed a defect that made the feature invisible — the property page passed no `fileStore`, so **no photo rendered at all**, including all 14 seeded ones | TURF-022 |
-| `createVisit` has zero callers; "Add job" is a dead end | TURF-023, TURF-008 |
-| No `/customers` list or detail route, no customers query | TURF-023, TURF-009 |
-| No property create/edit route — so the geocoder adapter has no caller | TURF-023, TURF-010 |
-| Office crew-note editing does not persist | TURF-023, TURF-002 |
+| ~~`createVisit` has zero callers; "Add job" is a dead end~~ — done: `/properties/[id]/visits/new`, plus cancel and reschedule inline on the activity thread. Cancelling requires a reason from the enum, which doubles as the accident guard AND produces a report | TURF-008 |
+| ~~No `/customers` list or detail route~~ — done: list, detail, create and edit. An account opens from a NAME ALONE, because refusing to create one until an email exists is how a 7am phone call becomes a sticky note | TURF-009 |
+| ~~No property create/edit route — so the geocoder adapter has no caller~~ — done: `/properties/new` and `[id]/edit`, which is what finally gave the US Census geocoder a caller. Coordinates are cached once at creation and never recomputed | TURF-010 |
+| ~~Office crew-note editing does not persist~~ — done: an inline editor on the property record for the one-line 4pm edit, writing the same column as the full form. Newlines preserved verbatim in both directions | TURF-002 |
 | ~~Crew Complete / Skip do not persist~~ — done (TURF-013): durable outbox, verified against live Postgres, survives a reload | TURF-013 |
 | Note presets and the scope checklist persist but only as TEXT on `crew_note` — so presets are still not reportable, which is their whole justification | **TURF-025** |
 | A permanently rejected write can be seen but not cleared; the outbox has no discard operation | **TURF-026** |
 | ~~No service worker — a crew who force-closes in a dead zone cannot reopen the app at all~~ — done (TURF-027): hand-written `public/sw.js`, the crew screen boots offline, caching allowlisted to one literal path for crew viewers only, with an escalating staleness notice | TURF-027 |
 | High-stakes flags: the **acknowledgement gate is declined** (ADR-0016) and TURF-028 is rewritten around what replaces it. **Items (a), (b), (c) done and (e) resolved.** `no_salt` carries what is permitted instead (migration `0005`), so a driver on ice has an action that is neither violating the flag nor leaving a hazard; flags are scoped to service type, so a salt warning no longer cries wolf on a July mow; flags are carried onto the route row, so the night can be planned from the list at 03:40; and the notes panel now carries its own date, separate from the route's freshness. **Only (d) remains and it is BLOCKED**: it specifies a check on the Complete/materials path, but there is no materials capture on the crew screen at all — `materials_used` has one writer and the field UI never sends it, so a crew today cannot record that they salted. That capture is a feature needing `green-thumb` and `field-scout`, not a check | **TURF-028** |
-| No signed-in office landing page; `ROLE_HOME` still sends office users to `/today`, a crew screen. The public `/` is the signed-out front door, not this. `/properties` is now the obvious candidate | TURF-023 |
+| ~~No signed-in office landing page; `ROLE_HOME` sends office users to `/today`, a crew screen~~ — done: `/board`, the office day board, and `ROLE_HOME.office` points at it. Before that the owner's own signature view was invisible on the first screen after signing in, because `/today` strips money server-side by design | TURF-023 |
 | 1 e2e test remains `test.fixme` (`e2e/screens.spec.ts:71`), blocked on activity-thread pagination — **not** on the office landing page, which was the earlier diagnosis | — |
 
 **Recorded substitution:** TURF-007 specified `/field/visits/[id]`; we shipped `/today`. A crew
@@ -167,6 +186,39 @@ Self-contained; good standalone win. A small CMS for shop processes and tutorial
 end-of-day shop lockdown, pre-work stretching, how to string the weed eater.
 Categories, articles, images, video embeds. Offline-cached on the tablet. Reachable from
 the tablet/mobile field app and the shop office.
+
+### Status as of 2026-08-22: increment 1 shipped (migration 0006)
+
+**Built:** categories, articles, drafts, `audience` (all / crew / office), a reader on both sides, and
+authoring. Seven routes — `/info` plus new, detail, edit and categories in the office; `/today/info`
+plus the article page for the crew. 15 e2e tests.
+
+**Three decisions worth knowing before extending it:**
+
+1. **Constrained markdown, parsed by us, no dependency.** A markdown library allows HTML passthrough
+   and therefore needs a sanitizer, whose allowlist *is* the security of the feature — the same
+   argument `public/sw.js` makes for hand-writing the caching policy rather than taking Workbox. The
+   parser returns an AST that the renderer maps to **React elements**, so the XSS surface is
+   structurally absent rather than sanitized: there is no code path from a stored body to markup.
+   The parse never fails — unsupported syntax renders as the text the author typed, which is what lets
+   an owner write on a phone without being blocked by syntax.
+2. **Two route trees over one dataset**, because two route groups cannot both own `/info`. The crew
+   reader lives under `/today`, which means `route-policy.ts` needed **no edit** and the service
+   worker's caching stays scoped to the subtree it already knew about.
+3. **Plain `<a>`, not `<Link>`, on every crew link.** A soft navigation fetches an RSC payload, and the
+   worker refuses to cache RSC by design — that refusal is what keeps office revenue off a crew
+   tablet. A `<Link>` would fail offline against a document sitting in CacheStorage: provably cached,
+   functionally useless, and passing every online test.
+
+**Deliberately rejected, with reasons recorded:** search, tags, hierarchy, revision history, comments,
+read receipts, scheduled publishing, WYSIWYG, PDF attachments. Two of those matter beyond YAGNI —
+read receipts are the same unattributable consent-shaped record **ADR-0016** declined for high-stakes
+flags (we do not know who is holding the tablet, TURF-038), and comments belong to Slice 5, which owns
+read state and delivery.
+
+**Still to come:** offline pinning and the service-worker change (the `is_offline_pinned` column and
+the query exist; the worker does not know about them yet), images through the existing photo pipeline,
+and video with its own ADR. `info_article_images` ships as a table with no upload path.
 
 ## Slice 4 — Manual trip and arrival logging
 
@@ -248,7 +300,7 @@ to sit but a slice it does not belong to.
 
 | Work | Ticket | Where it lands |
 |---|---|---|
-| The public demo's office login can write rows that persist and that the seed cannot remove | **TURF-036** | Cross-cutting. Before any deployment, and before any person-shaped record ships |
+| ~~The public demo's office login can write rows that persist and that the seed cannot remove~~ — **done 2026-08-22.** `turfops_demo` exists and is migrated through drizzle-kit; the reset purges a visitor's invented rows **and restores the ones they edited**, both proven on the real demo database; and a fully authorized reset aimed at `turfops` refuses. **One clause stays binding**: no person-shaped record on the public demo, which constrains the employee-profile work below rather than being discharged | **TURF-036** | Closed |
 | Integration tests against a real database — 48 check constraints and 18 column defaults are exercised by no automated test | **TURF-034** | Cross-cutting. Before the next schema-carrying slice |
 | ~~The e2e suite races itself~~ — **done 2026-08-22.** Cause was an unguarded `beforeAll`/`afterAll` in a project that skips the tests, not the shared database. Fixed in five specs; the rule is recorded in `e2e/test-prefix.ts` | **TURF-039** | Closed |
 | Ad hoc price escalators and modifiers, per job **and per invoice line**. Requested 2026-08-22. The per-line half has nothing to attach to — **no invoice table exists** — and the arithmetic is exactly what ADR-0005's round-once rule governs | **TURF-040** | Per-visit adjustment could ship early and standalone; the invoice-line half waits for invoicing |

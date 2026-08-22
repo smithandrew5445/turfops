@@ -1,7 +1,7 @@
 # TURF-007: Field job screen (crew mobile view)
 
 Slice: 1 — Property record + visit tracking
-Status: partial — shipped at /today, NOT /field/visits/[id] (see Notes); writes do not persist (TURF-013, TURF-023)
+Status: **done** — shipped at `/today` rather than `/field/visits/[id]` (see Notes; a crew works a day, not a URL), and writes persist through the TURF-013 outbox. Verified against live Postgres across a reload and a force-close.
 Size: L
 
 ## Why

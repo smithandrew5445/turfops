@@ -1,7 +1,17 @@
 # TURF-027: the app cannot be reopened in a dead zone — no service worker
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: **done** — shipped in 6c665be. `public/sw.js`, ~250 lines, hand-written rather than Workbox
+because the caching POLICY here is business logic: network-first so a reachable server always wins,
+the document allowlist is a **literal path** (`/today`) so a new office route is excluded by default
+rather than by someone remembering, caching gated on the persisted viewer marker being `crew` so an
+office session never registers it, RSC payloads and prefetches never cached (that refusal is what
+keeps `/board`'s revenue off a crew tablet), and any viewer change purges the data caches so a shared
+tablet handed over at the shop does not still hold a gate code.
+Staleness is derived from the document's own render time rather than a flag from the worker —
+deliberately, because the worker is the component most likely to be bypassed (a browser that never
+activated it, a hard reload, a failed registration) and the label has to be correct on those devices
+too. A flag would be absent exactly where it is most needed.
 Size: M
 
 ## Why

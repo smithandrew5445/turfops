@@ -1,7 +1,7 @@
 # TURF-002: Standing crew notes per property
 
 Slice: 1 — Property record + visit tracking
-Status: partial — columns, flags and the read path ship; office EDITING is unbuilt (TURF-023)
+Status: **done** — columns, flags, the read path, AND office editing. The inline editor on the property record (`property-crew-notes-editor.tsx`) is the fast path for the one-line 4pm edit; the full form writes the same column so "change the address and the notes" is one save. Newlines are preserved verbatim in both directions — the criterion a form can silently break, since a note that arrives collapsed looks like the operator typed a paragraph rather than a bug.
 Size: S
 
 ## Why

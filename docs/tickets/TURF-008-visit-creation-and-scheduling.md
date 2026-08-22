@@ -1,7 +1,7 @@
 # TURF-008: Visit creation and scheduling
 
 Slice: 1 — Property record + visit tracking
-Status: partial — createVisit action written and validated, ZERO callers and no route (TURF-023)
+Status: **done** — `createVisit` has a caller at `/properties/[id]/visits/new`, and cancel and reschedule are inline on the property record's activity thread. Cancelling requires a reason from the enum, which doubles as the accident guard and produces a report ("how many did we cancel for scheduling errors") rather than only friction.
 Size: M
 
 ## Why

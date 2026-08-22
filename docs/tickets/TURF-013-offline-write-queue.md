@@ -1,7 +1,17 @@
 # TURF-013: Offline write queue for crew actions
 
 Slice: 1 — Property record + visit tracking
-Status: in-progress
+Status: **done** — a durable IndexedDB outbox (`src/offline/`), verified against live Postgres and
+across a reload and a force-close. A tap captures its timestamp **at the tap** and never again: a
+timestamp taken inside the flush would record the moment the radio came back rather than the moment the
+crew stood at the address, and on a snow visit those timestamps ARE the liability documentation.
+Money keys are refused **at enqueue** rather than dropped at flush, because a queued completion
+carrying revenue would be rejected wholesale and take the arrival and departure times with it.
+A rendered stop's status is the server's status overlaid with the DEVICE's queue, which is why
+`route-list.tsx` is a client component — and why it renders no status marker at all until the queue has
+been read, rather than showing one wrong frame.
+**One gap remains, tracked separately:** a permanently rejected write can be seen but not cleared —
+the outbox has no discard operation (**TURF-026**).
 Size: L
 
 ## Why

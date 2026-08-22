@@ -1,7 +1,15 @@
 # TURF-036: the public demo login has full write authority, and nothing ever removes what it writes
 
 Slice: cross-cutting — security. Before any deployment, and before any person-shaped record ships.
-Status: todo
+Status: **done** — all criteria met as of 2026-08-22 (fdb1414). See each checkbox below for its own
+evidence. The short version: `turfops_demo` exists and is migrated through drizzle-kit; the reset
+purges a visitor's invented rows **and restores the ones they edited**, both halves proven on the real
+demo database; and the cron route's authorization was exercised over HTTP for the first time, including
+the case that matters most — a fully authorized reset aimed at `turfops` **refused**, with live counts
+unchanged.
+**The last criterion stays binding**: no person-shaped record on the public demo. That is now satisfied
+by construction rather than by promise, but it constrains the employee-profile work
+(`docs/roadmap.md` § Accepted, not yet scheduled) rather than being discharged by this ticket.
 Size: M
 
 ## Why
