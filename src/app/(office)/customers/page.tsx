@@ -42,8 +42,8 @@ export default async function CustomersPage({
   const auth = await requirePermission('customer:read:list')
 
   // ADR-0003: an expected denial is a Result branch, not a throw, so an enclosing try/catch cannot
-  // swallow it and fall through to the data path. The session provider is still
-  // denyAllSessionProvider, so this is the branch that renders today — correct and expected.
+  // swallow it and fall through to the data path. Better Auth is wired (TURF-011), so this branch is
+  // now reached by a real denial — a crew user who navigated here, or an expired session.
   if (!auth.ok) {
     return (
       <div className="py-12">

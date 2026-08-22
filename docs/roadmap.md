@@ -51,11 +51,15 @@ for work that was built. Either way the tracker disagreed with the code, which i
 "information in three places that disagree" problem this product exists to solve, reproduced in our
 own documentation.
 
-**Two gaps remain, both real and both named:**
+**One gap remains, and one closed later than the tracker said:**
 
-- **Better Auth is not wired** (TURF-011, blocked on ADR-0012). The role model, permissions, guards
-  and route policy are done and tested; the session provider is still `denyAllSessionProvider`. This
-  is the largest single remaining item in Slice 1.
+- ~~Better Auth is not wired~~ — **wired; TURF-011 closed 2026-08-22.** `src/instrumentation.ts`
+  installs `betterAuthSessionProvider` over the fail-closed `denyAllSessionProvider`, `role` and
+  `assignedCrew` are denormalised onto `sessions` with `input: false` so a caller cannot post their
+  own role, and Playwright signs in through the real form once per role. This item sat at "not wired,
+  the largest single remaining item in Slice 1" long after it shipped, and was caught during the
+  deployability review — along with four page comments still telling readers every guard denies.
+  Same failure as the earlier reconciliation: the tracker disagreed with the code.
 - **`visits.crew_size` does not exist**, so `labor_hours` cannot be audited — two people for two hours
   and one person for four are indistinguishable, and that ambiguity corrupts revenue-per-worker-hour
   for the whole crew that week (TURF-004, TURF-020).
@@ -121,7 +125,7 @@ equipment, 10 assignments, plus Slice 3's 3 categories and 3 articles. Nothing h
 
 | Gap | Ticket |
 |---|---|
-| Better Auth schema change, then wiring — the current blocker | ADR-0012, TURF-011 |
+| ~~Better Auth schema change, then wiring — the current blocker~~ — done 2026-08-22: schema per ADR-0012, provider installed in `src/instrumentation.ts`, role on the session with no per-request lookup | ADR-0012, TURF-011 |
 | ~~No sign-in page exists anywhere in the app~~ — done: `/sign-in` on real Better Auth | TURF-021 |
 | ~~`/` is not in `PUBLIC_PREFIXES`, so the proxy redirects a signed-out visitor off the landing page~~ — done: `/` is public at `route-policy.ts:28` | TURF-024 |
 | ~~No photo upload path: no action, no route handler, no resize or compression~~ — done (TURF-022): upload action, route handler, resize/compress. Also fixed a defect that made the feature invisible — the property page passed no `fileStore`, so **no photo rendered at all**, including all 14 seeded ones | TURF-022 |

@@ -57,10 +57,10 @@ export default async function TodayPage() {
   const auth = await requirePermission('visit:read:assigned_today')
 
   // ADR-0003: denial is a Result branch, not an exception, so TypeScript makes it impossible to
-  // fall through into the data path. The session provider is still denyAllSessionProvider
-  // (src/auth/session-provider.ts), so this is the branch that actually renders today — which is
-  // correct, not something to work around. A crew tablet with a dead session must land on a real
-  // screen with a way forward, not a stack trace.
+  // fall through into the data path. Better Auth is wired now (TURF-011), so a signed-in crew user
+  // takes the data path and this branch is reached by a real expired or missing session — which a
+  // crew tablet does hit, mid-route, in a yard with no signal. It must land on a real screen with a
+  // way forward, not a stack trace.
   if (!auth.ok) {
     return (
       <main id="field-main" className="px-4">
