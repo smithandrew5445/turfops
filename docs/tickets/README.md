@@ -35,10 +35,20 @@ each names the slice it belongs to in its header.
 Two tickets are neither slice work nor audit findings. `docs/roadmap.md` § "Accepted, not yet
 scheduled" carries them and their sequencing.
 
-- **TURF-034** — no test touches a real database. Cross-cutting test infrastructure; 48 check
-  constraints and 18 column defaults are exercised by nothing, and three constraint-class defects
-  reached `main` on 2026-08-21 as a result.
+- ~~**TURF-034**~~ — no test touches a real database. **Done 2026-08-22:** `npm run test:db`, 23
+  tests against a scratch database, documented in README as a pre-merge step.
 - **TURF-035** — business credentials and expiry alerts. The table can ship early; the alerting
   waits on Slice 5's notification delivery.
+
+### Deployment (new 2026-08-22)
+
+Nothing has ever been deployed. These three came out of one audit and are deliberately separate,
+because the demo goes to Vercel and would otherwise let the other two ride along unverified.
+
+- **TURF-041** — deploy the public demo. Vercel + Neon + R2, `turfops_demo`, nightly reset.
+  Hard constraint: no account, credential, or billing relationship shared with the developer's
+  employer — hence R2 rather than AWS S3.
+- **TURF-042** — the Docker image has never been built or booted. Blocks phase 2, not the demo.
+- **TURF-043** — no backup and no tested restore. `sentinel` holds a veto on phase 2 for this one.
 
 A third, employee and crew-member profiles, is forthcoming — its PII half is under review.

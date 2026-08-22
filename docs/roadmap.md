@@ -119,7 +119,9 @@ and removed the row mid-assertion. Six consecutive clean parallel runs, three ag
 The same latent shape was fixed pre-emptively in four other specs and the rule is now recorded in
 `e2e/test-prefix.ts`. Demo dataset
 unchanged: 71 visits, 185 status events, 14 photos, 10 customers, 16 properties, 2 crews, 16
-equipment, 10 assignments, plus Slice 3's 3 categories and 3 articles. Nothing here is deployed anywhere.
+equipment, 10 assignments, plus Slice 3's 3 categories and 3 articles. **Nothing is deployed
+anywhere** — no remote, no `vercel.json`, no cloud resource of any kind. TURF-041 is the ticket, and
+it targets the public demo first.
 
 **Remaining before "Slice 1 is done" is true**
 
@@ -314,6 +316,9 @@ to sit but a slice it does not belong to.
 | ~~Integration tests against a real database~~ — **done 2026-08-22.** `npm run test:db`, 23 tests against a scratch database that replays every migration and is dropped after. Both-direction regressions for all three shipped constraint defects, plus a generic per-table sweep. Verified non-vacuous by reverting migration 0004 and dropping a constraint and confirming each fires by name. Documented in README as a pre-merge step, since no CI exists | **TURF-034** | Closed |
 | ~~The e2e suite races itself~~ — **done 2026-08-22.** Cause was an unguarded `beforeAll`/`afterAll` in a project that skips the tests, not the shared database. Fixed in five specs; the rule is recorded in `e2e/test-prefix.ts` | **TURF-039** | Closed |
 | Ad hoc price escalators and modifiers, per job **and per invoice line**. Requested 2026-08-22. The per-line half has nothing to attach to — **no invoice table exists** — and the arithmetic is exactly what ADR-0005's round-once rule governs | **TURF-040** | Per-visit adjustment could ship early and standalone; the invoice-line half waits for invoicing |
+| **Deploy the public demo** — Vercel + Neon + R2, `turfops_demo`, nightly reset via Vercel Cron. Nothing has ever been deployed anywhere. Hard constraint: **no account, credential, or billing relationship shared with the developer's employer**, hence R2 rather than AWS S3. Audited 2026-08-22 and the artifact is already clean — notably, the hand-rolled SigV4 adapter reads only `S3_*` and so cannot pick up the employer's `AWS_PROFILE` the way an AWS SDK's credential chain would | **TURF-041** | Next up. The portfolio half of phase 1 |
+| **The Docker image has never been built or booted.** Portability rule 2 claims the Dockerfile is maintained from day one; that is currently a claim about a file, not an artifact. Docker was not running during the audit | **TURF-042** | Blocks phase 2, not the demo |
+| **No backup exists, and no tested restore.** `sentinel` holds a veto on phase 2 for exactly this. A Postgres dump alone restores rows pointing at R2 objects that are gone — a liability record that looks complete and is not | **TURF-043** | Blocks the business instance going live |
 | The crew cannot record materials at all — `materials_used` has one writer and the field UI never sends it. Blocks TURF-028 (d), and it is the snow liability record | **TURF-028 (d)** | Needs `green-thumb` on what a snow crew records at 4am and `field-scout` on the input |
 | Business credentials (pesticide business licence, GL / auto / workers' comp, registrations, DOT) with expiry alerting | **TURF-035** | Table can ship early and cheaply; the alerting needs Slice 5's `Notifier` delivery to be real |
 | Employee / crew-member profiles and individual certifications | forthcoming | PII half under review by `sentinel`. Shares TURF-035's alert mechanism, nothing else |

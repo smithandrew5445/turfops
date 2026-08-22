@@ -366,11 +366,46 @@ name `db`, not `localhost`. The `db` service has a `pg_isready` healthcheck and 
 `depends_on` it — without that the app starts before Postgres accepts connections and
 crash-loops.
 
+**Compose does not forward the host's environment**, so every variable the app reads must be listed
+explicitly under the `app` service. It previously listed four while the app read eight, and each of
+the missing ones failed *silently*: the nightly reset would 401 for want of `CRON_SECRET`, dates
+would render in the wrong zone from a plausible-but-wrong default, and photo uploads would land in a
+per-request in-memory store while the app looked healthy. Cross-check with
+`grep -rho 'process\.env\.[A-Z_]*' src/` when adding one.
+
+The `app` service also has its own healthcheck, because `restart: unless-stopped` only catches a
+process that *exits* — not one still listening and unable to serve. It requests `/` (public and
+static, so no session or database needed) using `node`, since neither `curl` nor `wget` exists in the
+standalone runner image. Deliberately not a route that queries: this answers "is the app serving",
+and `db` has its own check. Conflating them would restart the app for a database fault that
+restarting cannot fix.
+
+**Note that the image itself has not yet been built or booted** — see TURF-041. Portability rule 2
+says the Dockerfile is maintained from day one, and it is written and reviewed, but "it runs" is
+currently an unverified claim.
+
 ## Hosting
 
-- **Phase 1:** Vercel Hobby + a free Postgres tier + Cloudflare R2 — about $0/mo plus a
-  domain.
+- **Phase 1:** Vercel Hobby + Neon free tier + Cloudflare R2 — about $0/mo plus a domain.
+  Not yet deployed; TURF-041 is the ticket.
 - **Phase 2:** a small VPS running the Docker image — about $8/mo.
+
+### Every vendor is on an account we own, and no AWS
+
+This project shares **no account, no credential, and no billing relationship** with the developer's
+employer. That is a hard requirement, and one piece of it is load-bearing rather than incidental:
+
+**`src/adapters/storage/s3.ts` hand-rolls SigV4 with `node:crypto` and reads only `S3_*`.** It takes
+explicit configuration and consults nothing else, so it cannot pick up an ambient AWS identity. An
+AWS SDK would: its default credential chain discovers `AWS_PROFILE` from the shell, and on this
+machine that profile is often the employer's. The upload would succeed, authenticated as the wrong
+account, with no error anywhere — you would find out when an object appeared in someone else's
+bucket. The adapter rule (ADR-0011) prevented a real incident here, not a hypothetical one.
+
+Hence **Cloudflare R2, not AWS S3** — S3-compatible API (portability rule 6), so the choice costs
+nothing in code. Geocoding (US Census) and weather (NWS/NOAA) are free and keyless, so there is no
+third account to create. Git identity is repo-local with a dedicated SSH key, so the push path is
+separate too.
 
 ### Two databases, and this is not optional
 

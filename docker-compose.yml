@@ -11,14 +11,66 @@ services:
     ports:
       - '3000:3000'
     environment:
+      # EVERY VARIABLE THE APP READS MUST APPEAR HERE. Compose does not forward the host's
+      # environment, so a variable omitted from this list is simply unset inside the container —
+      # and each of the four added below fails SILENTLY rather than loudly, which is why the gap
+      # survived (TURF-041). Cross-check against `grep -rho 'process\.env\.[A-Z_]*' src/`.
+      #
       # Inside the compose network the host is the service name, not localhost.
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/turfops
       AUTH_SECRET: ${AUTH_SECRET:-dev-only-not-a-real-secret}
       AUTH_URL: ${AUTH_URL:-http://localhost:3000}
       NODE_ENV: production
+
+      # Without this the nightly demo reset returns 401 and the demo quietly stays dirty — the
+      # failure looks like a scheduler problem, not a missing variable. No default: a blank secret
+      # must not become a valid one.
+      CRON_SECRET: ${CRON_SECRET}
+
+      # ADR-0010: every date renders in the operation's zone, not the viewer's. The code defaults to
+      # America/New_York, so omitting this is wrong-but-plausible rather than broken — the worst kind
+      # of missing variable, because a snow event at 4am renders in the wrong day.
+      BUSINESS_TIME_ZONE: ${BUSINESS_TIME_ZONE:-America/New_York}
+
+      # Off unless explicitly "true". A container is not the public demo by default.
+      NEXT_PUBLIC_DEMO_MODE: ${NEXT_PUBLIC_DEMO_MODE:-false}
+
+      # Object storage. Unset is a SUPPORTED state, not a broken one: both the read and write paths
+      # degrade deliberately when S3_ENDPOINT is empty — the property page drops photo URLs and
+      # /api/photos falls back to a per-request in-memory store that logs loudly. That keeps a
+      # storage-less deployment usable, and it is also why a MISSING variable here is dangerous: the
+      # app keeps working while photos silently do not persist.
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      # Nothing detected a wedged app container before this (TURF-041) — `restart: unless-stopped`
+      # only covers a process that EXITS, not one still listening but unable to serve.
+      #
+      # Hits `/` because it is the one route that is public (route-policy.ts) and prerendered static,
+      # so a healthy answer needs no session and no database. Deliberately NOT a route that queries:
+      # this checks "is the app serving", and `db` has its own pg_isready check. Conflating the two
+      # would restart the app for a database problem restarting cannot fix.
+      #
+      # node, not curl or wget — neither is in the distroless-ish standalone runner image.
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "require('node:http').get('http://127.0.0.1:3000/',r=>process.exit(r.statusCode<400?0:1)).on('error',()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      # `next build` output is already compiled, but a cold container on a small VPS still needs a
+      # moment before it listens. start_period failures do not count toward retries.
+      start_period: 20s
+      retries: 3
     restart: unless-stopped
 
   db:
