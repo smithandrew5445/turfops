@@ -14,7 +14,7 @@
 // like two different things depending on which device the crew grabbed.
 
 import Link from 'next/link'
-import { AlertTriangle, Ban, Check } from 'lucide-react'
+import { AlertTriangle, Ban, Check, KeyRound, PawPrint, Snowflake } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { FieldDivision, RouteStop } from './field-view-model'
 import { useVisitProgress, type VisitProgress } from './use-visit-progress'
@@ -28,6 +28,23 @@ const DIVISION_ROW: Record<FieldDivision, string> = {
   landscape: 'bg-landscape-soft',
   snow: 'bg-snow-soft',
   treatment: 'bg-landscape-soft',
+}
+
+/**
+ * THE SAME GLYPHS THE STANDING-NOTES PANEL USES, deliberately (TURF-028 (c)).
+ *
+ * A snowflake on the route list and a snowflake on the stop detail have to mean the same thing, or
+ * the marker teaches the crew nothing and has to be decoded twice. The words are for screen readers
+ * and are phrased as the flag, not as an instruction — the row has no room to say what to do about it,
+ * and a truncated instruction is worse than a label that sends them into the stop.
+ */
+const FLAG_ROW_META: Record<
+  NonNullable<RouteStop['flags'][number]>,
+  { Icon: typeof KeyRound; label: string }
+> = {
+  access_code: { Icon: KeyRound, label: 'access code needed' },
+  animal_warning: { Icon: PawPrint, label: 'animal on site' },
+  no_salt: { Icon: Snowflake, label: 'no salt' },
 }
 
 function StopRow({
@@ -58,6 +75,13 @@ function StopRow({
   // record and is the one thing on this screen more urgent than an account status, so it is never
   // competed with. The hold still shows in the row's subtext in that case.
   const isHeld = stop.hold !== null && !isDone && !isSkipped && !isBlocked
+
+  // FLAGS ARE FOR WORK THE CREW IS ABOUT TO DO. Suppressed on a row that is finished, skipped, held or
+  // failed-to-save, for the same reason the hold is suppressed on a closed-out row: those rows are
+  // either history or are asking one specific question, and a gate code is irrelevant to a stop the
+  // crew must not work. On a blocked row it would compete with "your work didn't save", which this
+  // screen never competes with.
+  const flags = isDone || isSkipped || isHeld || isBlocked ? [] : stop.flags
 
   return (
     <li>
@@ -126,7 +150,13 @@ function StopRow({
             {/* Announced in words, so the red border and the Ban glyph are never the only carrier
                 — and stated in the row's LABEL rather than only in the subtext, because the subtext
                 loses to `isBlocked` when both apply. */}
-            {isHeld ? ', account on hold, do not work' : ''}:{' '}
+            {isHeld ? ', account on hold, do not work' : ''}
+            {/* SPOKEN, never carried by the glyph alone — an icon is invisible to a screen reader and
+                ambiguous in sunlight (the same rule the standing-notes panel states). */}
+            {flags.length > 0
+              ? `, ${flags.map((flag) => FLAG_ROW_META[flag].label).join(', ')}`
+              : ''}
+            :{' '}
           </span>
           <span
             className={cn(
@@ -164,6 +194,27 @@ function StopRow({
             )}
           </span>
         </span>
+
+        {/*
+          RIGHT-ALIGNED, OUTSIDE THE TRUNCATING BLOCK, and icon-only.
+
+          The subtext line is single-occupancy on this row — the hold REPLACES the service label rather
+          than joining it — so a flag cannot go there. And it must sit outside the `min-w-0 flex-1`
+          span, or a long address truncates the flags away on a phone, which would silently drop the
+          warning on exactly the narrow screen most likely to be in a driver's hand.
+
+          No count badge and no row-colour change: the row already encodes division, hold, blocked,
+          queued, current, done and skipped by colour, and an eighth meaning is how a ranking that is
+          this carefully ordered stops being legible at 4am.
+        */}
+        {flags.length > 0 ? (
+          <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5 text-note-label">
+            {flags.map((flag) => {
+              const { Icon } = FLAG_ROW_META[flag]
+              return <Icon key={flag} className={variant === 'list' ? 'size-5' : 'size-4'} />
+            })}
+          </span>
+        ) : null}
       </Link>
     </li>
   )

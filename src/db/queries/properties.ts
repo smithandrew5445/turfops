@@ -34,6 +34,7 @@ import type {
   VisitPhoto,
   VisitStatus,
 } from '@/components/office/property-view-model'
+import { noSaltNoteBody } from '@/components/office/property-view-model'
 
 import {
   getPropertyActivityThread,
@@ -123,7 +124,7 @@ function deriveStandingNotes(
   if (property.isNoSalt) {
     notes.push({
       id: 'flag-no-salt',
-      body: 'NO SALT at this property. Use traction material only.',
+      body: noSaltNoteBody(property.noSaltAlternative),
       flag: 'no_salt',
     })
   }
@@ -421,6 +422,7 @@ export async function getPropertyForEdit(
       requiresAccessCode: properties.requiresAccessCode,
       hasAnimalWarning: properties.hasAnimalWarning,
       isNoSalt: properties.isNoSalt,
+      noSaltAlternative: properties.noSaltAlternative,
     })
     .from(properties)
     .where(and(eq(properties.id, propertyId), isNull(properties.deletedAt)))
@@ -457,6 +459,7 @@ export async function getPropertyForEdit(
     requiresAccessCode: row.requiresAccessCode,
     hasAnimalWarning: row.hasAnimalWarning,
     isNoSalt: row.isNoSalt,
+    noSaltAlternative: row.noSaltAlternative,
   }
 }
 

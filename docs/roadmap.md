@@ -80,8 +80,9 @@ complete end to end.
   offline queue.
 
 **Counts above are anchored to 45714db and have moved since.** Verified 2026-08-22 by running the
-suite rather than reading the last figure: **1320 unit tests in 41 files pass**, **20 routable files
-under `src/app` (17 pages + 3 route handlers)**, **five migrations**. Playwright: **99 passed**, with one known flake —
+suite rather than reading the last figure: **1348 unit tests in 42 files pass**, **20 routable files
+under `src/app` (17 pages + 3 route handlers)**, **six migrations** (0005 adds `no_salt_alternative`).
+Playwright: **102 passed**, with one known flake —
 `e2e/equipment.spec.ts` duplicate-name, which passes in isolation and on re-run. Demo dataset
 unchanged: 71 visits, 185 status events, 14 photos, 10 customers, 16 properties, 2 crews, 16
 equipment, 10 assignments. Nothing here is deployed anywhere.
@@ -102,7 +103,7 @@ equipment, 10 assignments. Nothing here is deployed anywhere.
 | Note presets and the scope checklist persist but only as TEXT on `crew_note` — so presets are still not reportable, which is their whole justification | **TURF-025** |
 | A permanently rejected write can be seen but not cleared; the outbox has no discard operation | **TURF-026** |
 | ~~No service worker — a crew who force-closes in a dead zone cannot reopen the app at all~~ — done (TURF-027): hand-written `public/sw.js`, the crew screen boots offline, caching allowlisted to one literal path for crew viewers only, with an escalating staleness notice | TURF-027 |
-| High-stakes flags: the **acknowledgement gate is declined** (ADR-0016) and TURF-028 is rewritten around what replaces it — `no_salt` carrying what is permitted instead, flags scoped by service type, flags on the route list, a no-salt check on the Complete/materials path, and Start blocked on ABSENT notes only (not stale) | **TURF-028** |
+| High-stakes flags: the **acknowledgement gate is declined** (ADR-0016) and TURF-028 is rewritten around what replaces it. **Items (a), (b) and (c) are done**: `no_salt` now carries what is permitted instead (migration `0005`), so a driver on ice has an action that is neither violating the flag nor leaving a hazard; flags are scoped to service type, so a salt warning no longer cries wolf on a July mow; and flags are carried onto the route row, so the night can be planned from the list at 03:40 instead of discovered on arrival. Still open: a no-salt check on the Complete/materials path, and Start blocked on ABSENT notes only (not stale) | **TURF-028** |
 | No signed-in office landing page; `ROLE_HOME` still sends office users to `/today`, a crew screen. The public `/` is the signed-out front door, not this. `/properties` is now the obvious candidate | TURF-023 |
 | 1 e2e test remains `test.fixme` (`e2e/screens.spec.ts:71`), blocked on activity-thread pagination — **not** on the office landing page, which was the earlier diagnosis | — |
 

@@ -302,7 +302,7 @@ Free text is correct for most crew notes — you cannot anticipate every site qu
 ### Display rule
 Standing crew notes are shown:
 - On the property detail screen (office and crew)
-- On the daily route sheet, inline with the address — the driver plans the night from the list, so a flag marker visible at 03:40 changes behaviour where a panel shown after arrival does not
+- On the daily route sheet, inline with the address — the driver plans the night from the list, so a flag marker visible at 03:40 changes behaviour where a panel shown after arrival does not. **Built 2026-08-22** (TURF-028 item (c)): icon-only and right-aligned, reusing the panel's own glyphs so a symbol means one thing on both screens, with the flag names spoken in the row's accessible label rather than carried by the icon alone. **Suppressed on rows that are complete, skipped, held or failed-to-save** — those rows are history, or are asking one specific question, and a gate code is irrelevant to a stop the crew must not work.
 - In the crew mobile app, on the field job screen, as the most prominent block on the screen — **display, not consent**
 
 ~~In the crew mobile app, as a required-acknowledgment interstitial before starting a visit (for high-stakes flags only, not all notes).~~ **Struck 2026-08-22 by `green-thumb`, correcting a rule it had itself written.** A required-acknowledgement gate before Start must not be built. The reasoning is § 6.1–6.4 below and **ADR-0016**; **TURF-028** carries the approved work that replaces it.
@@ -320,7 +320,11 @@ The flag carries **what is permitted instead**:
 - `pet_safe_deicer_ok`
 - `customer_supplies_own`
 
-Free text continues to carry the *why*. Whether this is an enum on the flag or a second field is `bedrock`'s call.
+Free text continues to carry the *why*. Whether this is an enum on the flag or a second field was `bedrock`'s call.
+
+**Built 2026-08-22** (TURF-028 item (a), migration `0005`). It is a `no_salt_alternative` enum column on `properties`, `not null default 'none'`, with a check constraint `properties_no_salt_alternative_needs_flag` — an alternative is only meaningful as a *narrowing* of a prohibition, so it is refused without `is_no_salt`. An enum rather than free text because item (d) has to compare what was **applied** against what was **permitted**, and a match needs a fixed vocabulary.
+
+The crew-facing line is one function, `noSaltNoteBody`, called by both the office record query and the crew route query: an office screen promising sand while the crew screen forbids everything is the failure the shared `StandingNotesPanel` exists to prevent, one layer down. The prohibition still leads the sentence — the permission follows it, and never replaces it.
 
 This is also **a fall sales conversation the office should be having at agreement time**, not a decision a driver makes alone at 4am. Capturing the field is what makes that conversation possible.
 
@@ -369,6 +373,18 @@ Governing trade fact: **standing notes change on the order of months, not hours.
 ### 6.5 Flags must be scoped, or they stop being read
 
 A `no_salt` flag on a July mow is noise, and noise is how the amber panel stops being read by October. **Banner blindness, not the absence of a gate, is the real threat to these flags.** Flags are scoped to service type and/or season.
+
+**Built 2026-08-22** (TURF-028 item (b)). No schema change — scoping is a pure function of `(flag, service_type)` and both are already on the crew stop, so it is a filter in the crew note derivation. The matrix: `no_salt` on `snow` only; `access_code` and `animal_warning` on every service type, because a gate is locked whatever you came to do and the dog is there in January.
+
+Three properties of the implementation that are decisions, not details:
+
+- **Allowlist-shaped**, not a list of types to hide on. This filter *hides a liability flag*, the opposite direction from the rest of TURF-028, so its failure mode must be the safe one: a seventh service type added later shows the new type nothing until someone decides, rather than silently showing it everything.
+- **Applied once**, after all flags are assembled, so a fourth flag — TURF-037's where-snow-may-not-be-piled — cannot be added without passing through the scope decision.
+- **The office property record is NOT scoped.** A property has no service type, and the office is doing agreement-time planning that needs the whole picture. The asymmetry with the crew screen is asserted in both test files so it reads as intentional rather than as an oversight to reconcile.
+
+**Not scoped by season**, which this section offers as "and/or": a date range is a second thing to get wrong, and `snow` already carries the seasonality implicitly. A snow visit in July is a data-entry problem, not a case to design for.
+
+Free-text notes are never filtered. The operator wrote them for this property and we do not know which service type they meant — scoping them would be the software deciding it knows better than the paper it replaced.
 
 Also missing from the flag set, with more urgency than `requires_access_code`: **where snow may not be piled** — see § 6.6.
 

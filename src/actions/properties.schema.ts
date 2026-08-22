@@ -178,6 +178,28 @@ export const PROPERTY_TYPE_LABEL: Readonly<Record<PropertyTypeValue, string>> = 
   municipal: 'Municipal',
 }
 
+/** Mirrors the `no_salt_alternative` enum in src/db/schema/properties.ts. Restated for the same
+ *  reason as PROPERTY_TYPES — `@/db/*` is off-limits here by the layering rule — and checked
+ *  against `properties.noSaltAlternative.enumValues` in properties.test.ts rather than trusted. */
+export const NO_SALT_ALTERNATIVES = [
+  'none',
+  'sand_or_grit_ok',
+  'pet_safe_deicer_ok',
+  'customer_supplies_own',
+] as const
+
+export type NoSaltAlternativeValue = (typeof NO_SALT_ALTERNATIVES)[number]
+
+/** Office-facing wording. Phrased as what the crew MAY do, never as what they may not: the panel
+ *  reading "sand or grit is OK" is the whole point of TURF-028 (a), where a bare prohibition is
+ *  what pushed a driver into choosing between the flag and a hazard. */
+export const NO_SALT_ALTERNATIVE_LABEL: Readonly<Record<NoSaltAlternativeValue, string>> = {
+  none: 'Nothing — traction material only',
+  sand_or_grit_ok: 'Sand or grit is OK',
+  pet_safe_deicer_ok: 'Pet-safe / plant-safe de-icer is OK',
+  customer_supplies_own: 'Customer supplies their own product',
+}
+
 const propertyFields = {
   // Required, and NOT defaulted. A property with no account cannot be billed, and the FK is
   // `not null` with `on delete restrict` for that reason. TURF-010 has this auto-selected from the
@@ -239,17 +261,49 @@ const propertyFields = {
   requiresAccessCode: checkboxField,
   hasAnimalWarning: checkboxField,
   isNoSalt: checkboxField,
+
+  // WHAT IS PERMITTED INSTEAD (TURF-028 (a)). `.nullish()` for the same reason `type` is — an
+  // absent key reads as null out of FormData, not undefined — and defaulting to `'none'` matches
+  // the column default, so a caller that never sends the field gets the strict reading.
+  noSaltAlternative: z
+    .enum(NO_SALT_ALTERNATIVES, { message: 'Choose what the crew may use instead.' })
+    .nullish()
+    .transform((value) => value ?? 'none'),
 }
 
-export const createPropertySchema = z.object(propertyFields)
+/**
+ * An alternative only means something as a NARROWING of a prohibition, so it is rejected without
+ * the flag — mirroring `properties_no_salt_alternative_needs_flag`.
+ *
+ * CHECKED HERE AS WELL AS IN POSTGRES, DELIBERATELY. The constraint is the guarantee; this is the
+ * error message. Without it the office unticking "No salt" while a permission stands raises a
+ * driver-level integrity error, which ADR-0003 classifies as unexpected and the form renders as
+ * "something went wrong" — for a mistake that has an obvious correction the operator can make.
+ */
+function refineNoSalt(
+  data: { isNoSalt: boolean; noSaltAlternative: NoSaltAlternativeValue },
+  ctx: z.RefinementCtx,
+): void {
+  if (!data.isNoSalt && data.noSaltAlternative !== 'none') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['noSaltAlternative'],
+      message: 'Tick “No salt” first — an alternative only applies where salt is refused.',
+    })
+  }
+}
+
+export const createPropertySchema = z.object(propertyFields).superRefine(refineNoSalt)
 
 /** Edit carries the id. Re-parsed as a uuid rather than trusted from the hidden input, because a
  *  Server Action is a public URL and the hidden field is exactly as trustworthy as a query
  *  parameter. */
-export const updatePropertySchema = z.object({
-  id: uuidField('The property'),
-  ...propertyFields,
-})
+export const updatePropertySchema = z
+  .object({
+    id: uuidField('The property'),
+    ...propertyFields,
+  })
+  .superRefine(refineNoSalt)
 
 /**
  * THE INLINE CREW-NOTE EDIT — the narrowest possible schema, and deliberately its own.

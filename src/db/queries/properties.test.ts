@@ -44,6 +44,7 @@ function property(
     requiresAccessCode: false,
     hasAnimalWarning: false,
     isNoSalt: false,
+    noSaltAlternative: 'none',
     routeSortOrder: 3,
     isActive: true,
     customerId: 'cust-1',
@@ -309,6 +310,48 @@ describe('standing crew notes', () => {
     expect(flags.slice(0, 3)).toEqual(['access_code', 'animal_warning', 'no_salt'])
     expect(record!.crewNotes.at(-1)?.flag).toBeNull()
     expect(record!.crewNotes[0]?.body).toContain('4417')
+  })
+
+  it('states what is permitted instead of salt, not just the prohibition', async () => {
+    // TURF-028 (a). A bare "traction material only" is a false instruction on a property whose owner
+    // keeps pet-safe de-icer in the garage, and it leaves the driver choosing between the flag and a
+    // hazard — the false choice ADR-0016 turns on.
+    getPropertyActivityThread.mockResolvedValue(
+      thread([], { isNoSalt: true, noSaltAlternative: 'sand_or_grit_ok' }),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    const flag = record!.crewNotes.find((n) => n.flag === 'no_salt')
+    // The prohibition still LEADS — it is what makes a driver stop and read.
+    expect(flag?.body).toMatch(/^NO SALT/)
+    expect(flag?.body).toMatch(/sand or grit/i)
+  })
+
+  it('says traction material only when nothing else is permitted', async () => {
+    getPropertyActivityThread.mockResolvedValue(
+      thread([], { isNoSalt: true, noSaltAlternative: 'none' }),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record!.crewNotes.find((n) => n.flag === 'no_salt')?.body).toMatch(/traction material/i)
+  })
+
+  it('shows the no-salt flag on the office record regardless of service type', async () => {
+    // THE ASYMMETRY WITH THE CREW SCREEN IS DELIBERATE (TURF-028 (b)). The crew stop scopes no_salt to
+    // snow visits; this record does not scope at all, because a PROPERTY has no service type and the
+    // office is doing agreement-time planning that needs the whole picture. Anyone tempted to make the
+    // two consistent should fail here and read the reasoning first.
+    getPropertyActivityThread.mockResolvedValue(
+      thread([], { isNoSalt: true, noSaltAlternative: 'sand_or_grit_ok' }),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record!.crewNotes.some((n) => n.flag === 'no_salt')).toBe(true)
+  })
+
+  it('does not mention salt at all on a property without the flag', async () => {
+    // The alternative column is defaulted on every property, so a derivation keyed off the wrong
+    // field would put a no-salt line on all sixteen of them.
+    getPropertyActivityThread.mockResolvedValue(thread([], { isNoSalt: false }))
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record!.crewNotes.some((n) => n.flag === 'no_salt')).toBe(false)
   })
 
   it('omits blank notes instead of rendering empty panels', async () => {

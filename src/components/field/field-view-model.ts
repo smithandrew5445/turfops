@@ -72,6 +72,17 @@ export type RouteStop = {
    * learns not to work. Null on the overwhelming majority of stops.
    */
   hold: ServiceHold | null
+  /**
+   * High-stakes flags carried onto the ROW, not only the stop detail (TURF-028 (c)).
+   *
+   * The driver plans the night from this list at 03:40. A flag shown only after they arrive and tap
+   * in has already lost the chance to change the order they drive in — or to check the truck has sand
+   * on it before leaving the shop.
+   *
+   * Already filtered by service type (TURF-028 (b)) by the same matrix the stop detail uses, so a flag
+   * hidden on the detail cannot reappear here. Empty on most stops.
+   */
+  flags: readonly NonNullable<StandingCrewNote['flag']>[]
 }
 
 /** One item of work to tick off. Presets, not typing (field-scout). */

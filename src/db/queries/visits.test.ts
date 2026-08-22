@@ -61,6 +61,7 @@ function stop(overrides: Partial<RouteStop> = {}): RouteStop {
     requiresAccessCode: false,
     hasAnimalWarning: false,
     isNoSalt: false,
+    noSaltAlternative: 'none',
     crewNotes: null,
     gateDetails: null,
     parkingNotes: null,
@@ -290,6 +291,42 @@ describe('the context label under a route stop (CORRECTION 1)', () => {
     const day = await getTodayForCrew(CREW)
     expect(day.route[0]?.skipLabel).toBeNull()
   })
+
+  it('carries high-stakes flags onto the row, so the night can be planned from the list', async () => {
+    // TURF-028 (c). The driver plans at 03:40 and a flag shown only after they tap in has already
+    // lost the chance to change the drive order — or to check the truck has sand on it.
+    getRouteForDate.mockResolvedValue(
+      route([{ requiresAccessCode: true, hasAnimalWarning: true }]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.route[0]?.flags).toEqual(['access_code', 'animal_warning'])
+  })
+
+  it('leaves flags empty on a stop that carries none', async () => {
+    getRouteForDate.mockResolvedValue(route([{}]))
+    const day = await getTodayForCrew(CREW)
+    expect(day.route[0]?.flags).toEqual([])
+  })
+
+  it('scopes the row flags by service type, exactly as the stop detail does', async () => {
+    // THE POINT OF DERIVING THESE FROM `deriveCrewNotes` rather than the columns. A flag suppressed on
+    // the detail reappearing on the list is the worse direction of a drift bug, because the list is
+    // what the route gets planned from — and two copies of the scoping matrix is how that happens.
+    getRouteForDate.mockResolvedValue(route([{ serviceType: 'mowing', isNoSalt: true }]))
+    expect((await getTodayForCrew(CREW)).route[0]?.flags).toEqual([])
+
+    getRouteForDate.mockResolvedValue(route([{ serviceType: 'snow', isNoSalt: true }]))
+    expect((await getTodayForCrew(CREW)).route[0]?.flags).toEqual(['no_salt'])
+  })
+
+  it('never puts a free-text note on the row', async () => {
+    // The row has one line of subtext and no room for prose. Only the flags cross over; the notes
+    // themselves stay on the stop detail where there is space to read them.
+    getRouteForDate.mockResolvedValue(
+      route([{ crewNotes: 'Do not blow clippings toward the pool.' }]),
+    )
+    expect((await getTodayForCrew(CREW)).route[0]?.flags).toEqual([])
+  })
 })
 
 describe('the service hold on a suspended account (Slice 2, domain-rules § 5)', () => {
@@ -377,9 +414,13 @@ describe('the service hold on a suspended account (Slice 2, domain-rules § 5)',
 
 describe('standing crew notes', () => {
   it('surfaces the three high-stakes flags before free text', async () => {
+    // `serviceType: 'snow'` is REQUIRED for all three to appear at once — no_salt is scoped to snow
+    // (TURF-028 (b)), and this fixture defaults to mowing. Without it this test asserts a matrix the
+    // app deliberately no longer produces.
     getRouteForDate.mockResolvedValue(
       route([
         {
+          serviceType: 'snow',
           requiresAccessCode: true,
           gateDetails: 'Gate code 4417. Latch sticks — lift, do not pull.',
           hasAnimalWarning: true,
@@ -409,9 +450,52 @@ describe('standing crew notes', () => {
   })
 
   it('states the no-salt rule in the imperative, because salting is the liability event', async () => {
-    getRouteForDate.mockResolvedValue(route([{ isNoSalt: true }]))
+    getRouteForDate.mockResolvedValue(route([{ serviceType: 'snow', isNoSalt: true }]))
     const notes = (await getTodayForCrew(CREW)).currentVisit!.crewNotes
     expect(notes[0]?.body).toMatch(/NO SALT/)
+  })
+
+  it('tells the crew what they MAY use, so the flag is not a choice between it and a hazard', async () => {
+    // TURF-028 (a). This is the crew half, and it must not drift from the office record —
+    // both call `noSaltNoteBody`, because an office screen promising sand while the crew screen
+    // forbids everything is the exact failure the shared StandingNotesPanel exists to prevent.
+    getRouteForDate.mockResolvedValue(
+      route([{ serviceType: 'snow', isNoSalt: true, noSaltAlternative: 'customer_supplies_own' }]),
+    )
+    const notes = (await getTodayForCrew(CREW)).currentVisit!.crewNotes
+    expect(notes[0]?.body).toMatch(/^NO SALT/)
+    // Says WHERE to look. Left in the garage and unfindable at 4am is the same as not existing.
+    expect(notes[0]?.body).toMatch(/garage/i)
+  })
+
+  it('hides no-salt on a mow, because a salt flag in July is what makes the panel stop being read', async () => {
+    // TURF-028 (b). The threat these flags face is banner blindness, not a missing gate: an amber slab
+    // that cries wolf on every July mow is an amber slab nobody reads in October.
+    getRouteForDate.mockResolvedValue(route([{ serviceType: 'mowing', isNoSalt: true }]))
+    const notes = (await getTodayForCrew(CREW)).currentVisit!.crewNotes
+    expect(notes.some((n) => n.flag === 'no_salt')).toBe(false)
+  })
+
+  it('keeps the gate code and the dog on every service type', async () => {
+    // Neither is seasonal. A gate is locked whatever you came to do, and the dog is there in January.
+    for (const serviceType of ['mowing', 'snow', 'landscape', 'treatment'] as const) {
+      getRouteForDate.mockResolvedValue(
+        route([{ serviceType, requiresAccessCode: true, hasAnimalWarning: true }]),
+      )
+      const flags = (await getTodayForCrew(CREW)).currentVisit!.crewNotes.map((n) => n.flag)
+      expect(flags).toContain('access_code')
+      expect(flags).toContain('animal_warning')
+    }
+  })
+
+  it('never filters a free-text note by service type', async () => {
+    // The operator wrote these for this property and we do not know which visit they meant. Scoping
+    // them would be the software deciding it knows better than the paper it replaced.
+    getRouteForDate.mockResolvedValue(
+      route([{ serviceType: 'snow', crewNotes: 'Do not blow clippings toward the pool.' }]),
+    )
+    const notes = (await getTodayForCrew(CREW)).currentVisit!.crewNotes
+    expect(notes.filter((n) => n.flag === null)).toHaveLength(1)
   })
 
   it('drops whitespace-only notes rather than rendering an empty panel', async () => {

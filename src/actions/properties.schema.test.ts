@@ -14,6 +14,8 @@ import { describe, expect, it } from 'vitest'
 import { properties } from '@/db/schema/properties'
 
 import {
+  NO_SALT_ALTERNATIVES,
+  NO_SALT_ALTERNATIVE_LABEL,
   PROPERTY_TYPES,
   createPropertySchema,
   fieldErrorsFrom,
@@ -50,6 +52,70 @@ describe('PROPERTY_TYPES', () => {
   // production as a rejected save.
   it('matches the property_type enum in the database schema', () => {
     expect([...PROPERTY_TYPES].sort()).toEqual([...properties.type.enumValues].sort())
+  })
+})
+
+describe('NO_SALT_ALTERNATIVES', () => {
+  // Same reasoning as PROPERTY_TYPES: restated across the layering boundary, so the duplication has
+  // to be checked. Adding a fifth alternative to the migration and not here would be accepted by
+  // Postgres and rejected by the form, with the operator seeing "Choose what the crew may use
+  // instead." against a value they picked from our own list.
+  it('matches the no_salt_alternative enum in the database schema', () => {
+    expect([...NO_SALT_ALTERNATIVES].sort()).toEqual(
+      [...properties.noSaltAlternative.enumValues].sort(),
+    )
+  })
+
+  it('gives every value an office-facing label', () => {
+    // A missing key renders an empty <option> — selectable, silently storing a value the operator
+    // never read.
+    for (const value of NO_SALT_ALTERNATIVES) {
+      expect(NO_SALT_ALTERNATIVE_LABEL[value]).toBeTruthy()
+    }
+  })
+})
+
+describe('the no-salt alternative (TURF-028 (a))', () => {
+  it('defaults to none when the select is absent', () => {
+    // `formData.get` returns null for an absent key, which is why the field is `.nullish()` and not
+    // `.optional()` — the same defect that made `type` reject creates the operator never saw.
+    const parsed = createPropertySchema.parse(validCreate())
+    expect(parsed.noSaltAlternative).toBe('none')
+  })
+
+  it('accepts an alternative when the no-salt flag is set', () => {
+    const parsed = createPropertySchema.parse(
+      validCreate({ isNoSalt: 'on', noSaltAlternative: 'sand_or_grit_ok' }),
+    )
+    expect(parsed).toMatchObject({ isNoSalt: true, noSaltAlternative: 'sand_or_grit_ok' })
+  })
+
+  it('accepts a no-salt property with no alternative — a true prohibition', () => {
+    const parsed = createPropertySchema.parse(validCreate({ isNoSalt: 'on' }))
+    expect(parsed).toMatchObject({ isNoSalt: true, noSaltAlternative: 'none' })
+  })
+
+  it('rejects an alternative without the flag, and blames the select', () => {
+    // Mirrors `properties_no_salt_alternative_needs_flag`. Checked here as well as in Postgres so
+    // the operator gets a correctable field error rather than ADR-0003's "something went wrong" —
+    // the constraint is the guarantee, this is the message.
+    const errors = errorsFor(validCreate({ noSaltAlternative: 'pet_safe_deicer_ok' }))
+    expect(errors.noSaltAlternative).toMatch(/no salt/i)
+  })
+
+  it('rejects unticking no-salt while an alternative stands — the edit-form case', () => {
+    // The one path an operator actually reaches: the property already permits sand, and they clear
+    // the flag without clearing the permission.
+    const parsed = updatePropertySchema.safeParse({
+      ...validCreate({ isNoSalt: 'false', noSaltAlternative: 'sand_or_grit_ok' }),
+      id: PROPERTY_ID,
+    })
+    expect(parsed.success).toBe(false)
+  })
+
+  it('rejects a value outside the enum', () => {
+    expect(errorsFor(validCreate({ isNoSalt: 'on', noSaltAlternative: 'salt_is_fine' }))
+      .noSaltAlternative).toMatch(/choose/i)
   })
 })
 

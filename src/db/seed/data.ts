@@ -302,6 +302,8 @@ type PropertySpec = {
   requiresAccessCode?: boolean
   hasAnimalWarning?: boolean
   isNoSalt?: boolean
+  /** TURF-028 (a). Only valid with `isNoSalt` — `properties_no_salt_alternative_needs_flag`. */
+  noSaltAlternative?: 'none' | 'sand_or_grit_ok' | 'pet_safe_deicer_ok' | 'customer_supplies_own'
   isActive?: boolean
 }
 
@@ -356,6 +358,10 @@ const propertySpecs: PropertySpec[] = [
     routeSortOrder: 30,
     slopeNotes: 'Back slope to the retention pond is steeper than it looks. Walk-behind only.',
     isNoSalt: true,
+    // The prose here ALREADY said "there is a bucket in the garage" — this column is that fact made
+    // queryable and put in front of the driver instead of three lines into a note (TURF-028 (a)).
+    // The free text keeps carrying the *why*, which is what the office needs and the enum cannot hold.
+    noSaltAlternative: 'customer_supplies_own',
     crewNotes:
       'NO SALT anywhere on this property — she replanted the whole front bed after last winter and will drop us over it. Sand the walk instead, there is a bucket in the garage.',
   },
@@ -420,6 +426,13 @@ const propertySpecs: PropertySpec[] = [
     turfAreaSqft: 7800,
     estimatedServiceMinutes: 45,
     routeSortOrder: 61,
+    // A GATE CODE ON A STOP THAT IS STILL SCHEDULED, and the reason it is here: TURF-028 (c) puts
+    // flags on the route row, and flags are suppressed on rows that are complete, skipped or held.
+    // Every other flagged stop on today's seeded route is already closed out, so without this one the
+    // feature was correct, tested, and rendered nowhere a human clicking through would ever see it —
+    // the same trap the suspended-account hold fell into (roadmap, Slice 2).
+    requiresAccessCode: true,
+    gateDetails: 'Maintenance gate off the service drive — code 6120#, then hold the bar to latch.',
     crewNotes: 'Irrigation heads are shallow along the monument. Trim, do not edge.',
   },
   {
@@ -601,6 +614,7 @@ export const propertyRows: PropertyRow[] = propertySpecs.map((spec) => {
     requiresAccessCode: spec.requiresAccessCode ?? false,
     hasAnimalWarning: spec.hasAnimalWarning ?? false,
     isNoSalt: spec.isNoSalt ?? false,
+    noSaltAlternative: spec.noSaltAlternative ?? 'none',
     routeSortOrder: spec.routeSortOrder,
     isActive: spec.isActive ?? true,
   }

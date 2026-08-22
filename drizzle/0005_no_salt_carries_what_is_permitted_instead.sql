@@ -1,0 +1,3 @@
+CREATE TYPE "public"."no_salt_alternative" AS ENUM('none', 'sand_or_grit_ok', 'pet_safe_deicer_ok', 'customer_supplies_own');--> statement-breakpoint
+ALTER TABLE "properties" ADD COLUMN "no_salt_alternative" "no_salt_alternative" DEFAULT 'none' NOT NULL;--> statement-breakpoint
+ALTER TABLE "properties" ADD CONSTRAINT "properties_no_salt_alternative_needs_flag" CHECK ("properties"."no_salt_alternative" = 'none' or "properties"."is_no_salt");

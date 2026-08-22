@@ -331,6 +331,28 @@ describe('createProperty writes what the form sent and no coordinates', () => {
       isNoSalt: true,
     })
   })
+
+  it('stores what is permitted instead of salt', async () => {
+    // TURF-028 (a). `toColumns` is the one place create and edit agree about storage, so a field
+    // missing from it is a field the form collects and silently drops — which for this column means
+    // the office records a permission the crew never sees.
+    customerFound()
+    await createProperty({
+      ...CREATE_INPUT,
+      isNoSalt: 'on',
+      noSaltAlternative: 'pet_safe_deicer_ok',
+    })
+    expect(lastWrite()).toMatchObject({
+      isNoSalt: true,
+      noSaltAlternative: 'pet_safe_deicer_ok',
+    })
+  })
+
+  it('writes none when no alternative is chosen, matching the column default', async () => {
+    customerFound()
+    await createProperty({ ...CREATE_INPUT })
+    expect(lastWrite()).toMatchObject({ isNoSalt: false, noSaltAlternative: 'none' })
+  })
 })
 
 // ---------------------------------------------------------------------------

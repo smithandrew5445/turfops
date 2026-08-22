@@ -44,6 +44,37 @@ export type StandingCrewNote = {
   flag: 'access_code' | 'animal_warning' | 'no_salt' | null
 }
 
+/**
+ * The crew-facing no-salt line, stating WHAT IS PERMITTED INSTEAD (TURF-028 (a), § 6.1).
+ *
+ * Lives here, and is called from both `db/queries/properties.ts` (office record) and
+ * `db/queries/visits.ts` (crew stop), because those two derive the same flag and MUST NOT DRIFT —
+ * an office screen promising sand while the crew screen forbids everything is the failure the
+ * shared `StandingNotesPanel` was built to prevent, reappearing one layer down.
+ *
+ * Second sentence, not a replacement for the first: the prohibition still leads, because it is what
+ * makes the driver stop and read. The permission follows so a crew standing on ice has an action
+ * that is neither "violate the flag" nor "leave a hazard" — the false choice that ADR-0016 turns on.
+ *
+ * `customer_supplies_own` deliberately says where to look. Left in the garage and unfindable at 4am
+ * is the same outcome as not existing.
+ */
+export function noSaltNoteBody(
+  alternative: 'none' | 'sand_or_grit_ok' | 'pet_safe_deicer_ok' | 'customer_supplies_own',
+): string {
+  switch (alternative) {
+    case 'sand_or_grit_ok':
+      return 'NO SALT at this property. Sand or grit for traction is OK.'
+    case 'pet_safe_deicer_ok':
+      return 'NO SALT at this property. A pet-safe / plant-safe de-icer is OK.'
+    case 'customer_supplies_own':
+      return 'NO SALT at this property. The customer supplies their own product — check the garage or with them before using anything off the truck.'
+    case 'none':
+      // The one true prohibition, and the only case where "traction material only" is honest.
+      return 'NO SALT at this property. Traction material only — nothing that melts.'
+  }
+}
+
 export type PropertyDetails = {
   id: string
   addressLine1: string
@@ -112,6 +143,9 @@ export type PropertyFormValues = {
   requiresAccessCode: boolean
   hasAnimalWarning: boolean
   isNoSalt: boolean
+  /** Only meaningful when `isNoSalt` — the form rejects an alternative without the flag, matching
+   *  `properties_no_salt_alternative_needs_flag`. */
+  noSaltAlternative: 'none' | 'sand_or_grit_ok' | 'pet_safe_deicer_ok' | 'customer_supplies_own'
 }
 
 /**

@@ -57,11 +57,17 @@ export type RouteStop = {
   routeSortOrder: number
 
   /** The three flags a crew must see BEFORE starting work. Columns, not phrases buried in the
-   *  notes text, because the field screen hard-blocks on isNoSalt (salting a no-salt property
-   *  is a liability event) and badges the other two. */
+   *  notes text, so the field screen can surface them above the prose.
+   *
+   *  NONE OF THEM BLOCKS ANYTHING — an earlier comment here said the screen "hard-blocks on
+   *  isNoSalt"; that gate was declined (ADR-0016). The no-salt control belongs on the
+   *  Complete/materials path where the spreader actually goes on (TURF-028 (d)). */
   requiresAccessCode: boolean
   hasAnimalWarning: boolean
   isNoSalt: boolean
+  /** What the crew MAY use instead. A bare prohibition forces a choice between the flag and a
+   *  hazard, and that false choice is what ADR-0016 turns on (TURF-028 (a)). */
+  noSaltAlternative: 'none' | 'sand_or_grit_ok' | 'pet_safe_deicer_ok' | 'customer_supplies_own'
   /** TURF-002. The laminated card in the truck. */
   crewNotes: string | null
   gateDetails: string | null
@@ -107,6 +113,7 @@ const ROUTE_STOP_COLUMNS = {
   requiresAccessCode: properties.requiresAccessCode,
   hasAnimalWarning: properties.hasAnimalWarning,
   isNoSalt: properties.isNoSalt,
+  noSaltAlternative: properties.noSaltAlternative,
   crewNotes: properties.crewNotes,
   gateDetails: properties.gateDetails,
   parkingNotes: properties.parkingNotes,

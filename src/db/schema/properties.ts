@@ -22,6 +22,28 @@ export const propertyType = pgEnum('property_type', [
 
 export const geocodeSource = pgEnum('geocode_source', ['census', 'manual'])
 
+/**
+ * WHAT IS PERMITTED INSTEAD on a no-salt property (TURF-028 (a), domain-rules § 6.1).
+ *
+ * `is_no_salt` alone forces a false choice — violate the flag, or leave sheet ice on a walk to a
+ * front door — and that false choice is what generated the whole "what does a crew who cannot
+ * comply do instead" problem. Customers refusing salt are protecting dog paws, a pet's stomach,
+ * replanted beds, a well, or concrete under warranty; MOST of them accept an alternative, often
+ * supplied themselves and left in the garage.
+ *
+ * An enum rather than free text because TURF-028 (d) has to compare what was APPLIED against what
+ * was PERMITTED, and a match needs a fixed vocabulary. The free text keeps carrying the *why*.
+ */
+export const noSaltAlternative = pgEnum('no_salt_alternative', [
+  // A true prohibition: traction material only, nothing spread that melts.
+  'none',
+  'sand_or_grit_ok',
+  // The CMA / urea class — "pet safe" and "plant safe" are the customer's words for the same ask.
+  'pet_safe_deicer_ok',
+  // They keep their own product on site. The crew uses that, not what is on the truck.
+  'customer_supplies_own',
+])
+
 // A property is the SERVICE LOCATION. Visits FK here, not to the customer, because routing
 // needs to know where the work happened; the billing relationship is one level up (§5).
 export const properties = pgTable(
@@ -82,9 +104,23 @@ export const properties = pgTable(
     requiresAccessCode: boolean('requires_access_code').notNull().default(false),
     hasAnimalWarning: boolean('has_animal_warning').notNull().default(false),
 
-    // Salting a property whose owner refused salt is a liability event (pets, plantings),
-    // so this is a column the field screen can hard-block on, not a phrase buried in text.
+    // Salting a property whose owner refused salt is a liability event (pets, plantings), so this
+    // is a column the field screen surfaces above the prose rather than a phrase buried in text.
+    //
+    // IT DOES NOT BLOCK ANYTHING. An earlier version of this comment said the field screen
+    // "hard-blocks" on it; `green-thumb` declined that on 2026-08-22 (ADR-0016) — the declining
+    // case is legitimate and safety-driven, freezing rain on a walk beats a perennial bed, and a
+    // gate here would push the app off the snow route and take the liability timestamps with it.
+    // The control belongs on the Complete/materials path, at the moment the spreader goes on
+    // (TURF-028 (d)), not in front of Start.
     isNoSalt: boolean('is_no_salt').notNull().default(false),
+
+    // What the customer WILL accept, when `is_no_salt` is set. Default `'none'` is the strict
+    // reading, and it deliberately satisfies `properties_no_salt_alternative_needs_flag` for an
+    // insert that sets no flags at all — a column default that its own check constraint forbids
+    // makes the minimal insert impossible, which is the exact defect migration 0004 existed to fix
+    // on `customers`.
+    noSaltAlternative: noSaltAlternative('no_salt_alternative').notNull().default('none'),
 
     // Manual route sequencing instead of a routing API — see CLAUDE.md § Cost rules.
     routeSortOrder: integer('route_sort_order').notNull().default(0),
@@ -139,6 +175,14 @@ export const properties = pgTable(
     check(
       'properties_estimated_minutes_positive',
       sql`${t.estimatedServiceMinutes} is null or ${t.estimatedServiceMinutes} > 0`,
+    ),
+
+    // An alternative is only meaningful as a NARROWING of a prohibition. A row reading
+    // `sand_or_grit_ok` with `is_no_salt = false` describes a restriction while imposing none, and
+    // the crew panel would show a permission for a rule that is not in force.
+    check(
+      'properties_no_salt_alternative_needs_flag',
+      sql`${t.noSaltAlternative} = 'none' or ${t.isNoSalt}`,
     ),
   ],
 )

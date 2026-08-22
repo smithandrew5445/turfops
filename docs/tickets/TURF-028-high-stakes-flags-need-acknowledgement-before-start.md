@@ -1,7 +1,7 @@
 # TURF-028: high-stakes flags — the acknowledgement gate is declined, the flags get sharper instead
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: in progress — items (a), (b) and (c) are done (2026-08-22); (d) and (e) are open
 Size: L (was M — the gate was one component and one column; what replaces it touches the flag
 model, the route list, and the Complete path. Item (a) alone is an **S** and is designed to ship
 on its own if nothing else in this ticket does.)
@@ -153,17 +153,49 @@ volatile; the notes are near-static.
 
 In `green-thumb`'s priority order. (a) is the one to ship first.
 
-- [ ] **(a) `no_salt` carries what is permitted instead** — `none` / `sand_or_grit_ok` /
+- [x] **(a) `no_salt` carries what is permitted instead** — `none` / `sand_or_grit_ok` /
       `pet_safe_deicer_ok` / `customer_supplies_own`, free text unchanged, editable by the office
       on the property screen, and displayed on the crew flag panel as the permitted alternative
       rather than as a bare prohibition. Highest value, cheapest, **ship this even if nothing else
       in this ticket does.**
-- [ ] **(b) Flags are scoped to service type and/or season.** A `no_salt` flag on a July mow is
+      **Done 2026-08-22**, migration `0005`. Enum column on `properties` with
+      `properties_no_salt_alternative_needs_flag`, proven in both directions against a scratch
+      `pg_dump` copy before the schema was trusted (TURF-034) — including the case an office edit
+      actually reaches, unticking "No salt" while a permission stands. The same rule is restated as a
+      Zod refinement so that mistake is a correctable field error rather than ADR-0003's "something
+      went wrong". One shared `noSaltNoteBody` serves both the office and crew derivations so they
+      cannot drift. The seed's Birch Hollow note already read "there is a bucket in the garage", so
+      that property is `customer_supplies_own`: the column made a fact that was already in prose
+      queryable and moved it in front of the driver.
+- [x] **(b) Flags are scoped to service type and/or season.** A `no_salt` flag on a July mow is
       noise, and noise is how the amber panel stops being read by October. Banner blindness — not
       the absence of a gate — is the real threat to these flags.
-- [ ] **(c) Flags are carried onto the route list, not only the stop detail.** The driver plans
+      **Done 2026-08-22. No schema change** — `(flag, service_type)` are both already on the crew
+      stop, so this is a filter, and the whole cost was getting the matrix right. `no_salt` on `snow`
+      only; the gate code and the dog stay on everything. Scoped by service type and **not** by
+      season: `snow` already carries the seasonality, and a date range is a second thing to get wrong.
+      The filter is allowlist-shaped and applied once after assembly, both deliberately — it *hides a
+      liability flag*, so a new service type must show nothing rather than everything, and a fourth
+      flag (TURF-037) must not be addable without passing through the scope decision. The office
+      record stays unscoped, asserted in both test files so the asymmetry reads as intended.
+- [x] **(c) Flags are carried onto the route list, not only the stop detail.** The driver plans
       the night from the list; a marker visible at 03:40 changes behaviour where a panel shown
       after arrival does not.
+      **Done 2026-08-22.** Icon-only, right-aligned, outside the truncating block — the subtext line
+      is single-occupancy on this row (the hold *replaces* the service label), and a flag inside the
+      `min-w-0 flex-1` span would truncate away on the narrow screen most likely to be in a driver's
+      hand. The glyphs are the panel's own `KeyRound` / `PawPrint` / `Snowflake`, so a symbol means one
+      thing across both screens; screen readers get words appended to the row's existing label, never
+      the glyph alone. Derived from `deriveCrewNotes`, not the flag columns, so item (b)'s scoping
+      cannot be duplicated and drift. **Suppressed on rows that are complete, skipped, held or
+      failed-to-save** — those are history or are asking one specific question, and a gate code is
+      irrelevant to a stop the crew must not work. Deliberately no count badge and no row-colour
+      change: the row already encodes division, hold, blocked, queued, current, done and skipped by
+      colour.
+      **A seed change was required to make it visible at all**: every flagged stop on today's route was
+      already closed out, so the feature rendered nowhere a human clicking through would see it. The
+      HOA main entry now carries a gate code on a `scheduled` stop. Same trap as the suspended-account
+      hold (roadmap, Slice 2) — correct, tested, and invisible.
 - [ ] **(d) The no-salt check fires on the Complete / materials path.** Recording salt or de-icer
       against a `no_salt` property is not accepted silently: it requires an explicit reason,
       recorded as a **business fact** (what was applied and why) and never worded as a promise or

@@ -34,6 +34,7 @@ import type {
   ServiceHold,
 } from '@/components/field/field-view-model'
 import type { StandingCrewNote, ServiceType, VisitStatus } from '@/components/office/property-view-model'
+import { noSaltNoteBody } from '@/components/office/property-view-model'
 
 import { getRouteForDate, type RouteStop } from './todays-route'
 
@@ -192,7 +193,55 @@ function deriveHold(stop: RouteStop): ServiceHold | null {
   }
 }
 
-/** The three flag columns exist so a gate code or a no-salt rule is never buried in prose. */
+/**
+ * WHICH SERVICE TYPES EACH FLAG IS RELEVANT TO (TURF-028 (b), domain-rules § 6.5).
+ *
+ * `null` means every service type. Otherwise the flag is shown only on the listed ones.
+ *
+ * A `no_salt` flag on a July mow is noise, and **noise is how the amber panel stops being read by
+ * October** — `green-thumb`'s judgement is that banner blindness, not the absence of a gate, is the
+ * real threat to these flags. Salt goes down on a snow visit and nowhere else, so that is the one
+ * flag with a scope.
+ *
+ * The other two are deliberately unscoped. A gate is locked whatever you came to do, and the dog is
+ * there in January. Ground wasps are seasonal, but the animal note is free text that cannot be safely
+ * decomposed — § 6 rules against narrowing it to a species picker, precisely because the customer's
+ * own dog is not the only animal.
+ *
+ * ALLOWLIST-SHAPED ON PURPOSE, rather than a list of types to hide on. This filter HIDES A LIABILITY
+ * FLAG, which is the opposite direction from everything else in TURF-028, so its failure mode has to
+ * be the safe one: adding a seventh service type later shows the new type nothing until someone
+ * decides, instead of silently showing it everything.
+ *
+ * NOT scoped by season, which § 6.5 offers as "and/or". A date range is a second thing to get wrong,
+ * and `snow` already carries the seasonality implicitly — a snow visit in July is a data-entry
+ * problem, not a case to design for.
+ */
+const FLAG_SERVICE_SCOPE: Record<
+  NonNullable<StandingCrewNote['flag']>,
+  readonly RouteStop['serviceType'][] | null
+> = {
+  access_code: null,
+  animal_warning: null,
+  no_salt: ['snow'],
+}
+
+function isFlagRelevant(
+  flag: NonNullable<StandingCrewNote['flag']>,
+  serviceType: RouteStop['serviceType'],
+): boolean {
+  const scope = FLAG_SERVICE_SCOPE[flag]
+  return scope === null || scope.includes(serviceType)
+}
+
+/**
+ * The three flag columns exist so a gate code or a no-salt rule is never buried in prose.
+ *
+ * Flags are filtered to the service type here and NOT on the office property record, which shows all
+ * three unconditionally. That asymmetry is deliberate: a property has no service type, and the office
+ * is doing agreement-time planning that needs the whole picture, where the crew is standing in one
+ * driveway doing one job.
+ */
 function deriveCrewNotes(stop: RouteStop): readonly StandingCrewNote[] {
   const notes: StandingCrewNote[] = []
 
@@ -213,7 +262,7 @@ function deriveCrewNotes(stop: RouteStop): readonly StandingCrewNote[] {
   if (stop.isNoSalt) {
     notes.push({
       id: 'flag-no-salt',
-      body: 'NO SALT at this property. Traction material only.',
+      body: noSaltNoteBody(stop.noSaltAlternative),
       flag: 'no_salt',
     })
   }
@@ -226,7 +275,13 @@ function deriveCrewNotes(stop: RouteStop): readonly StandingCrewNote[] {
     }
   }
 
-  return notes
+  // Scoped ONCE, here, rather than inside each `if` above. A fourth flag — TURF-037's where-snow-
+  // may-not-be-piled is already specified — cannot then be added without passing through the scope
+  // decision, whereas a per-push check is a step someone forgets and nothing catches.
+  //
+  // Free-text notes (`flag: null`) are never filtered. They are the paper in the truck, the operator
+  // wrote them for this property, and we do not know which service type they were meant for.
+  return notes.filter((note) => note.flag === null || isFlagRelevant(note.flag, stop.serviceType))
 }
 
 /**
@@ -370,6 +425,13 @@ export async function getTodayForCrew(
     status: stop.status as VisitStatus,
     contextLabel: deriveContextLabel(stop, stops[i - 1]),
     skipLabel: deriveSkipLabel(stop),
+    // DERIVED FROM `deriveCrewNotes`, not from the flag columns directly (TURF-028 (c)). Reading the
+    // columns here would duplicate the service-type scoping from item (b) and the two copies would
+    // drift — a flag suppressed on the stop detail reappearing on the route list is the worse
+    // direction of that bug, because the list is what the driver plans from.
+    flags: deriveCrewNotes(stop)
+      .map((note) => note.flag)
+      .filter((flag): flag is NonNullable<typeof flag> => flag !== null),
     // `customerStatus` was already SELECTed by todays-route.ts and dropped here, which meant the
     // crew screen could not see the one customer fact it is entitled to. This is the only
     // customer field that crosses into the field view model, and it crosses as a rendered

@@ -60,6 +60,8 @@ import { submitPropertyForm, type PropertyFormState } from '@/actions/properties
 import {
   PROPERTY_TYPES,
   PROPERTY_TYPE_LABEL,
+  NO_SALT_ALTERNATIVES,
+  NO_SALT_ALTERNATIVE_LABEL,
 } from '@/actions/properties.schema'
 import { Button, LinkButton } from '@/components/ui/button'
 import { TextField } from '@/components/ui/field'
@@ -534,8 +536,46 @@ export function PropertyForm({
           id="property-flag-no-salt"
           name="isNoSalt"
           label="No salt"
-          hint="Salting here is a liability event — pets and plantings. The field screen hard-blocks on this rather than trusting a note."
+          hint="Salting here is a liability event — pets and plantings. The crew screen shows this above everything else; it does not stop them working, because freezing rain on a front walk has to beat a flower bed."
           defaultChecked={property?.isNoSalt ?? false}
+        />
+
+        {/*
+          WHAT THEY WILL ACCEPT INSTEAD (TURF-028 (a)). The highest-value half of the flag, and the
+          reason the checkbox above is not the whole feature: almost nobody refusing salt is asking
+          for a sheet of ice — they are protecting a dog's paws, a well, or concrete under warranty,
+          and most will take sand or a pet-safe product. Without this field the driver at 4am is
+          choosing between violating the flag and leaving a hazard, and that false choice is what
+          ADR-0016 turns on.
+
+          ALWAYS RENDERED, not revealed by the checkbox. This form ships zero client JS, and the
+          disclosure is not worth becoming the exception — the schema and the check constraint both
+          reject an alternative without the flag, so a mismatch is a stated field error rather than
+          a silently stored contradiction.
+
+          Asked as a sales question, because it is one: it belongs in a fall agreement conversation
+          with the customer, not in a decision a driver makes alone in the dark.
+        */}
+        <SelectField
+          id="property-no-salt-alternative"
+          name="noSaltAlternative"
+          label="If no salt, what may the crew use?"
+          hint="Ask at agreement time. Most customers who refuse salt will accept sand, grit, or a pet-safe de-icer — and some keep their own product on site."
+          defaultValue={property?.noSaltAlternative ?? 'none'}
+          isInvalid={fields.noSaltAlternative !== undefined}
+          describedBy={
+            fields.noSaltAlternative ? 'property-no-salt-alternative-error' : undefined
+          }
+        >
+          {NO_SALT_ALTERNATIVES.map((value) => (
+            <option key={value} value={value}>
+              {NO_SALT_ALTERNATIVE_LABEL[value]}
+            </option>
+          ))}
+        </SelectField>
+        <FieldError
+          id="property-no-salt-alternative-error"
+          message={fields.noSaltAlternative}
         />
 
         {/*

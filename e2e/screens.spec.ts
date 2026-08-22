@@ -139,6 +139,13 @@ test.describe('office property record (populated)', () => {
 
     const notes = page.getByRole('region', { name: /Crew notes/i })
     await expect(notes.getByText(/NO SALT/i).first()).toBeVisible()
+
+    // AND WHAT IS PERMITTED INSTEAD (TURF-028 (a)). The prohibition alone passed this test before
+    // the alternative existed, so asserting only /NO SALT/ would leave the half of the feature that
+    // matters uncovered: this property is `customer_supplies_own`, and a driver who reads "no salt"
+    // without reading "their own product, check the garage" is back to choosing between the flag and
+    // a hazard — the false choice ADR-0016 turns on.
+    await expect(notes.getByText(/supplies their own product/i).first()).toBeVisible()
   })
 })
 
@@ -200,6 +207,40 @@ test.describe('field today screen (populated)', () => {
       // gloved hand misses. Height is the axis that matters — a route stop is full-width.
       expect(box.height, `control "${text}" is under the 48px touch floor`).toBeGreaterThanOrEqual(48)
     }
+  })
+
+  test('a flagged stop is marked on the ROUTE LIST, before the crew taps in', async ({ page }) => {
+    // TURF-028 (c). The driver plans the night from this list at 03:40, so a flag that only appears
+    // after arrival has already lost the chance to change the drive order. Asserted through the
+    // ACCESSIBLE NAME rather than the icon, which is the only carrier a screen reader gets and the one
+    // that must not regress — the glyph is decoration on top of it.
+    await page.goto(FIELD_URL)
+
+    const upNext = page.getByRole('navigation', { name: /Up next/i })
+    await expect(upNext).toBeVisible()
+
+    // 100 Ridgeline Commons Dr is scheduled and carries a gate code in the seed.
+    await expect(upNext.getByRole('link', { name: /access code needed/i }).first()).toBeVisible()
+  })
+
+  test('flags are suppressed on a stop that is already closed out', async ({ page }) => {
+    // A finished row is HISTORY, not an instruction. 1418 Kestrel Ridge Ln carries both a gate code and a
+    // dog and is `complete` on today's seeded route, so it is the case that proves the suppression
+    // rather than merely the absence of flags.
+    await page.goto(FIELD_URL)
+
+    // Ridgeway is stop 1 and "Up next" only carries the stops ahead of the crew, so the closed-out row
+    // is reachable only through the Route sheet. The toggle is a client island: awaiting the sheet
+    // rather than the click is what makes this deterministic under parallel load — a bare click can
+    // land before hydration and silently do nothing, which is how this failed in a full run while
+    // passing in isolation.
+    await page.getByRole('button', { name: /^Route$/ }).click()
+    const sheet = page.getByRole('navigation', { name: /All stops today/i })
+    await expect(sheet).toBeVisible()
+
+    const closedOut = sheet.getByRole('link', { name: /1418 Kestrel Ridge Ln/i })
+    await expect(closedOut).toBeVisible()
+    await expect(closedOut).not.toHaveAccessibleName(/access code needed|animal on site/i)
   })
 
   test('Navigate is a 64px target, matching Complete', async ({ page }) => {

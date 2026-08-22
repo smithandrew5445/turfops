@@ -36,6 +36,13 @@
       "when": 1787364556178,
       "tag": "0004_customer_invoice_delivery_default_must_satisfy_its_own_check",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1787411881194,
+      "tag": "0005_no_salt_carries_what_is_permitted_instead",
+      "breakpoints": true
     }
   ]
 }
