@@ -26,6 +26,12 @@ const NOT_PURGEABLE: Readonly<Record<string, string>> = {
   sessions: 'pruned by expiry, not by seeded id',
   verifications: 'swept by Better Auth itself',
   rate_limits: 'transient counters; deleting them would reset the sign-in throttle',
+  // Slice 3. The seed writes no article images yet, and `purgeStrangers` refuses an empty seeded-id
+  // list because `not in ()` deletes every row — so listing this in PURGE_ORDER would throw and take
+  // the whole reset with it. It cascades from `info_articles`, so a visitor's image on a visitor's
+  // article is already removed. **Move it to PURGE_ORDER when the upload path ships and the seed owns
+  // at least one image**; until then an image attached to a SEEDED article would survive a reset.
+  info_article_images: 'cascades from info_articles; seed owns none, and an empty id list is refused',
 }
 
 /**

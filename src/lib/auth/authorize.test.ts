@@ -157,6 +157,9 @@ const CREW_ALLOWED: readonly Permission[] = [
   'property:read:for_assigned_visit',
   'photo:write',
   'photo:read:for_assigned_visit',
+  // Slice 3, and the first crew grant not scoped to today's assigned work: the shop binder is content,
+  // not a dispatched row, so there is nothing to scope it by. `info:write` stays office-only.
+  'info:read',
 ]
 
 describe('authorizePermission — every permission, both roles, including denials', () => {

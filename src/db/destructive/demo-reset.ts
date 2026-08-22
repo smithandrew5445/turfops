@@ -5,11 +5,13 @@ import type { db } from '@/db/client'
 import { crews } from '@/db/schema/crews'
 import { customers } from '@/db/schema/customers'
 import { crewEquipmentAssignments, equipment } from '@/db/schema/equipment'
+import { infoArticles, infoCategories } from '@/db/schema/info'
 import { photos } from '@/db/schema/photos'
 import { properties } from '@/db/schema/properties'
 import { visitCrewAssists, visitStatusEvents, visits } from '@/db/schema/visits'
 import { assistRows, customerRows, photoRows, propertyRows, statusEventRows, visitRows } from '@/db/seed/data'
 import { assignmentRows, equipmentRows } from '@/db/seed/equipment'
+import { infoArticleRows, infoCategoryRows } from '@/db/seed/info'
 
 import { PURGE_ORDER } from './seeded-ids'
 
@@ -88,6 +90,15 @@ export async function resetDemoDatabase(writer: Writer): Promise<ResetReport> {
     ['photos', photos, photoRows],
     ['equipment', equipment, equipmentRows],
     ['crew_equipment_assignments', crewEquipmentAssignments, withCrewIds(assignmentRows, crewIds, (row) => row.crew)],
+    // Slice 3, parents before children — the reverse of the purge order, because a restore INSERTS and
+    // an article's `category_id` FK is `restrict`.
+    //
+    // MISSING THESE WAS A REAL BUG, caught by reset-testing rather than by a unit test: the purge alone
+    // removed a visitor's invented category but left a DEFACED ARTICLE TITLE in place. That is exactly
+    // the asymmetry this two-phase reset exists for — a delete cannot repair a row the seed owns and a
+    // visitor edited, and the shop binder is now one of the most editable surfaces on the demo.
+    ['info_categories', infoCategories, infoCategoryRows],
+    ['info_articles', infoArticles, infoArticleRows],
   ]
 
   for (const [name, table, rows] of restoreOrder) {

@@ -75,6 +75,14 @@ export const PERMISSIONS = [
   'equipment:read:list',
   'equipment:write',
 
+  // The information section — shop processes and tutorials (Slice 3).
+  //
+  // `info:read` is the FIRST crew read permission that is not scoped to today's assigned work, and
+  // that is correct rather than an oversight: the binder is shop content, not a row the crew has been
+  // dispatched to. There is nothing to scope it by.
+  'info:read',
+  'info:write',
+
   // Administration
   'division:write',
   'user:manage',
@@ -95,6 +103,10 @@ const CREW_PERMISSIONS: readonly Permission[] = [
   'property:read:for_assigned_visit',
   'photo:write',
   'photo:read:for_assigned_visit',
+  // Read the shop binder. Authoring is office-only — a crew member writing a shop procedure on a
+  // phone in a truck is not a use case anyone asked for, and `info:write` in crew hands is a
+  // stored-content write path onto every other crew's tablet.
+  'info:read',
 ] as const
 
 // Office is the owner/operator of a single-tenant business: full access by design
@@ -163,6 +175,11 @@ export const CREW_FORBIDDEN_PERMISSIONS: readonly Permission[] = [
   'equipment:write',
   'photo:read:all',
   'photo:moderate',
+  // Authoring the shop binder is office-only. Note that `info:READ` is deliberately granted to crew —
+  // it is the one crew read that is not row-scoped, because shop content has no row to scope by.
+  // Writing is the opposite: it is a stored-content path onto every other crew's tablet, and it is
+  // where an article carrying pricing would be authored.
+  'info:write',
   'division:write',
   'user:manage',
 ] as const

@@ -43,6 +43,13 @@
       "when": 1787411881194,
       "tag": "0005_no_salt_carries_what_is_permitted_instead",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1787426055089,
+      "tag": "0006_slice3_information_section",
+      "breakpoints": true
     }
   ]
 }

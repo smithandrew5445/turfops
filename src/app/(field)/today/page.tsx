@@ -1,4 +1,4 @@
-import { CalendarCheck, LockKeyhole, Smartphone } from 'lucide-react'
+import { BookOpen, CalendarCheck, LockKeyhole, Smartphone } from 'lucide-react'
 import { CachedRouteNotice } from '@/components/field/cached-route-notice'
 import { CurrentJobCard } from '@/components/field/current-job-card'
 import { FieldCacheRegistrar } from '@/components/field/field-cache-registrar'
@@ -16,6 +16,7 @@ import { StandingNotesPanel } from '@/components/shared/standing-notes-panel'
 import { EmptyState } from '@/components/ui/empty-state'
 import { LinkButton } from '@/components/ui/button'
 import { requirePermission } from '@/auth/guard'
+import { hasVisibleInfoArticles } from '@/db/queries/info'
 import { getTodayForCrew } from '@/db/queries/visits'
 
 // TODAY — the crew screen (TURF-007).
@@ -91,7 +92,12 @@ export default async function TodayPage() {
   // fileStore is deliberately omitted: without object storage configured the last-visit photos
   // are absent rather than the whole route failing. A crew can work a stop without last week's
   // pictures; they cannot work one from an error page.
-  const day = await getTodayForCrew({ role: auth.data.role, scope: auth.data.scope })
+  // Both reads in parallel: the binder check is independent of the route, and serialising them would
+  // add a round trip to the screen a crew opens fifteen times a day.
+  const [day, hasInfo] = await Promise.all([
+    getTodayForCrew({ role: auth.data.role, scope: auth.data.scope }),
+    hasVisibleInfoArticles({ role: auth.data.role }),
+  ])
 
   const upcoming = day.route.filter((stop) => stop.sequence > day.sequence)
   const current = day.currentVisit
@@ -176,6 +182,25 @@ export default async function TodayPage() {
               <Smartphone aria-hidden="true" className="size-5" />
               Property
             </LinkButton>
+          ) : null}
+
+          {/* THE ONLY WAY INTO THE SHOP BINDER FROM A TABLET (Slice 3), and without it the whole slice
+              is unreachable by a human — the trap the roadmap records twice already.
+              RENDERED ONLY WHEN THERE IS SOMETHING TO READ: a link to an empty binder is worse than no
+              link, because a crew taps it once, finds nothing, and does not tap it again the week the
+              lockdown procedure is finally written.
+              A plain <a>, not <Link>, for the reason /today/info documents: a soft navigation fetches an
+              RSC payload, which the service worker refuses to cache, so a Link would fail offline
+              against a document sitting in CacheStorage. */}
+          {hasInfo ? (
+            // eslint-disable-next-line @next/next/no-html-link-for-pages
+            <a
+              href="/today/info"
+              className="inline-flex min-h-touch items-center gap-2 rounded-md border border-hairline bg-surface px-3 text-sm font-semibold text-ink"
+            >
+              <BookOpen aria-hidden="true" className="size-5" />
+              Shop info
+            </a>
           ) : null}
         </div>
       </header>

@@ -66,6 +66,10 @@ const EXPECTED_CREW_GRANTS: readonly Permission[] = [
   'property:read:for_assigned_visit',
   'photo:write',
   'photo:read:for_assigned_visit',
+  // Slice 3. The seventh crew grant, and the first that is NOT scoped to today's assigned work —
+  // deliberately, because the shop binder is content rather than a dispatched row and there is
+  // nothing to scope it by. `info:write` is on the forbidden list.
+  'info:read',
 ]
 
 describe('permission matrix — every role against every permission', () => {

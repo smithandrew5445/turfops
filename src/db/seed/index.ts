@@ -8,6 +8,7 @@ import { crews } from '@/db/schema/crews'
 import { customers } from '@/db/schema/customers'
 import { divisions } from '@/db/schema/divisions'
 import { crewEquipmentAssignments, equipment } from '@/db/schema/equipment'
+import { infoArticles, infoCategories } from '@/db/schema/info'
 import { photos } from '@/db/schema/photos'
 import { properties } from '@/db/schema/properties'
 import { visitCrewAssists, visitStatusEvents, visits } from '@/db/schema/visits'
@@ -22,6 +23,7 @@ import {
   visitRows,
 } from './data'
 import { assignmentRows, equipmentRows } from './equipment'
+import { infoArticleRows, infoCategoryRows } from './info'
 
 // TURF-012 — demo seed. Run with `npm run db:seed` against an already-migrated database.
 //
@@ -237,6 +239,10 @@ async function seed(writer: Pick<typeof db, 'insert'>): Promise<void> {
       withCrewIds(assignmentRows, crewIds, (row) => row.crew),
     ),
   ])
+
+  // Slice 3. Categories before articles — the FK is `restrict` and articles reference them.
+  counts.push(['info_categories', await upsert(writer, infoCategories, infoCategoryRows)])
+  counts.push(['info_articles', await upsert(writer, infoArticles, infoArticleRows)])
 
   for (const [table, count] of counts) {
     process.stdout.write(`  ${table.padEnd(20)} ${String(count).padStart(4)} rows\n`)

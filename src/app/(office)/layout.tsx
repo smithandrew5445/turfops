@@ -22,6 +22,9 @@ const NAV = [
   { href: '/today', label: 'Today' },
   { href: '/schedule', label: 'Schedule' },
   { href: '/customers', label: 'Customers' },
+  // Slice 3. Live, unlike the four dead links below it — /schedule, /quotes, /invoices and /settings
+  // are still placeholders, and adding a fifth dead one would have been worse than adding none.
+  { href: '/info', label: 'Info' },
   { href: '/quotes', label: 'Quotes' },
   { href: '/invoices', label: 'Invoices' },
   { href: '/settings', label: 'Settings' },
