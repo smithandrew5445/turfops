@@ -25,11 +25,11 @@ equipment record has readers and write paths. What that means concretely:
 
 | Area | State |
 |---|---|
-| Schema | Customers, properties, divisions, crews, visits, photos, equipment, crew-equipment assignments, auth tables. Six migrations in `drizzle/`, `0000_slice1_core_schema.sql` through `0005_no_salt_carries_what_is_permitted_instead.sql`. `drizzle-kit check` reports no drift. |
-| Domain logic | Visit status transitions, money, date/time, `Result` — 1352 unit tests in 42 files, passing. |
+| Schema | Customers, properties, divisions, crews, visits, photos, equipment, crew-equipment assignments, auth tables. Eight migrations in `drizzle/`, `0000_slice1_core_schema.sql` through `0007_striped_gunslinger.sql` (crew size, TURF-020). `drizzle-kit check` reports no drift. |
+| Domain logic | Visit status transitions, money, date/time, `Result` — 1394 unit tests in 43 files, plus 36 integration tests against real Postgres and object storage. |
 | Authorization | Role model, permissions, guards, route policy: **written and tested.** |
 | Authentication | **Wired.** Better Auth, email + password, real sessions. Both demo logins work. |
-| Screens | 17 pages and 3 route handlers. Landing, sign-in, the crew day route, the office day board, and full list/create/edit paths for customers, properties and equipment. Every app screen reads real queries. |
+| Screens | 24 pages and 3 route handlers. Landing, sign-in, the crew day route, the office day board, and full list/create/edit paths for customers, properties and equipment. Every app screen reads real queries. |
 | Equipment (Slice 2) | **Has readers.** `/equipment`, `/equipment/new`, `/equipment/[id]/edit`, and an assignment history at `/equipment/[id]/assignments` (TURF-032, TURF-033). |
 | Write paths | Crew Complete/Skip persists through a durable offline outbox and survives a reload (TURF-013). `createVisit` has a route (`/properties/[id]/visits/new`) and the office crew-note edit persists through `updateCrewNotes`. |
 | Photo upload | **Built** (TURF-022). `uploadVisitPhoto` behind a multipart route handler at `/api/photos`, resized and re-encoded through the `ImageTranscoder` adapter (sharp). |
@@ -39,7 +39,7 @@ equipment record has readers and write paths. What that means concretely:
 
 ### Scope, stated plainly
 
-There are **20 routable files under `src/app`** — 17 pages and 3 route handlers:
+There are **27 routable files under `src/app`** — 24 pages and 3 route handlers:
 
 | Route | What it is |
 |---|---|
@@ -51,6 +51,8 @@ There are **20 routable files under `src/app`** — 17 pages and 3 route handler
 | `/properties/[id]/visits/new` | Book a one-off job (TURF-008) |
 | `/customers`, `/customers/new`, `/customers/[id]`, `/customers/[id]/edit` | The billing entity (TURF-009) |
 | `/equipment`, `/equipment/new`, `/equipment/[id]/edit`, `/equipment/[id]/assignments` | The fleet record and its assignment history |
+| `/info`, `/info/new`, `/info/categories`, `/info/[slug]`, `/info/[slug]/edit` | The information section, office-authored (Slice 3) |
+| `/today/info`, `/today/info/[slug]` | The same articles, crew-facing and offline-readable |
 | `/api/auth/[...all]` | Better Auth, which guards itself |
 | `/api/photos` | Multipart photo upload (TURF-022) |
 | `/api/cron/reset-demo` | The authenticated nightly demo reset (TURF-036) |
@@ -275,7 +277,7 @@ npm run typecheck      # tsc --noEmit
 npm run lint           # eslint (flat config, native to Next 16)
 npm test               # vitest run — 1391 unit tests in 43 files, ~2s
 npm run test:watch     # vitest in watch mode
-npm run test:db        # vitest against REAL Postgres — 23 integration tests
+npm run test:db        # vitest against REAL Postgres + object storage — 36 integration tests
 npm run test:e2e       # playwright; starts `npm run dev` itself if needed
 ```
 
@@ -307,6 +309,16 @@ It is a separate config (`vitest.integration.config.mts`) rather than a second `
 purpose: the unit suite runs in ~2s and that speed is why it gets run on every change. This suite
 creates a database and replays every migration — folding it in would make the fast loop slow, and a
 slow loop is one people stop running.
+
+It also carries **one test that is not about the database at all**: a real round-trip against the
+configured object storage bucket — write, sign a URL, fetch it over HTTP, compare the bytes, delete.
+It lives here because it answers the same kind of question (will the external system actually accept
+this?) and because every failure mode is *silent* in the running app: `/api/photos` falls back to a
+per-request in-memory store when `S3_ENDPOINT` is empty, and the property page drops photo URLs it
+cannot sign. Both degradations are deliberate, and both mean a wrong secret, a token scoped to the
+wrong bucket, and a typo'd endpoint all present identically as "photos never appear" — discovered
+long after upload, against a liability record where a missing photo reads as lost evidence. The test
+skips when `S3_*` is unset, since storage-less is a supported state.
 
 Mechanics: it creates its own scratch database (`turfops_integration_scratch`), replays all
 migrations from empty — **which is a migration test in its own right**, since `drizzle-kit check`
