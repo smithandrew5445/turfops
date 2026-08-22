@@ -146,8 +146,23 @@ test.describe('office assignment history', () => {
   // Before AND after: a crashed previous run must not leave a span that trips the one-open-row index
   // here, and this run must not leave one for the next. No snapshot is taken — ownership is decided by
   // the machine name, which is worker-independent (see `cleanUp`).
-  test.beforeAll(cleanUp)
-  test.afterAll(cleanUp)
+  //
+  // GUARDED BY VIEWPORT, for the reason TURF-039 documents in equipment.spec.ts. `test.skip` above is
+  // evaluated PER TEST and does NOT skip these hooks, so without the guard the `field-mobile` project —
+  // which skips every test in this describe — still runs a prefix-wide delete CONCURRENTLY with the
+  // office project's tests, removing rows they are mid-way through asserting on. `mode: 'serial'` does
+  // not help: it orders tests within a project, and these are two projects.
+  //
+  // That bug cost three days and three wrong diagnoses in equipment.spec.ts. This spec had the
+  // identical shape and was fixed pre-emptively rather than waiting for it to surface.
+  test.beforeAll(async ({}, testInfo) => {
+    if (testInfo.project.name !== 'office-desktop') return
+    await cleanUp()
+  })
+  test.afterAll(async ({}, testInfo) => {
+    if (testInfo.project.name !== 'office-desktop') return
+    await cleanUp()
+  })
 
   test('shows the seeded 52" Toro history, including the 5/31 boundary the comparison rests on', async ({
     page,

@@ -74,9 +74,19 @@ were testing. Every one of those is a first impression, and the app's own README
 
 ## Acceptance criteria
 
-- [ ] **The demo deployment's database is not the business's database.** Two connection strings,
+- [x] **The demo deployment's database is not the business's database.** Two connection strings,
       stated explicitly in the README's deployment section. This is the one criterion that makes
       the rest optional rather than load-bearing
+      **Done 2026-08-22.** `turfops_demo` now exists — created and migrated **through drizzle-kit**
+      rather than by replaying SQL by hand, so its migration ledger carries all six entries and a
+      future `db:migrate` will not replay from empty. 15 tables, 49 check constraints, seeded to the
+      exact demo counts. Until today the guard was enforcing a separation that nothing had tested:
+      the reset had only ever run against a temporary `pg_dump` copy.
+      Proven end to end on the real demo database, both halves: an invented customer row was purged
+      **and** the standing notes on 1418 Kestrel Ridge Ln, overwritten with `'defaced by a visitor'`, were
+      restored verbatim. A delete alone could not have repaired the second one.
+      `.env.example` now states the requirement at `DATABASE_URL` itself, where someone configuring a
+      deployment will actually read it, rather than only in prose.
 - [ ] A demo-mode boundary, chosen deliberately between: (a) write-denial for the demo account
       outside an allow-list of screens, or (b) a scheduled truncate-and-reseed on a known cadence,
       or (c) both. Whichever is chosen, the *reasoning* is recorded — (a) makes the demo
@@ -88,9 +98,19 @@ were testing. Every one of those is a first impression, and the app's own README
       deliberately cannot. That is a **new, separate, clearly-named destructive path** — never a
       change to `src/db/seed/index.ts`'s non-deleting behaviour, which is correct for the owner's
       real database
-- [ ] The destructive path refuses to run against a database whose name is not on an allow-list.
+- [x] The destructive path refuses to run against a database whose name is not on an allow-list.
       The failure mode of getting this wrong is dropping the owner's data (same guard TURF-034
       needs for its scratch database — build it once, share it)
+      **Verified over HTTP 2026-08-22, which had never been done.** Every authorization branch of the
+      cron route behaves: `GET` → 405 (only `POST` is exported), no header → 404, wrong secret → 404,
+      and the **placeholder** secret → 404 as well, so an unconfigured destructive endpoint is
+      unreachable rather than unprotected.
+      **The case that matters: a fully authorized reset aimed at `turfops` refused.** With a real
+      generated secret the request authenticated, reached the guard, and returned the refusal naming
+      both the database and the fix; live counts afterwards were unchanged (71/10/16/14). The last
+      line of defence holds when the caller is legitimate and the only thing wrong is the connection
+      string — the 1am misconfiguration the no-override rule exists for. The generated secret was
+      reverted to the placeholder immediately after.
 - [ ] `README.md` states plainly what `npm run db:seed` does and does not do. It currently
       describes it accurately as "idempotent" and never claims to be a reset — so this is
       addition, not correction: say explicitly that it restores seeded rows and removes nothing,

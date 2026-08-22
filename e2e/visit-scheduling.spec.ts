@@ -196,8 +196,19 @@ test.describe('office visit scheduling', () => {
 
   // Before AND after: a crashed previous run must not leave a row that skews this one, and this run
   // must not leave one for the next.
-  test.beforeAll(sweepStaleTestVisits)
-  test.afterAll(deleteTestVisits)
+  //
+  // GUARDED BY PROJECT (TURF-039). `test.skip` above is evaluated PER TEST and does NOT skip these
+  // hooks, so without the guard the `field-mobile` project — which skips every test here — still fires
+  // a prefix-wide delete CONCURRENTLY with this project's tests, removing rows they are mid-way through
+  // asserting on. `mode: 'serial'` orders tests within a project; these are two projects.
+  test.beforeAll(async ({}, testInfo) => {
+    if (testInfo.project.name !== 'office-desktop') return
+    await sweepStaleTestVisits()
+  })
+  test.afterAll(async ({}, testInfo) => {
+    if (testInfo.project.name !== 'office-desktop') return
+    await deleteTestVisits()
+  })
 
   test('books a one-off job through the form and sees it in the activity thread', async ({
     page,

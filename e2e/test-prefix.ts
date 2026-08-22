@@ -24,6 +24,39 @@
 // The prefix is long and obviously synthetic so it can never collide with a name an operator would
 // type over the radio ("Truck 3", "the 52 stander").
 
+// ─────────────────────────────────────────────────────────────────────────────
+// IF YOU ADD A `beforeAll` / `afterAll` THAT DELETES BY PREFIX, GUARD IT BY PROJECT.
+//
+// This is the second, worse half of the same lesson, and it cost three days and three wrong
+// diagnoses (TURF-039). `test.skip(...)` on a describe is evaluated PER TEST, at run time — it does
+// NOT skip the hooks. So a project that skips every test in a describe still runs its `beforeAll`
+// and `afterAll`, and a prefix-wide `delete` there fires CONCURRENTLY with the project that IS
+// running those tests, removing rows mid-assertion.
+//
+// `test.describe.configure({ mode: 'serial' })` does not help: it orders tests WITHIN a project, and
+// this is two projects. Neither does giving the suite its own database — the contention is the suite
+// against itself, not against the app.
+//
+// The shape that failed, and the fix:
+//
+//     test.skip(({ viewport }) => (viewport?.width ?? 0) < 1000, '…desktop-only')
+//     test.beforeAll(deleteTestMachines)                         // ← runs in field-mobile too
+//
+//     test.beforeAll(async ({}, testInfo) => {                   // ← the fix
+//       if (testInfo.project.name !== 'office-desktop') return
+//       await deleteTestMachines()
+//     })
+//
+// Keyed on the project NAME, not the viewport: "office-desktop owns these rows" is the actual rule
+// and the viewport is only a proxy for it. `testInfo` is reachable in a hook where the describe-level
+// skip callback receives only fixtures. Every spec in this directory that mutates shared state now
+// follows this idiom — equipment, crew-assignments, customers, visit-scheduling, board and photos.
+//
+// The symptom to recognise: a test that passes alone and in `--workers=1`, fails ~50% in a full
+// parallel run, and fails in a way that looks like the FEATURE is broken rather than the fixture.
+// Suspect shared state before you touch the assertion or its timeout.
+// ─────────────────────────────────────────────────────────────────────────────
+
 /** The one prefix. Every e2e-created row's name starts with this, and every fleet count excludes it. */
 export const E2E_PREFIX = 'E2E-'
 

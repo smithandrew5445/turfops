@@ -17,6 +17,29 @@ try {
 const PORT = 3000
 const BASE_URL = process.env.E2E_BASE_URL ?? `http://localhost:${PORT}`
 
+// THE SUITE WRITES, SO IT SHOULD NOT WRITE TO THE BUSINESS DATABASE (TURF-039).
+//
+// Every writing spec contends with every other one plus whatever the dev server is doing, all in one
+// database. The `E2E-` prefix scheme (e2e/test-prefix.ts) makes those rows DISTINGUISHABLE; it does
+// not make them ISOLATED, and the difference showed up as the equipment duplicate-name test failing
+// roughly half of all parallel runs while passing 103/103 under `--workers=1`.
+//
+// `E2E_DATABASE_URL` points the suite AND the dev server it starts at `turfops_demo` instead. Opt-in
+// rather than defaulted, deliberately: silently redirecting the database out from under someone
+// debugging against their own data is worse than a flag they have to set, and a wrong default here
+// writes test rows into the owner's records.
+//
+// Not a hardcoded name: the same variable serves CI, where the disposable database has whatever name
+// the runner gave it. The destructive guard still refuses anything not recognised as disposable
+// (src/db/destructive/allowed-database.ts), so a typo cannot aim the suite's cleanup at `turfops`.
+const E2E_DATABASE_URL = process.env.E2E_DATABASE_URL
+if (E2E_DATABASE_URL !== undefined && E2E_DATABASE_URL !== '') {
+  // Set on this process so the specs' own `connect()` helpers pick it up, and passed to the dev
+  // server below so the app under test reads the same rows the specs are asserting about. Those two
+  // disagreeing would be worse than the race it fixes.
+  process.env.DATABASE_URL = E2E_DATABASE_URL
+}
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -66,7 +89,13 @@ export default defineConfig({
     : {
         command: 'npm run dev',
         url: BASE_URL,
-        reuseExistingServer: !process.env.CI,
+        // `reuseExistingServer` and `E2E_DATABASE_URL` INTERACT, and the interaction is a trap worth
+        // naming: an already-running dev server is on whatever database ITS environment gave it, so
+        // reusing one while the specs read `turfops_demo` would have the app and the assertions
+        // looking at different rows. When redirecting the database, do not reuse — start a server
+        // that inherits the override below.
+        reuseExistingServer: !process.env.CI && E2E_DATABASE_URL === undefined,
         timeout: 120_000,
+        env: E2E_DATABASE_URL === undefined ? undefined : { DATABASE_URL: E2E_DATABASE_URL },
       },
 })

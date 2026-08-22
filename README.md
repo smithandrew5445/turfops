@@ -20,28 +20,43 @@ Not for sale. No multi-tenancy, no billing/subscription system, no white-labelin
 
 ## Current status — honest version
 
-Slice 1's spine (property record + visit tracking) is **sound but not complete**. What that
-means concretely:
+Slice 1's spine (property record + visit tracking) is built end to end, and Slice 2's
+equipment record has readers and write paths. What that means concretely:
 
 | Area | State |
 |---|---|
-| Schema | Customers, properties, divisions, visits, photos, auth tables. Three migrations in `drizzle/`, starting with `0000_slice1_core_schema.sql`. `drizzle-kit check` reports no drift. |
-| Domain logic | Visit status transitions, money, date/time, `Result` — 790 unit tests in 21 files, passing. |
+| Schema | Customers, properties, divisions, crews, visits, photos, equipment, crew-equipment assignments, auth tables. Six migrations in `drizzle/`, `0000_slice1_core_schema.sql` through `0005_no_salt_carries_what_is_permitted_instead.sql`. `drizzle-kit check` reports no drift. |
+| Domain logic | Visit status transitions, money, date/time, `Result` — 1352 unit tests in 42 files, passing. |
 | Authorization | Role model, permissions, guards, route policy: **written and tested.** |
 | Authentication | **Wired.** Better Auth, email + password, real sessions. Both demo logins work. |
-| Screens | Five routes exist: `/` (landing), `/sign-in`, `/today`, `/properties`, `/properties/[id]`. Every app screen reads real queries. |
-| Equipment (Slice 2) | Schema, migration and seed rows only. **No route, query or action touches the equipment tables** — the fleet list is unbuilt (TURF-032, TURF-033). |
-| Write paths | **Thin but real.** Crew Complete/Skip persists through a durable offline outbox and survives a reload (TURF-013). `createVisit` still has zero callers, and the office crew-note edit does not persist (TURF-023). |
-| Adapters | Geocoder (US Census), storage (S3-compatible), notifier (email + push). No weather adapter yet. |
-| Seed data | **Built and working** (`src/db/seed/`, `npm run db:seed`). |
+| Screens | 17 pages and 3 route handlers. Landing, sign-in, the crew day route, the office day board, and full list/create/edit paths for customers, properties and equipment. Every app screen reads real queries. |
+| Equipment (Slice 2) | **Has readers.** `/equipment`, `/equipment/new`, `/equipment/[id]/edit`, and an assignment history at `/equipment/[id]/assignments` (TURF-032, TURF-033). |
+| Write paths | Crew Complete/Skip persists through a durable offline outbox and survives a reload (TURF-013). `createVisit` has a route (`/properties/[id]/visits/new`) and the office crew-note edit persists through `updateCrewNotes`. |
+| Photo upload | **Built** (TURF-022). `uploadVisitPhoto` behind a multipart route handler at `/api/photos`, resized and re-encoded through the `ImageTranscoder` adapter (sharp). |
+| Offline shell | **Built** (TURF-027). A hand-written `public/sw.js`, registered from `/today` only, so the crew screen boots with the radio off. |
+| Adapters | Geocoder (US Census, called from `createProperty`), storage (S3-compatible, hand-signed SigV4) plus an image transcoder (sharp). The `Notifier` interface and its email/push channel split exist; no real email transport is wired yet (TURF-019). No weather adapter yet. |
+| Seed data | **Built and working** (`src/db/seed/`, `npm run db:seed`), with a separate destructive reset (`npm run db:reset-demo`). |
 
 ### Scope, stated plainly
 
-The app has exactly **five** routes: `/`, `/sign-in`, `/today`, `/properties`,
-`/properties/[id]`. There is no `/customers` list or detail route, no property create/edit route,
-no equipment route, no photo upload pipeline (TURF-022), and no service worker (TURF-027).
-`createVisit` is written and validated but nothing calls it, so the property record's "Add job"
-button is a dead end. TURF-023 is the audit record of those gaps.
+There are **20 routable files under `src/app`** — 17 pages and 3 route handlers:
+
+| Route | What it is |
+|---|---|
+| `/` | Landing page, reachable signed out |
+| `/sign-in` | Real sign-in, either demo account |
+| `/today` | Crew day route (mobile) |
+| `/board` | Office day board, the office role's home |
+| `/properties`, `/properties/new`, `/properties/[id]`, `/properties/[id]/edit` | Office master address list and the property record |
+| `/properties/[id]/visits/new` | Book a one-off job (TURF-008) |
+| `/customers`, `/customers/new`, `/customers/[id]`, `/customers/[id]/edit` | The billing entity (TURF-009) |
+| `/equipment`, `/equipment/new`, `/equipment/[id]/edit`, `/equipment/[id]/assignments` | The fleet record and its assignment history |
+| `/api/auth/[...all]` | Better Auth, which guards itself |
+| `/api/photos` | Multipart photo upload (TURF-022) |
+| `/api/cron/reset-demo` | The authenticated nightly demo reset (TURF-036) |
+
+What is still missing is named in the roadmap rather than here: no weather adapter, no
+invoicing, no snow-event capture, and password reset is off (TURF-019).
 
 **Nothing is deployed anywhere.** Everything above is verified locally against real Postgres.
 
@@ -50,8 +65,10 @@ honest status, because it is the first unauthenticated screen anyone sees. It is
 public in `src/lib/auth/route-policy.ts`, so a signed-out visitor reaches it instead of being
 redirected to `/sign-in?next=/`.
 
-`/today` is also a deliberate substitution for the `/field/visits/[id]` route TURF-007
-specified — a crew works a day, not a URL — and TURF-023 records it.
+`/today` is a deliberate substitution for the `/field/visits/[id]` route TURF-007
+specified — a crew works a day, not a URL — and TURF-023 records it. `/board` is the office
+counterpart and the office role's post-sign-in home, named `/board` rather than `/dashboard`
+because "dashboard" names a genre of screen rather than a job.
 
 **Authentication is wired.** `src/instrumentation.ts` replaces `denyAllSessionProvider` with
 the Better Auth-backed provider once per server instance, before the first request. Until that
@@ -76,9 +93,11 @@ Password reset is still off, because it needs an email sender the `Notifier` ada
 wired to (TURF-019). The sign-in page says so rather than offering a link that silently sends
 nothing.
 
-**No screenshot here yet.** The screens do render on real seeded data now, so this is a gap in
-the README rather than a gap in the app. The clickable HTML wireframes in `wireframes/` are the
-visual artifact that exists in the meantime — open `wireframes/index.html` in a browser.
+**No screenshot here yet.** The screens render on real seeded data, so this is a gap in the
+README rather than a gap in the app. The clickable HTML wireframes in `wireframes/` are the
+visual artifact that exists in the meantime — open `wireframes/index.html` in a browser. They
+run ahead of the code: several, including the invoicing and quote screens, have no route behind
+them yet.
 
 ## Stack
 
@@ -89,6 +108,12 @@ object storage.
 **Next 16, not 15.** Upgraded to clear three high-severity CVEs in sharp/libvips whose only
 fix was the major bump. `eslint-config-next` ships native flat config on 16 and must not be
 wrapped in `FlatCompat`.
+
+Image resizing goes through `sharp`, which arrives as Next's own dependency rather than a direct
+one. It is reached from exactly one file (`src/adapters/storage/sharp-transcoder.ts`) behind the
+`ImageTranscoder` interface, and via a dynamic `import()` — a static import of a native binding
+would be resolved by anything that transitively imports the upload action, including the tests
+that use the fake. S3 request signing is hand-written SigV4 rather than `@aws-sdk/client-s3`.
 
 One Next.js app, one `package.json` — not a monorepo (ADR-0001). Layering is
 one-directional:
@@ -125,9 +150,11 @@ fails without one:
 openssl rand -base64 32
 ```
 
-Geocoding (US Census) and weather (NWS/NOAA) need **no credentials** — that is why they were
-chosen (ADR-0007, ADR-0008). S3 storage credentials are only needed once photo upload is
-exercised.
+Geocoding (US Census) needs **no credentials**, and neither will weather (NWS/NOAA) when it is
+built — that is why both were chosen (ADR-0007, ADR-0008). S3 storage credentials are optional: with `S3_*` unset, photo
+upload falls back to the in-memory fake file store, so the pipeline is exercisable without an
+account. The fake is per-request and therefore forgets: the photo row is written, the object is
+not durable, and the page renders a photo with no URL. Durable uploads need real credentials.
 
 `BUSINESS_TIME_ZONE` defaults to `America/New_York` and is read only by
 `src/lib/datetime.ts`. Every date and time in the app renders in that zone rather than the
@@ -138,6 +165,8 @@ viewer's (ADR-0010).
 ```bash
 npm run db:seed        # tsx src/db/seed/index.ts — run after db:migrate
 ```
+
+It reads `.env` itself (`--env-file-if-exists`), so it needs no exported `DATABASE_URL`.
 
 The dataset is **idempotent** — deterministic UUIDs from `src/db/seed/ids.ts` mean re-running
 upserts rather than duplicating, and it never deletes, so a row you created by hand survives a
@@ -160,18 +189,51 @@ re-seed. Verified across three consecutive runs against real Postgres.
 > (`src/db/destructive/allowed-database.ts`). The business database is deliberately not on that
 > list and there is no override flag. See `docs/security-baseline.md` § 4a and TURF-036.
 
-What it loads: 3 divisions, 10 customers (one suspended for non-payment, one closed after the
-2025 season), 16 properties, 70 visits, 184 status events, 14 photo rows, 3 cross-crew assists,
-and 2 user accounts.
+### The demo database and the reset
+
+**A separate `turfops_demo` database exists, and `npm run db:reset-demo` works end to end
+against it.** That is the mechanism the two-database rule below rests on, so it is worth stating
+what it actually does rather than what it is meant to do.
+
+It runs in two halves inside one transaction, because a visitor can degrade the demo in two
+different ways and only one of them is a new row:
+
+1. **Purge** — delete every row in a visitor-writable table whose id is not one the seed owns.
+   That is the customer they invented and the visit they booked.
+2. **Restore** — re-upsert the seed's own rows over whatever the visitor left in them. That is
+   the crew note they rewrote and the visit they cancelled. No delete can fix these: the row is
+   supposed to be there, it is the columns that are wrong.
+
+Both halves are verified against real Postgres. A hand-created customer row and defaced crew
+notes on 1418 Kestrel Ridge Ln were each fully repaired by one reset.
+
+Purge before restore, in one transaction, because a purge that committed alone would leave the
+demo emptier than either state.
+
+The name check is the **first statement** in `src/db/destructive/reset-demo.ts`, before the pool
+is touched — `db` is a lazy proxy, so a refused run opens no connection at all. Pointed at
+`turfops` the script exits non-zero having connected to nothing; pointed at `turfops_demo` it
+runs. Both directions are exercised, not assumed.
+
+**The demo deployment must point `DATABASE_URL` at `turfops_demo`.** Pointed at the business
+database, the nightly reset simply never runs — a dirty demo, not lost business data.
+
+What the seed loads: 3 divisions, 2 crews, 10 customers (one suspended for non-payment, one
+inactive after the 2025 season), 16 properties, 71 visits, 185 status events, 14 photo rows,
+3 cross-crew assists, 16 equipment records, 10 crew-equipment assignments, and 2 user accounts.
 
 It is shaped for the demo rather than for volume:
 
-- **"Today" is 2026-08-21** (`TODAY` in `src/db/seed/data.ts`), which carries a full 10-visit
-  route across both crews with exactly one visit `in_progress` — so `/today` shows completed
-  stops, one in flight, and stops still ahead.
+- **"Today" is the server's date in `BUSINESS_TIME_ZONE`**, not a literal (`TODAY` in
+  `src/db/seed/data.ts`). The crew screen reads today from the same clock, so any fixed date
+  would leave `/today` empty within a day. TODAY carries a full route across both crews with
+  exactly one visit `in_progress` — completed stops, one in flight, and stops still ahead. The
+  seed *keys* still spell `2026-08-21`; that is deliberate and must not be "fixed", because every
+  id is a UUIDv5 of its key and renaming one orphans the row it upserts.
 - **One property has 30 visits**, so the property record's "Load earlier activity" pagination
-  is demoable rather than theoretical.
-- Photo rows carry object keys that 404 without real S3 credentials. That is expected.
+  is demoable rather than theoretical — the thread caps at 25.
+- Seeded photo rows carry object keys with no object behind them, so they render as a photo with
+  no URL. That is expected, and it is the same degraded path the fake file store produces.
 
 **Demo credentials live in `src/db/seed/accounts.ts`** — an office user and a crew user
 assigned to "Crew A". They are non-secret by design (`.example` is a reserved TLD, RFC 2606) and
@@ -192,33 +254,39 @@ is no test enforcing the pairing.
 
 - `/` — the landing page, reachable while signed out.
 - `/sign-in` — real sign-in, either demo account.
-- `/today` — field route screen (mobile). 10 stops on the seeded "today", one `in_progress`. Stop 4
-  is the suspended account: the hold renders and **Start** is absent, with no money on the screen.
+- `/today` — field route screen (mobile). A full day of stops on the seeded "today", one
+  `in_progress`. One stop is the suspended account: the hold renders and **Start** is absent, with
+  no money on the screen. Reopens with the radio off, from `public/sw.js`.
+- `/board` — the office day board (desktop), where an office sign-in lands.
 - `/properties` — office master address list (desktop). Colour-coded by crew, two filter axes as
-  plain links, no revenue column. Office only; signed out it redirects to `/sign-in`.
-- `/properties/412-ridgeway` — office property record (desktop).
+  plain links, no revenue column. Office only.
+- `/properties/<id>` — office property record (desktop). **Property URLs are UUIDs**, not slugs;
+  derive them with `propertyId('hollen-ridgeway')` from `src/db/seed/data.ts` rather than typing
+  one, or just click through from `/properties`.
+- `/customers`, `/equipment` — the billing entity and the fleet, both office-only.
 
-Signed out, the two app screens return HTTP 200 with a designed signed-out panel rather than an
-error. That is correct behavior, not a bug: the guards deny before any query runs.
+Signed out, `src/proxy.ts` redirects to `/sign-in?next=<path>` rather than rendering an error.
+That is correct behavior, not a bug: the guards deny before any query runs.
 
 ## Checks
 
 ```bash
 npm run typecheck      # tsc --noEmit
 npm run lint           # eslint (flat config, native to Next 16)
-npm test               # vitest run — 790 unit tests in 21 files
+npm test               # vitest run — 1352 unit tests in 42 files
 npm run test:watch     # vitest in watch mode
 npm run test:e2e       # playwright; starts `npm run dev` itself if needed
 ```
 
-The e2e suite currently reports **37 passed, 19 skipped** — the skips are the cross-project cases
-that only make sense in one of the two viewports, plus one `test.fixme` on activity-thread
-pagination.
+The e2e suite currently reports **103 passed, 0 failed**.
 
-Playwright runs two projects: `office-desktop` (Desktop Chrome) and `field-mobile`
-(Pixel 7) — crew screens are mobile-first, so they get their own project rather than a
-desktop run at a narrow viewport. Set `E2E_BASE_URL` to test an already-running server
-instead of letting Playwright start one.
+Playwright runs four projects: `setup` (signs in through the real form once per role and saves
+the session), `office-desktop` (Desktop Chrome), `field-mobile` (Pixel 7), and `signed-out`.
+Crew screens are mobile-first, so they get their own project rather than a desktop run at a
+narrow viewport. `signed-out` exists because the sign-in page and the denied states must run with
+no `storageState` — inside an authenticated project they would be redirected straight off the page
+under test. Set `E2E_BASE_URL` to test an already-running server instead of letting Playwright
+start one.
 
 Unit tests are colocated (`money.ts` beside `money.test.ts`). End-to-end tests live in
 `e2e/`. Adapters ship a `fake.ts`, so no test hits the network or spends money.
@@ -280,6 +348,9 @@ pointing at different databases.** They are the same code and the same image; on
 | Public demo | `turfops_demo` | `true` | yes |
 | The business | `turfops` | unset | **never — it is refused** |
 
+`turfops_demo` exists and the reset runs against it — see **The demo database and the reset**
+above for what it repairs and how the refusal is enforced.
+
 The reason is the whole of TURF-036: the demo login is printed on a page that is deliberately
 indexed, so **anyone who finds the demo can write to whatever database it is connected to.** That
 is acceptable against a disposable copy and unacceptable against the operating record of a real
@@ -293,7 +364,11 @@ Setting it up:
 createdb turfops_demo
 DATABASE_URL=postgres://…/turfops_demo npm run db:migrate
 DATABASE_URL=postgres://…/turfops_demo npm run db:seed
+DATABASE_URL=postgres://…/turfops_demo npm run db:reset-demo   # verify the reset before trusting it
 ```
+
+`turfops_demo` exists locally and the reset is verified against it in both directions: it repairs
+a database a visitor has written to, and it refuses `turfops` outright.
 
 Then schedule the reset. It is an authenticated route handler, not a platform primitive
 (portability budget rule 3), so the same endpoint works on Vercel Cron in phase 1 and in a VPS
@@ -325,4 +400,4 @@ interface we own. See ADR-0011 and `docs/adapters.md`.
 | `docs/decisions/` | Architecture decision records |
 | `docs/tickets/` | `TURF-<n>` tickets, committed with the code |
 | `docs/case-study.md` | The portfolio write-up |
-| `wireframes/` | Clickable HTML wireframes |
+| `wireframes/` | Clickable HTML wireframes, some ahead of the code |

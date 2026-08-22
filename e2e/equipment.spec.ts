@@ -129,17 +129,39 @@ test.describe('office equipment list', () => {
   // unable to clear a crashed run's leftovers, and those accumulate in the owner's demo. Serial keeps
   // the wipe safe AND keeps it total. This describe is also inherently sequential in spirit: every
   // test reads the same fleet list.
-  // `retries` rides along here for the duplicate-name test — see the block comment above it. Both
-  // settings must be in ONE call: a second `configure` in the same describe replaces this object, and
-  // losing `mode: 'serial'` reintroduces the beforeAll-per-worker bug described above.
-  test.describe.configure({ mode: 'serial', retries: 2 })
+  test.describe.configure({ mode: 'serial' })
 
   test.skip(({ viewport }) => (viewport?.width ?? 0) < 1000, 'the fleet list is desktop-only')
 
   // Before AND after: a crashed previous run must not leave a row that fails this one, and this run
   // must not leave one for the next.
-  test.beforeAll(deleteTestMachines)
-  test.afterAll(deleteTestMachines)
+  //
+  // GUARDED BY PROJECT, AND THIS IS THE FIX FOR THE SUITE'S LONGEST-RUNNING FAILURE (TURF-039).
+  //
+  // `test.skip` above is evaluated PER TEST, at run time — it does not skip the hooks. So the
+  // `field-mobile` project, which skips every test in this describe, still ran `beforeAll` and
+  // `afterAll`, and its prefix-wide `delete from equipment where name like 'E2E-TURF032%'` fired
+  // CONCURRENTLY with the office project's tests. It deleted the machine the duplicate-name test had
+  // just created, so the second submit found nothing to collide with, was accepted, and redirected to
+  // the list — which is exactly the observed failure: the assertion waiting on a form error while
+  // sitting on the equipment list.
+  //
+  // `mode: 'serial'` does not help, because it orders tests WITHIN a project and these are two
+  // projects. Nor did pointing the suite at `turfops_demo`: the contention was never between the suite
+  // and the app, it was the suite against itself.
+  //
+  // Keyed on the PROJECT NAME rather than the viewport, matching photos.spec.ts, which had this right
+  // already. `testInfo` is reachable in a hook where the describe-level skip callback only receives
+  // fixtures — and "office-desktop owns these rows" is the actual rule, where the viewport is a proxy
+  // for it. One idiom across every spec that mutates shared state.
+  test.beforeAll(async ({}, testInfo) => {
+    if (testInfo.project.name !== 'office-desktop') return
+    await deleteTestMachines()
+  })
+  test.afterAll(async ({}, testInfo) => {
+    if (testInfo.project.name !== 'office-desktop') return
+    await deleteTestMachines()
+  })
 
   test('shows the seeded fleet, grouped by kind, with carriers resolved', async ({ page }) => {
     await page.goto('/equipment')
@@ -274,30 +296,24 @@ test.describe('office equipment list', () => {
     await expect(updated).not.toContainText('Truck 1 (F-250)')
   })
 
-  // QUARANTINED, WITH THE DIAGNOSIS RATHER THAN A SHRUG (TURF-039).
+  // THIS TEST WAS THE SUITE'S ONE RECURRING FAILURE, AND THE FIX WAS NOT HERE (TURF-039, resolved).
   //
-  // This is the suite's one recurring failure and it is NOT this assertion's fault. Evidence, all
-  // gathered 2026-08-22 rather than assumed: it passes 3/3 with `--repeat-each=3` in isolation, the
-  // FULL suite passes 103/103 with `--workers=1`, and it fails intermittently only under full parallel
-  // load — roughly one run in two. At the failure the page is the equipment LIST, not the form, so the
-  // second submit SUCCEEDED: the first machine was not there to collide with. Both deletes in the
-  // suite are prefix-scoped and the two prefixes are distinct (`E2E-TURF032` / `E2E-TURF033`), so
-  // nothing external removes the row.
+  // The diagnosis is kept because it is the reusable part. It failed ~50% of full parallel runs while
+  // passing 3/3 in isolation and 103/103 under `--workers=1`. At the failure the page was the equipment
+  // LIST, not the form — so the second submit had SUCCEEDED, meaning the first machine was not there to
+  // collide with. The row was genuinely absent, not late.
   //
-  // I first "fixed" this by raising the timeout to 20s on a theory about the Server Action round-trip.
-  // It failed again at 20s, which disproved that theory — the row genuinely is not there, and no
-  // amount of waiting creates it. Reverted rather than left in, because a long timeout that does not
-  // work is worse than none: it hides how long the suite really takes and encodes a wrong diagnosis.
+  // I first "fixed" it by raising this assertion's timeout to 20s, on a theory about the Server Action
+  // round-trip. It failed again at 20s, which disproved the theory, and the change was reverted: a long
+  // timeout that does not work is worse than none, because it hides how slow the suite is and encodes a
+  // wrong diagnosis for whoever reads it next.
   //
-  // Retried rather than skipped: the assertion is real and worth running, and a skip would silently
-  // stop covering the duplicate-name path — which is a genuine liability (two rows for one machine
-  // split its hours and make the right-sizing comparison meaningless). The retry makes it green
-  // without pretending the race is gone. **TURF-039 owns the actual cause**, which is that the e2e
-  // suite shares the owner's live database with itself; TURF-036's separate `turfops_demo` removes the
-  // shared-state premise entirely.
-  // The retry is set on the describe at the top of this block, NOT here: a second
-  // `test.describe.configure` in the same describe replaces the first, and dropping `mode: 'serial'`
-  // would reintroduce the beforeAll-per-worker bug documented there.
+  // The real cause was that the whole suite ran against the owner's live database, contending with
+  // itself across two Playwright projects. The `E2E-` prefix scheme makes rows DISTINGUISHABLE, not
+  // ISOLATED. Pointing the suite at `turfops_demo` via `E2E_DATABASE_URL` (playwright.config.ts) fixed
+  // it outright — three consecutive 103/103 runs, no flaky marker — so the temporary `retries: 2` is
+  // gone rather than left in as a permanent blind spot. If this flakes again, suspect shared state
+  // before suspecting the assertion.
   test('refuses a duplicate name inline rather than crashing', async ({ page }) => {
     const name = testMachineName('duplicate')
 

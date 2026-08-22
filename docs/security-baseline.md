@@ -486,6 +486,31 @@ at all.
 - The live `turfops` database was never a target of a destructive run and its row counts are
   unchanged.
 
+**Criterion 1 is now satisfied, and the whole path was exercised over HTTP (2026-08-22).** Until
+today `turfops_demo` did not exist, so the guard was enforcing a separation nothing had tested — the
+reset had only ever been proven against a temporary `pg_dump` copy. What was verified:
+
+- `turfops_demo` created and migrated **through drizzle-kit**, not by replaying SQL by hand, so its
+  `drizzle.__drizzle_migrations` ledger has all six entries and a future `db:migrate` will not try to
+  replay from empty. 15 tables, 49 check constraints, seeded to the exact demo counts.
+- A simulated visitor's damage on the real demo database — an invented customer row, and the standing
+  crew notes on 1418 Kestrel Ridge Ln overwritten with `'defaced by a visitor'` — was **fully repaired**:
+  the row purged, the three-line seeded note restored verbatim. Both halves, not just the delete.
+- **The cron route's authorization was tested over HTTP for the first time**, and every branch behaves:
+  `GET` → 405 (only `POST` is exported), `POST` with no header → 404, wrong secret → 404, and — the
+  branch worth naming — the **placeholder** `CRON_SECRET` also → 404. An unconfigured destructive
+  endpoint is unreachable rather than unprotected, which is a design claim this file made and nothing
+  had checked.
+- **The case that matters most: a fully authorized reset, aimed at `turfops`, refused.** With a real
+  generated secret the request authenticated, reached the guard, and returned HTTP 500 with the
+  refusal naming the database and the fix. Live counts afterwards: 71 visits / 10 customers / 16
+  properties / 14 photos — unchanged. So the last line of defence holds even when the caller is
+  legitimate and the only thing wrong is the connection string, which is precisely the 1am
+  misconfiguration the no-override rule exists for.
+
+The generated secret was reverted to the placeholder immediately afterwards; it existed only for the
+duration of that check.
+
 ## 4b. Session telemetry now has a retention bound
 
 `sessions` stores `ip_address` and `user_agent` beside a raw bearer token (ADR-0012), and nothing

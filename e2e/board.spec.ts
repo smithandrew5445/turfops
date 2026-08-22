@@ -375,8 +375,20 @@ test.describe('scheduling from the board (TURF-024)', () => {
   // Before AND after: a crashed earlier run must not skew this one, and this run must not leave a row
   // for the next. The `before` sweep is bounded to rows older than an hour so it cannot reach a run
   // happening right now.
-  test.beforeAll(() => deleteTestVisits(`${TEST_PREFIX}%`, true))
-  test.afterAll(() => deleteTestVisits(`${RUN_MARKER}%`))
+  //
+  // GUARDED BY PROJECT (TURF-039). `test.skip` above is evaluated PER TEST and does NOT skip these
+  // hooks, so without the guard the `field-mobile` project — which skips every test here — still fires
+  // a delete CONCURRENTLY with this project's tests. Lower stakes than the other specs, because the
+  // `after` sweep is bounded to this run's own marker, but the `before` sweep is prefix-wide and the
+  // guard costs two lines.
+  test.beforeAll(async ({}, testInfo) => {
+    if (testInfo.project.name !== 'office-desktop') return
+    await deleteTestVisits(`${TEST_PREFIX}%`, true)
+  })
+  test.afterAll(async ({}, testInfo) => {
+    if (testInfo.project.name !== 'office-desktop') return
+    await deleteTestVisits(`${RUN_MARKER}%`)
+  })
 
   test('reschedules a stop without leaving the board, and the original keeps its own date', async ({
     page,

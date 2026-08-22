@@ -82,11 +82,13 @@ complete end to end.
 **Counts above are anchored to 45714db and have moved since.** Verified 2026-08-22 by running the
 suite rather than reading the last figure: **1352 unit tests in 42 files pass**, **20 routable files
 under `src/app` (17 pages + 3 route handlers)**, **six migrations** (0005 adds `no_salt_alternative`).
-Playwright: **103 passed, 0 failed**. The long-standing `e2e/equipment.spec.ts` duplicate-name failure
-is now diagnosed rather than shrugged at — it is a shared-database race, not slowness: the full suite
-passes **103/103 with `--workers=1`** and fails ~50% of runs in parallel, and at the failure the second
-submit has *succeeded*, so the row is genuinely absent rather than late. Retried with the evidence
-recorded in **TURF-039**, which TURF-036's separate `turfops_demo` dissolves. Demo dataset
+Playwright: **103 passed, 0 failed — and the flake is fixed at the cause, not retried around**
+(TURF-039, closed). It was never slowness and never the shared database: `test.skip` on a describe is
+evaluated per test and does **not** skip `beforeAll`/`afterAll`, so the `field-mobile` project — which
+skips every fleet test — still ran a prefix-wide `delete` concurrently with the office project's tests
+and removed the row mid-assertion. Six consecutive clean parallel runs, three against each database.
+The same latent shape was fixed pre-emptively in four other specs and the rule is now recorded in
+`e2e/test-prefix.ts`. Demo dataset
 unchanged: 71 visits, 185 status events, 14 photos, 10 customers, 16 properties, 2 crews, 16
 equipment, 10 assignments. Nothing here is deployed anywhere.
 
@@ -248,7 +250,8 @@ to sit but a slice it does not belong to.
 |---|---|---|
 | The public demo's office login can write rows that persist and that the seed cannot remove | **TURF-036** | Cross-cutting. Before any deployment, and before any person-shaped record ships |
 | Integration tests against a real database — 48 check constraints and 18 column defaults are exercised by no automated test | **TURF-034** | Cross-cutting. Before the next schema-carrying slice |
-| The e2e suite races itself, because it shares the owner's live database with itself across two Playwright projects. Diagnosed, quarantined with `retries: 2`, cause not yet removed | **TURF-039** | Re-check after TURF-036; then delete the retry |
+| ~~The e2e suite races itself~~ — **done 2026-08-22.** Cause was an unguarded `beforeAll`/`afterAll` in a project that skips the tests, not the shared database. Fixed in five specs; the rule is recorded in `e2e/test-prefix.ts` | **TURF-039** | Closed |
+| Ad hoc price escalators and modifiers, per job **and per invoice line**. Requested 2026-08-22. The per-line half has nothing to attach to — **no invoice table exists** — and the arithmetic is exactly what ADR-0005's round-once rule governs | **TURF-040** | Per-visit adjustment could ship early and standalone; the invoice-line half waits for invoicing |
 | The crew cannot record materials at all — `materials_used` has one writer and the field UI never sends it. Blocks TURF-028 (d), and it is the snow liability record | **TURF-028 (d)** | Needs `green-thumb` on what a snow crew records at 4am and `field-scout` on the input |
 | Business credentials (pesticide business licence, GL / auto / workers' comp, registrations, DOT) with expiry alerting | **TURF-035** | Table can ship early and cheaply; the alerting needs Slice 5's `Notifier` delivery to be real |
 | Employee / crew-member profiles and individual certifications | forthcoming | PII half under review by `sentinel`. Shares TURF-035's alert mechanism, nothing else |
