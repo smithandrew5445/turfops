@@ -29,3 +29,16 @@ Later slices are sequenced in `docs/roadmap.md`.
 
 Tickets numbered above TURF-012 are audit findings and gap records rather than planned slice work;
 each names the slice it belongs to in its header.
+
+## Not slice-scoped
+
+Two tickets are neither slice work nor audit findings. `docs/roadmap.md` § "Accepted, not yet
+scheduled" carries them and their sequencing.
+
+- **TURF-034** — no test touches a real database. Cross-cutting test infrastructure; 48 check
+  constraints and 18 column defaults are exercised by nothing, and three constraint-class defects
+  reached `main` on 2026-08-21 as a result.
+- **TURF-035** — business credentials and expiry alerts. The table can ship early; the alerting
+  waits on Slice 5's notification delivery.
+
+A third, employee and crew-member profiles, is forthcoming — its PII half is under review.

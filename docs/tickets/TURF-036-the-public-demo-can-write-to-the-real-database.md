@@ -1,0 +1,120 @@
+# TURF-036: the public demo login has full write authority, and nothing ever removes what it writes
+
+Slice: cross-cutting — security. Before any deployment, and before any person-shaped record ships.
+Status: todo
+Size: M
+
+## Why
+
+Found by `sentinel` while reviewing a *future* feature (employee records). The finding is not
+about that feature. **It is true today.**
+
+Three facts that are individually defensible and jointly a problem:
+
+1. **There is no demo mode.** `grep -rn "DEMO_MODE\|isDemo\|NEXT_PUBLIC_DEMO" src/` returns
+   nothing. The only gating in the app is real RBAC, which is working correctly and is not the
+   issue.
+2. **The demo office credentials are printed on a page that is deliberately indexed.**
+   `src/components/public/demo-credentials.tsx` carries `demo.office@turfops.example` /
+   `demo-office-2026`, rendered on `src/app/(public)/page.tsx`, which sets
+   `robots: { index: true, follow: true }` at line 29. That is intentional and correct for a
+   portfolio landing page — the credentials are non-secret by design.
+3. **The seed never deletes.** `src/db/seed/index.ts` is idempotent upsert on a deterministic
+   UUIDv5 primary key, and its own header says so: *"It does NOT delete. A row you added by hand
+   in the UI survives a re-seed; only seeded ids are touched."* That is the safer default for a
+   database that doubles as the owner's real one, and it is the right call. It also means
+   **re-seeding cannot clean up after a visitor.**
+
+Together: any visitor — or anything following an indexed link — can sign in as office and write
+rows that persist indefinitely, are visible to the next visitor, and cannot be removed by the
+documented recovery path.
+
+## What is actually writable right now
+
+Sixteen write actions are reachable with the published office credentials:
+
+```
+customers.ts   createCustomer, updateCustomer, submitCustomerForm
+equipment.ts   createEquipment, updateEquipment, submitEquipmentForm
+properties.ts  createProperty, updateProperty, updateCrewNotes,
+               submitPropertyForm, submitCrewNotesForm
+visits.ts      createVisit, submitCreateVisitForm,
+               submitCancelVisitForm, submitRescheduleVisitForm
+```
+
+So a visitor can cancel the seeded in-progress visit, rewrite the standing crew notes on a
+property, or add customers with arbitrary text. None of it is destructive in the
+`DROP TABLE` sense, and all of it degrades the demo for the next reader.
+
+`updateCrewNotes` is the one worth naming: crew notes are free text rendered prominently on the
+crew screen, so it is the most direct path from "anonymous visitor" to "arbitrary text on the
+screen a hiring manager is looking at."
+
+## Why this is worse than it looks, and why it is filed now
+
+The current blast radius is a degraded demo, which is embarrassing and recoverable — the seed
+restores every *seeded* row on the next run.
+
+**It stops being recoverable the moment a person-shaped record exists.** A crew-member CRUD screen
+on this deployment means an anonymous visitor can write a home address and an emergency contact
+into a live database, where those rows persist and are visible to everyone after them. And the
+likelier path is worse than a hostile visitor: it is the owner testing the feature with their
+real crew's real details, on the deployment whose credentials are printed on an indexed page.
+
+`sentinel`'s framing, which is the sentence to keep: **the seed being clean does not help, because
+the seed is not the only writer.**
+
+## The failure this prevents
+
+A hiring manager opens the demo. The standing crew notes on 1418 Kestrel Ridge Ln read something a
+previous visitor typed. The in-progress visit has been cancelled, so the field screen's most
+interesting state is gone. The owner's actual phone number is on a customer record because they
+were testing. Every one of those is a first impression, and the app's own README currently offers
+`npm run db:seed` as the reset — which will not remove any of it.
+
+## Acceptance criteria
+
+- [ ] **The demo deployment's database is not the business's database.** Two connection strings,
+      stated explicitly in the README's deployment section. This is the one criterion that makes
+      the rest optional rather than load-bearing
+- [ ] A demo-mode boundary, chosen deliberately between: (a) write-denial for the demo account
+      outside an allow-list of screens, or (b) a scheduled truncate-and-reseed on a known cadence,
+      or (c) both. Whichever is chosen, the *reasoning* is recorded — (a) makes the demo
+      read-mostly and less impressive; (b) leaves a window where the demo is dirty
+- [ ] If write-denial: the denial is a **readable message explaining this is a demo**, not a
+      generic authorization error. A hiring manager hitting a wall should read a deliberate
+      choice, not a bug
+- [ ] If scheduled reseed: it must be able to remove non-seeded rows, which the current seed
+      deliberately cannot. That is a **new, separate, clearly-named destructive path** — never a
+      change to `src/db/seed/index.ts`'s non-deleting behaviour, which is correct for the owner's
+      real database
+- [ ] The destructive path refuses to run against a database whose name is not on an allow-list.
+      The failure mode of getting this wrong is dropping the owner's data (same guard TURF-034
+      needs for its scratch database — build it once, share it)
+- [ ] `README.md` states plainly what `npm run db:seed` does and does not do. It currently
+      describes it accurately as "idempotent" and never claims to be a reset — so this is
+      addition, not correction: say explicitly that it restores seeded rows and removes nothing,
+      because a reader reasonably assumes a seed is a reset
+- [ ] No person-shaped record (`crew_members` or equivalent) is reachable on the public demo until
+      this ships — a hard requirement from `sentinel`'s ruling, not a preference
+
+## Explicitly out of scope
+
+Changing the published-credentials design. Printing them on the landing page is correct for a
+portfolio piece; a demo nobody can enter demonstrates nothing. The problem is write persistence,
+not disclosure.
+
+Rate limiting the demo account. Sign-in is already capped at 3 attempts per 10 seconds per IP
+(`docs/security-baseline.md` § 3a, measured), and the concern here is authorized writes rather
+than brute force.
+
+## Notes
+
+Ranked against the other open cross-cutting work: this is the only one whose consequence is
+visible to the audience the portfolio phase exists for. TURF-034 (no test touches a real database)
+prevents defects; this prevents the demo being wrong in front of someone.
+
+`sentinel` also noted, in passing while verifying this, that **nothing in `src/` ever calls
+`fileStore.delete`** — `photos.deleted_at` is a soft delete with no object-store counterpart, so
+uploaded objects are retained forever by default. Not this ticket, but it lands in the same
+"deletion has no implementation" family and should be picked up with TURF-022's upload pipeline.

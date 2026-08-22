@@ -335,6 +335,45 @@ Generic terms like "task" or "event" are invisible to an operator. They signal "
 
 ---
 
+## 8. CONSUMABLES — WHAT IS A PER-VISIT MATERIAL AND WHAT IS OVERHEAD
+
+Added 2026-08-21 by `green-thumb`, while ruling on the owner's request for a record of frequently
+ordered material. Both rules below are trade facts, not ticket scope; **TURF-016** is where they
+are implemented and **ADR-0015** covers why the supplier stays a text field.
+
+### Fuel is not a material
+
+Fuel is the single largest consumable spend in this operation and it is **overhead allocated
+across a route**, never a per-visit line item. You cannot attribute a tank to fourteen driveways.
+A truck fills once and services a whole day; the split across stops would be invented.
+
+If fuel is ever recorded as a per-visit material, every per-visit materials figure and the entire
+materials variance report becomes garbage. This is the same rule § 7 above already applies to
+trimmer string — fuel is stated separately only because it is large enough that somebody will
+assume it must be tracked per job.
+
+**Billable per-visit materials** are the ones that physically stay at the property: salt and
+de-icer, mulch, fertilizer and treatment product, seed, plants, decorative rock. **Overhead** is
+what the truck and the machines consume getting there and running: fuel, trimmer string, oil,
+blades, filters.
+
+### Bulk versus bagged is a unit trap, not a naming problem
+
+The same substance arrives in structurally different commercial forms at wildly different unit
+prices, and the operator switches between them **mid-season on availability** — bagged salt when
+the yard is out of bulk, bulk when it is not.
+
+Model them as **separate materials with separate units**: "Safe-T-Salt, 50 lb bag" and "Bulk rock
+salt, ton". **Do not build a unit conversion between them.** 2,000 lb of bagged salt and one ton
+of bulk salt are not the same product commercially — the price gap between them is real, it is
+the price signal the owner actually wants to see, and a conversion table hides it by making the
+two look interchangeable.
+
+The same trap applies to mulch (bagged cubic feet versus bulk cubic yards) and to any product
+sold both ways.
+
+---
+
 ## CORRECTIONS TO ROADMAP AND WIREFRAMES
 
 ### 1. Wireframe property detail: "Drive time from prior"
@@ -410,3 +449,5 @@ This feature is DATA-LIGHT until you have months of visit history showing "we we
 7. **Drive time is route-dependent, not a property attribute.** Remove it from the wireframe property detail card. Calculate it from lat/lng at route-planning time or record it per-visit.
 
 8. **Trade vocabulary matters.** Use "visit" (not task), "crew" (not team), "per-push" (not per-event), "turf area" (not lawn size). Generic terms signal "made by someone who has never run a route."
+
+9. **Fuel is overhead, not a per-visit material,** and bagged versus bulk of the same substance are two materials with no conversion between them. See § 8 — both are ways the materials cost report silently becomes garbage.

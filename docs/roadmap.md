@@ -49,19 +49,32 @@ complete end to end.
 - All Slice 1 tables in one migration, `drizzle/0000_slice1_core_schema.sql`, with
   `drizzle-kit check` reporting no drift.
 - Visit status transitions, money (microdollars), date/time and `Result` as framework-free
-  domain logic. **790 unit tests in 21 files** as of c509de8.
+  domain logic. **1147 unit tests in 31 files** as of 45714db — every one of them mocked, which
+  is TURF-034's subject: no test opens a database connection, so the schema's 48 check
+  constraints and 18 non-trivial column defaults are the least-tested logic in the project.
 - Role model, permissions, guards, route policy, crew field-level money redaction — written
   and tested (ADR-0013).
-- **Five routes** as of c509de8: `/` (landing), `/sign-in`, `/today`, `/properties` (the Slice 2
-  master address list), `/properties/[id]`. Every app screen reads real queries. `/` is a real
-  landing page as of TURF-024 — it was the Next scaffold placeholder until then, which meant the
-  first unauthenticated screen said nothing about an app that works — and it is now declared
-  public, so a signed-out visitor actually reaches it.
+- **Eighteen routes** as of 45714db: `/` (landing), `/sign-in`, `/today` (crew), `/board` (the
+  office day board), `/properties` + `/properties/new` + `/properties/[id]` + `[id]/edit` +
+  `[id]/visits/new`, `/customers` + `/customers/new` + `/customers/[id]` + `[id]/edit`,
+  `/equipment` + `/equipment/new` + `/equipment/[id]/edit`, and the auth handler. Every app
+  screen reads real queries. `/` is a real landing page as of TURF-024 — it was the Next scaffold
+  placeholder until then, which meant the first unauthenticated screen said nothing about an app
+  that works — and it is now declared public, so a signed-out visitor actually reaches it.
+  The office can now schedule, cancel and reschedule work, and edit properties, crew notes and
+  customers; `createVisit`, `cancelVisit` and `rescheduleVisit` were written and tested with zero
+  callers until TURF-008 wired them.
 - Geocoder, file store and notifier adapters, each with a `fake.ts`.
-- Demo dataset, `npm run db:seed` — 3 divisions, 10 customers, 16 properties, 70 visits, 184
-  status events, 14 photos, 2 accounts, plus Slice 2's 16 equipment rows and their assignment
-  history. Idempotent, executed against real Postgres.
-- Playwright: **37 passed, 19 skipped**, and exactly **one** remaining `test.fixme`
+- Demo dataset, `npm run db:seed` — 3 divisions, 2 crews, 10 customers, 16 properties, **71
+  visits, 185 status events**, 14 photos, 2 accounts, plus Slice 2's 16 equipment rows and their
+  assignment history. Idempotent, executed against real Postgres. The 71st visit is deliberate: a
+  `scheduled` stop at the suspended account on today's route, because without it the field hold
+  block had nowhere to render and the feature was invisible to anyone clicking through.
+  **It does not delete** (see `src/db/seed/index.ts`), which is safe for a database that doubles
+  as the owner's real one and is also why a re-seed cannot clean up rows a demo visitor creates —
+  the risk `sentinel` raised and TURF-036 tracks.
+- Playwright: **78 passed, 0 failed, 60 skipped** as of 45714db, and exactly **one** remaining
+  `test.fixme`
   (`e2e/screens.spec.ts:71`), blocked on activity-thread pagination rather than on the office
   landing page. Coverage includes sign-in, the denied state, every screen on real data, and the
   offline queue.
@@ -212,6 +225,27 @@ Build the capture in slices 1–2; build the dashboards here.
    it feels arbitrary — which is the second reason it stays office-only.
 
 ---
+
+## Accepted, not yet scheduled
+
+Work that has been ruled on and ticketed but does not belong to a numbered slice, either because
+it is cross-cutting or because its capture and its payoff land in different slices. **Nothing in
+this section is built.** New section as of 2026-08-21 — before it existed, this work had nowhere
+to sit but a slice it does not belong to.
+
+| Work | Ticket | Where it lands |
+|---|---|---|
+| The public demo's office login can write rows that persist and that the seed cannot remove | **TURF-036** | Cross-cutting. Before any deployment, and before any person-shaped record ships |
+| Integration tests against a real database — 48 check constraints and 18 column defaults are exercised by no automated test | **TURF-034** | Cross-cutting. Before the next schema-carrying slice |
+| Business credentials (pesticide business licence, GL / auto / workers' comp, registrations, DOT) with expiry alerting | **TURF-035** | Table can ship early and cheaply; the alerting needs Slice 5's `Notifier` delivery to be real |
+| Employee / crew-member profiles and individual certifications | forthcoming | PII half under review by `sentinel`. Shares TURF-035's alert mechanism, nothing else |
+
+**On TURF-035's sequencing specifically.** `green-thumb` ranked it below the three open Slice 1
+liability gaps — TURF-022 (no photo upload path, and for snow those photos *are* the
+slip-and-fall defence), TURF-027 (no service worker), TURF-028 (high-stakes flags never
+acknowledged). But the capture is a small table that is useful the moment a date is entered,
+because the owner can at least look at it. Splitting capture from alerting is the same
+build-the-data-now pattern this roadmap's opening design rule already commits to.
 
 ## Requires the customer portal (recorded in CLAUDE.md as future direction)
 
