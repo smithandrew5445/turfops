@@ -258,6 +258,8 @@ describe('completeVisitSchema', () => {
     arrivalAt: '2026-08-21T13:00:00Z',
     departureAt: '2026-08-21T14:30:00Z',
     laborHours: '1.50',
+    // One person: the window is 90 minutes, so 1.50 labour hours is a single worker (TURF-020).
+    crewSize: 1,
   }
 
   it('accepts a minimal completion', () => {

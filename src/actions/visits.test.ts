@@ -211,6 +211,10 @@ const COMPLETE_INPUT = {
   arrivalAt: '2026-08-21T13:00:00Z',
   departureAt: '2026-08-21T14:30:00Z',
   laborHours: '1.50',
+  // ONE PERSON, and the value has to be consistent rather than convenient: the window above is 90
+  // minutes, so 1.50 labour hours is a single worker. crewSize: 2 here would be arithmetically
+  // impossible and would fail `visits_labor_hours_reconcile` (TURF-020).
+  crewSize: 1,
 }
 
 const SKIP_INPUT = {

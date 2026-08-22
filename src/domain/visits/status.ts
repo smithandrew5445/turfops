@@ -92,6 +92,12 @@ export type CompletionDetails = {
   departureAt: Date
   laborHours: number
   /**
+   * How many people were on site (TURF-020). The denominator `laborHours` is meaningless without:
+   * `laborHours` is DEFINED as (departure - arrival) x crewSize, so without this the stored number
+   * cannot be checked against the timestamps that produced it.
+   */
+  crewSize: number
+  /**
    * Microdollars (src/lib/money.ts). Null is legitimate: a seasonal flat snow contract
    * bills the season, not the individual push.
    */
@@ -172,6 +178,21 @@ export function transitionVisitStatus(
   return resolveCancel(input.cancel)
 }
 
+/**
+ * How uncertain the recorded visit span is, in hours (TURF-020).
+ *
+ * Arrival and departure are foreman-recorded to the nearest few minutes, often at the end of a route
+ * — see the column comments on `visits.arrival_at`. So the span itself carries rounding error, and a
+ * 4-minute salt pass can collapse to a recorded span of ZERO while three people honestly worked 0.20
+ * hours. This is added to the span BEFORE multiplying by the headcount, because each worker
+ * contributes their own share of that error.
+ *
+ * Kept as a named constant because `visits_labor_hours_reconcile` hardcodes the same `5.0/60.0` and
+ * the two must not drift: if this layer is stricter, the foreman gets a field error the database
+ * would have allowed; if it is looser, he gets an opaque 500 instead of a fixable message.
+ */
+const SPAN_GRACE_HOURS = 5 / 60
+
 function resolveCompletion(completion: CompletionDetails): Result<TransitionOutcome> {
   const fields: Record<string, string> = {}
 
@@ -210,6 +231,47 @@ function resolveCompletion(completion: CompletionDetails): Result<TransitionOutc
   // territory), because once a measurement is inflated to serve a price the original is gone.
   if (!Number.isFinite(completion.laborHours) || completion.laborHours < 0) {
     fields.laborHours = 'Labor hours cannot be negative.'
+  }
+
+  // CREW SIZE, AND THE RECONCILIATION IT MAKES POSSIBLE (TURF-020).
+  //
+  // Bounds mirror `visits_crew_size_plausible`. The database is the real guarantee; this exists so a
+  // bad value is an inline field error the crew can fix rather than a 500 (ADR-0003).
+  if (
+    !Number.isInteger(completion.crewSize) ||
+    completion.crewSize < 1 ||
+    completion.crewSize > 20
+  ) {
+    fields.crewSize = 'Record how many people were on site.'
+  } else if (
+    Number.isFinite(arrival) &&
+    Number.isFinite(departure) &&
+    departure >= arrival &&
+    Number.isFinite(completion.laborHours) &&
+    completion.laborHours >= 0
+  ) {
+    // LABOR HOURS CANNOT EXCEED WHAT THE CREW COULD PHYSICALLY HAVE WORKED.
+    //
+    // Asymmetric, and mirrors `visits_labor_hours_reconcile` — see that constraint for the full
+    // reasoning. Briefly: below the product is normal (breaks, a hand leaving early, travel inside
+    // the window), above it is impossible.
+    //
+    // THE TWO TOLERANCE TERMS MUST MATCH THE CONSTRAINT EXACTLY, or this layer rejects rows the
+    // database would accept (or worse, accepts rows it then refuses with a 500). `SPAN_GRACE_HOURS`
+    // is inside the multiplication because arrival and departure are foreman-rounded to the nearest
+    // few minutes and that error is per-worker; the 0.01 is numeric(6,2) storage rounding.
+    //
+    // Catching it HERE rather than only at the database is what makes it fixable: the foreman gets
+    // "that is more hours than N people could work in that window" against the field, while the
+    // constraint violation he would otherwise get is an opaque failure at the end of a long day.
+    const elapsedHours = (departure - arrival) / 3_600_000
+    const maximum = (elapsedHours + SPAN_GRACE_HOURS) * completion.crewSize + 0.01
+    if (completion.laborHours > maximum) {
+      fields.laborHours =
+        `That is more hours than ${completion.crewSize} ` +
+        `${completion.crewSize === 1 ? 'person' : 'people'} could work between the arrival and ` +
+        'departure times. Check the times, the hours, and the crew size.'
+    }
   }
 
   if (completion.revenueMicros !== null) {

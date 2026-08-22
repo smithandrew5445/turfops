@@ -50,6 +50,13 @@
       "when": 1787426055089,
       "tag": "0006_slice3_information_section",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1787436854440,
+      "tag": "0007_striped_gunslinger",
+      "breakpoints": true
     }
   ]
 }

@@ -440,6 +440,7 @@ export async function completeVisit(input: unknown): Promise<Result<VisitMutatio
       departureAt: data.departureAt,
       // The domain layer checks the arithmetic (positive, finite); the string is what is stored.
       laborHours: Number(data.laborHours),
+      crewSize: data.crewSize,
       revenueMicros: data.revenueMicros,
     },
   })
@@ -461,6 +462,10 @@ export async function completeVisit(input: unknown): Promise<Result<VisitMutatio
       departureSource: 'manual',
       // The decimal string, not a float: the column is numeric(6,2) and this is what round-trips.
       laborHours: data.laborHours,
+      // The denominator labor_hours is meaningless without (TURF-020). Required at `complete` by
+      // visits_complete_requires_costing, and reconciled against the timestamps by
+      // visits_labor_hours_reconcile.
+      crewSize: data.crewSize,
       equipmentUsed: data.equipmentUsed,
       crewNote: data.crewNote,
       accumulationInches: data.accumulationInches,

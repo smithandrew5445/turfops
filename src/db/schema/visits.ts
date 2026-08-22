@@ -9,6 +9,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  smallint,
   text,
   timestamp,
   unique,
@@ -149,6 +150,31 @@ export const visits = pgTable(
     // (departure - arrival) x crew size, stored rather than derived because the foreman
     // must be able to override it for breaks or cross-crew help.
     laborHours: numeric('labor_hours', { precision: 6, scale: 2 }),
+
+    /**
+     * HOW MANY PEOPLE WERE ON SITE — the denominator `labor_hours` is meaningless without.
+     *
+     * TURF-020. `labor_hours` is DEFINED as (departure - arrival) x crew size, and until this
+     * column existed the crew size was nowhere in the database. So the one number every
+     * profitability query divides by could not be checked against the timestamps that supposedly
+     * produced it: 6.00 labor hours on a 3-hour visit is two people, or a typo, and nothing said
+     * which. `visits_labor_hours_reconcile` below is what closes that.
+     *
+     * ON THE VISIT, NOT ON `crews` — decided by TURF-031, which added a real `crews` table and
+     * deliberately left crew size off it. Crew composition changes daily: somebody calls out, a
+     * third hand comes along on a big property. A nominal size on `crews` would be read as the
+     * real one by the first report needing a denominator, which is exactly the unauditable number
+     * this column exists to remove. The question "was that two people for 3 hours or three for 2?"
+     * is a question about ONE VISIT.
+     *
+     * `smallint`, not `integer`: this counts people in a pickup truck. Bounded 1..20 below —
+     * generous for a crew of two to four, and still tight enough that a fat-fingered 22 is caught
+     * rather than silently halving every per-worker figure for that week.
+     *
+     * Nullable, because a scheduled visit has no crew size yet and a historical row may never get
+     * one. Required at `complete` by `visits_complete_requires_costing`.
+     */
+    crewSize: smallint('crew_size'),
 
     equipmentUsed: text('equipment_used'),
 
@@ -342,15 +368,85 @@ export const visits = pgTable(
 
     // Job costing is the point of the system: a visit cannot reach `complete` without the
     // who/when/how-long that every downstream analysis divides by.
+    //
+    // `crew_size` joined this list in TURF-020. Without it `labor_hours` is a number with no
+    // denominator — see that column's comment.
     check(
       'visits_complete_requires_costing',
       sql`${t.status} <> 'complete' or (
             ${t.arrivalAt} is not null
         and ${t.departureAt} is not null
         and ${t.laborHours} is not null
+        and ${t.crewSize} is not null
         and ${t.assignedCrew} is not null
         and ${t.completedAt} is not null
       )`,
+    ),
+
+    // A crew is between one person and a pickup truck's worth. See the column comment for why the
+    // ceiling is deliberately loose but present.
+    check(
+      'visits_crew_size_plausible',
+      sql`${t.crewSize} is null or (${t.crewSize} >= 1 and ${t.crewSize} <= 20)`,
+    ),
+
+    /**
+     * LABOR HOURS MUST RECONCILE WITH THE TIMESTAMPS AND THE HEADCOUNT — the point of TURF-020.
+     *
+     * `labor_hours` is defined as (departure - arrival) x crew_size. This is what stops the stored
+     * value silently disagreeing with the three inputs that define it, which is the whole failure
+     * the ticket describes: the owner reads $34/hr on a paying account, cannot tell whether the
+     * account is unprofitable or the data is wrong, and drops a good customer.
+     *
+     * THE TOLERANCE IS ASYMMETRIC, AND THAT ASYMMETRY IS THE DESIGN.
+     *
+     * Below the product is NORMAL. Breaks, a fuel stop, one hand leaving early, and travel inside
+     * the visit window are all real, and every one of them makes true worked time LESS than
+     * elapsed x headcount. The foreman is meant to be able to record that — the column exists as an
+     * override precisely so he can. So there is no lower bound beyond zero.
+     *
+     * Above the product is IMPOSSIBLE. Three people cannot work more hours than three times the
+     * time they were on site. Exceeding it means a typo, a units error, or a crew size that does
+     * not match who actually came — the unauditable number this ticket exists to remove. Cross-crew
+     * help does NOT breach this: it is recorded on `visit_crew_assists`, with its own hours and its
+     * own headcount, exactly so the primary crew's arithmetic stays checkable.
+     *
+     * THE TOLERANCE HAS TWO PARTS, AND BOTH WERE MEASURED RATHER THAN GUESSED.
+     *
+     * 1. `+ 5.0/60.0` INSIDE the multiplication — the ARRIVAL AND DEPARTURE ARE THEMSELVES ROUNDED.
+     *    The column comment on `arrival_at` says it outright: foreman-recorded, to the nearest few
+     *    minutes, often at end of route. So the recorded span is uncertain by a few minutes at each
+     *    end, and a 4-minute salt pass can round to a span of ZERO while three people honestly
+     *    worked 0.20 hours. A tolerance applied outside the multiplication cannot express that,
+     *    because the error scales with headcount: three people each contribute their own share of
+     *    the rounding. This term is per-worker for exactly that reason.
+     *
+     *    An earlier version of this constraint used only the epsilon below and REJECTED that salt
+     *    pass — a real false rejection, caught by the existing domain test for zero-length visits.
+     *    It would have told a crew their honest record was invalid, which is the failure the
+     *    `labor_hours` design goes out of its way to avoid (see `resolveCompletion`).
+     *
+     * 2. `+ 0.01` OUTSIDE it — numeric(6,2) storage rounding. `labor_hours` is rounded to
+     *    hundredths, so a stored figure can sit up to 0.0034 above the exact product (worst case
+     *    measured across every span/size combination: 0.00333). Without it a 1-minute one-person
+     *    pass storing 0.02 would be rejected.
+     *
+     * STILL TIGHT ENOUGH TO CATCH THE TICKET'S OWN SCENARIOS, which is the test that matters:
+     * 6.00 hours on a 3-hour one-person visit is refused (ceiling 3.09), and 8.00 on a 2-hour
+     * three-person visit is refused (ceiling 6.26). A tolerance that let those through would make
+     * the constraint decorative.
+     *
+     * Written to be null-safe on every input so it constrains only rows that carry all four values.
+     */
+    check(
+      'visits_labor_hours_reconcile',
+      sql`${t.laborHours} is null
+        or ${t.crewSize} is null
+        or ${t.arrivalAt} is null
+        or ${t.departureAt} is null
+        or ${t.laborHours} <= (
+          extract(epoch from (${t.departureAt} - ${t.arrivalAt})) / 3600.0 + 5.0 / 60.0
+        ) * ${t.crewSize} + 0.01`,
     ),
 
     // The reason is what makes `skipped` honest. Without it crews mark rain-outs
@@ -443,6 +539,22 @@ export const visitCrewAssists = pgTable(
     // labor cost attributed to the primary crew.
     laborHours: numeric('labor_hours', { precision: 6, scale: 2 }),
 
+    /**
+     * HOW MANY OF THEM CAME — the same gap as `visits.crew_size`, one level down (TURF-020).
+     *
+     * An assist recorded that another crew helped, not how many people. "Crew 1 helped for 2
+     * hours" is 2 worker-hours or 6 depending on whether one hand or three came over, and those
+     * hours are subtracted from one crew's productivity and added to another's. Getting it wrong
+     * moves the number in BOTH directions at once, which is worse than a single-sided error: it
+     * flatters the crew that was helped and penalises the crew that helped.
+     *
+     * Nullable and independently so: the office may know a crew helped, for how long, but not with
+     * how many — and `assist_hours_need_size` below deliberately does NOT force the pair, because
+     * the column comment above already establishes that partial knowledge is worth recording. What
+     * it does force is that a headcount without hours is meaningless, which is the other direction.
+     */
+    assistingCrewSize: smallint('assisting_crew_size'),
+
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -474,6 +586,20 @@ export const visitCrewAssists = pgTable(
     check(
       'visit_crew_assists_hours_positive',
       sql`${t.laborHours} is null or ${t.laborHours} > 0`,
+    ),
+
+    // Same bound and same reasoning as `visits_crew_size_plausible`.
+    check(
+      'visit_crew_assists_size_plausible',
+      sql`${t.assistingCrewSize} is null or (${t.assistingCrewSize} >= 1 and ${t.assistingCrewSize} <= 20)`,
+    ),
+
+    // A headcount with no hours records nothing usable — 3 people for an unknown duration cannot be
+    // added to anyone's worker-hours. The reverse IS allowed, deliberately: hours without a
+    // headcount is the partial knowledge the `labor_hours` comment says is worth keeping.
+    check(
+      'visit_crew_assists_size_needs_hours',
+      sql`${t.assistingCrewSize} is null or ${t.laborHours} is not null`,
     ),
   ],
 )

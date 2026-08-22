@@ -675,6 +675,11 @@ function addComplete(spec: CompleteSpec): string {
     departureAt,
     departureSource: 'manual',
     laborHours: laborHours(spec.minutes, spec.crewSize),
+    // The column TURF-020 added, fed by the SAME `spec.crewSize` that produced `laborHours` one
+    // line above. That is the point: the seed always knew the crew size and had nowhere to put it,
+    // so the two now reconcile by construction rather than by coincidence, and
+    // `visits_labor_hours_reconcile` verifies it on every insert.
+    crewSize: spec.crewSize,
     equipmentUsed: spec.equipment,
     revenueMicros: spec.revenue === null ? null : dollars(spec.revenue),
     // labor_cost_micros is deliberately NOT seeded: it needs per-worker pay rates that do not
@@ -1598,6 +1603,9 @@ assistAccumulator.push(
     crewId: crewIdFor(CREW_A),
     assistingCrew: CREW_A,
     laborHours: '3.50',
+    // TURF-020: two of them came over for 1.75h each. Without this the 3.50 is ambiguous in the
+    // same way `visits.labor_hours` was — and worse, because assist hours move BOTH crews' numbers.
+    assistingCrewSize: 2,
   },
   {
     id: seedId('assist', 'quaker-park-august-crew-a'),
@@ -1607,6 +1615,9 @@ assistAccumulator.push(
     // Hours genuinely unknown — the office knows Crew A helped but not for how long. Recording
     // the help without the hours is worth more than recording nothing.
     laborHours: null,
+    // And with no hours there is nothing a headcount could qualify, which
+    // `visit_crew_assists_size_needs_hours` enforces. Kept as the seeded example of that state.
+    assistingCrewSize: null,
   },
   {
     id: seedId('assist', 'ridgeline-clubhouse-today-crew-a'),
@@ -1614,6 +1625,8 @@ assistAccumulator.push(
     crewId: crewIdFor(CREW_A),
     assistingCrew: CREW_A,
     laborHours: '1.25',
+    // One hand, 75 minutes.
+    assistingCrewSize: 1,
   },
 )
 

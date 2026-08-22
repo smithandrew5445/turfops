@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { createScratchDatabase, dropScratchDatabase, inRolledBackTransaction, type Sql } from './harness'
+import {
+  createScratchDatabase,
+  dropScratchDatabase,
+  expectRejectedBy,
+  inRolledBackTransaction,
+  type Sql,
+} from './harness'
 
 // THE MINIMAL-INSERT SWEEP — the test that would have caught defect 3 automatically (TURF-034).
 //
@@ -254,6 +260,29 @@ describe('a visit cannot reach complete without its job-costing record', () => {
     return { divisionId: division!.id, crewId: crew!.id, crewName: crew!.name, propertyId: property!.id }
   }
 
+  it('REJECTS a complete visit with no crew size, because labour hours would have no denominator', async () => {
+    // TURF-020. `labor_hours` is (departure - arrival) x crew size, so a completed visit without
+    // the headcount stores a number nothing can check — the exact defect that ticket removed.
+    await inRolledBackTransaction(sql, async (tx) => {
+      const p = await parents(tx)
+      await expectRejectedBy('visits_complete_requires_costing', () =>
+        tx`
+          insert into visits (
+            property_id, division_id, service_type, scheduled_date, status,
+            crew_id, assigned_crew, arrival_at, arrival_source, departure_at, departure_source,
+            labor_hours, completed_at
+          )
+          values (
+            ${p.propertyId}, ${p.divisionId}, 'mowing', '2026-08-22', 'complete',
+            ${p.crewId}, ${p.crewName},
+            '2026-08-22T13:00:00Z', 'manual', '2026-08-22T13:45:00Z', 'manual',
+            '0.75', '2026-08-22T13:45:00Z'
+          )
+        `,
+      )
+    })
+  })
+
   it('REJECTS a complete visit with no arrival, departure or labour hours', async () => {
     await inRolledBackTransaction(sql, async (tx) => {
       const p = await parents(tx)
@@ -278,13 +307,13 @@ describe('a visit cannot reach complete without its job-costing record', () => {
         insert into visits (
           property_id, division_id, service_type, scheduled_date, status,
           crew_id, assigned_crew, arrival_at, arrival_source, departure_at, departure_source,
-          labor_hours, completed_at
+          labor_hours, crew_size, completed_at
         )
         values (
           ${p.propertyId}, ${p.divisionId}, 'mowing', '2026-08-22', 'complete',
           ${p.crewId}, ${p.crewName},
           '2026-08-22T13:00:00Z', 'manual', '2026-08-22T13:45:00Z', 'manual',
-          '0.75', '2026-08-22T13:45:00Z'
+          '0.75', 1, '2026-08-22T13:45:00Z'
         )
         returning id
       `
@@ -302,17 +331,222 @@ describe('a visit cannot reach complete without its job-costing record', () => {
         insert into visits (
           property_id, division_id, service_type, scheduled_date, status,
           crew_id, assigned_crew, arrival_at, arrival_source, departure_at, departure_source,
-          labor_hours, completed_at
+          labor_hours, crew_size, completed_at
         )
         values (
           ${p.propertyId}, ${p.divisionId}, 'mowing', '2026-08-22', 'complete',
           ${p.crewId}, ${p.crewName},
           '2026-08-22T13:00:00Z', 'manual', '2026-08-22T13:00:00Z', 'manual',
-          '0', '2026-08-22T13:00:00Z'
+          '0', 2, '2026-08-22T13:00:00Z'
         )
         returning id
       `
       expect(rows).toHaveLength(1)
+    })
+  })
+})
+
+describe('labour hours reconcile with the timestamps and the headcount', () => {
+  // TURF-020, and the constraint the whole ticket turns on. `labor_hours` is DEFINED as
+  // (departure - arrival) x crew_size, and before this the crew size was nowhere in the database —
+  // so the one number every profitability query divides by could not be checked against the
+  // timestamps that supposedly produced it.
+  //
+  // THE FAILURE IT PREVENTS is a wrong business decision, not a wrong pixel: the owner reads
+  // Westfield Commons at $34/hr against a $50 threshold and cannot tell whether the account is
+  // unprofitable or the data is wrong. He drops a good customer or keeps a bad one.
+  async function parents(tx: Sql) {
+    const [division] = await tx<{ id: string }[]>`
+      insert into divisions (name) values ('Lawncare') returning id
+    `
+    const [crew] = await tx<{ id: string; name: string }[]>`
+      insert into crews (name, color_tone) values ('Crew A', 'complete') returning id, name
+    `
+    const [customer] = await tx<{ id: string }[]>`
+      insert into customers (name) values ('Reconcile Test') returning id
+    `
+    const [property] = await tx<{ id: string }[]>`
+      insert into properties (customer_id, address_line1, city, state, postal_code)
+      values (${customer!.id}, '4 Test Way', 'Carmel', 'IN', '46033') returning id
+    `
+    return { divisionId: division!.id, crewId: crew!.id, crewName: crew!.name, propertyId: property!.id }
+  }
+
+  /** A completed visit spanning `minutes`, with the given headcount and stored labour hours. */
+  async function complete(tx: Sql, minutes: number, crewSize: number, laborHours: string) {
+    const p = await parents(tx)
+    const departure = new Date(Date.parse('2026-08-22T13:00:00Z') + minutes * 60_000).toISOString()
+    return tx`
+      insert into visits (
+        property_id, division_id, service_type, scheduled_date, status,
+        crew_id, assigned_crew, arrival_at, arrival_source, departure_at, departure_source,
+        labor_hours, crew_size, completed_at
+      )
+      values (
+        ${p.propertyId}, ${p.divisionId}, 'mowing', '2026-08-22', 'complete',
+        ${p.crewId}, ${p.crewName},
+        '2026-08-22T13:00:00Z', 'manual', ${departure}, 'manual',
+        ${laborHours}, ${crewSize}, ${departure}
+      )
+      returning id
+    `
+  }
+
+  it('accepts the ticket’s own example: 1.93 hours on a 58-minute two-person visit', async () => {
+    // THE ROUNDING CASE, and the reason the tolerance carries an epsilon at all. 58 minutes x 2
+    // people is 1.9333... hours, which numeric(6,2) stores as 1.93 — very slightly ABOVE nothing,
+    // but a naive `<=` against the exact product would still pass here. The case that needs the
+    // epsilon is the round-UP: see the next test.
+    await inRolledBackTransaction(sql, async (tx) => {
+      const rows = await complete(tx, 58, 2, '1.93')
+      expect(rows).toHaveLength(1)
+    })
+  })
+
+  it('accepts a value rounded UP past the exact product, which is why the epsilon exists', async () => {
+    // 50 minutes x 1 person = 0.8333... hours, stored as 0.83. But 5 minutes x 1 = 0.0833 -> 0.08,
+    // and 1 minute x 1 = 0.01666 -> 0.02, which EXCEEDS the exact product 0.0167. Without the 0.01
+    // headroom a one-minute salt pass — the most common short job in this trade — would be rejected
+    // by the constraint meant to protect its data.
+    await inRolledBackTransaction(sql, async (tx) => {
+      const rows = await complete(tx, 1, 1, '0.02')
+      expect(rows).toHaveLength(1)
+    })
+  })
+
+  it('accepts LESS than the product, because breaks and a hand leaving early are real', async () => {
+    // The asymmetry, and it is deliberate. Two people on site for two hours who took a fuel stop
+    // legitimately worked less than 4.0 worker-hours, and the foreman must be able to record that —
+    // the column exists as an override precisely so he can. There is no lower bound beyond zero.
+    await inRolledBackTransaction(sql, async (tx) => {
+      const rows = await complete(tx, 120, 2, '3.25')
+      expect(rows).toHaveLength(1)
+    })
+  })
+
+  it('REJECTS more hours than the crew could physically have worked', async () => {
+    // Three people cannot work 8 hours in a 2-hour window. This is the typo, the units error, or the
+    // crew size that does not match who actually came — the unauditable number TURF-020 removes.
+    await inRolledBackTransaction(sql, async (tx) => {
+      await expectRejectedBy('visits_labor_hours_reconcile', () => complete(tx, 120, 3, '8.00'))
+    })
+  })
+
+  it('REJECTS the ticket’s exact scenario: 6.00 hours on a 3-hour one-person visit', async () => {
+    // Straight from the ticket: "labor_hours reads 6.0. Was that two people for 3 hours, or three
+    // for 2, or one person for 6 with a data-entry error?" With crew_size recorded the question is
+    // answerable, and this combination is now simply refused.
+    await inRolledBackTransaction(sql, async (tx) => {
+      await expectRejectedBy('visits_labor_hours_reconcile', () => complete(tx, 180, 1, '6.00'))
+    })
+  })
+
+  it('accepts that same 6.00 once the headcount explains it', async () => {
+    // Both directions. Two people for 3 hours IS 6.0 worker-hours, and the constraint must not
+    // reject correct data — otherwise the fix would block the real case it was written to describe.
+    await inRolledBackTransaction(sql, async (tx) => {
+      const rows = await complete(tx, 180, 2, '6.00')
+      expect(rows).toHaveLength(1)
+    })
+  })
+
+  it('REJECTS a crew of zero, and a crew of 40', async () => {
+    await inRolledBackTransaction(sql, async (tx) => {
+      await expectRejectedBy('visits_crew_size_plausible', () => complete(tx, 60, 0, '0.00'))
+    })
+    await inRolledBackTransaction(sql, async (tx) => {
+      // Above the ceiling. A fat-fingered headcount would otherwise divide every per-worker figure
+      // for that week by an order of magnitude.
+      await expectRejectedBy('visits_crew_size_plausible', () => complete(tx, 60, 40, '40.00'))
+    })
+  })
+
+  it('accepts a zero-duration visit with a real headcount, because the salt pass is legal', async () => {
+    // Start and Complete inside one minute truncates to 0.00 honestly, and no floor is ever applied
+    // (resolveCompletion explains why a floor corrupts job costing). The reconcile guard must not
+    // turn that honest record into a validation error: 0.00 <= 0 x crew_size + 0.01 holds.
+    await inRolledBackTransaction(sql, async (tx) => {
+      const rows = await complete(tx, 0, 2, '0.00')
+      expect(rows).toHaveLength(1)
+    })
+  })
+})
+
+describe('an assist records how many people came, not just that help arrived', () => {
+  // The same gap one level down. "Crew 1 helped for 2 hours" is 2 worker-hours or 6 depending on
+  // whether one hand or three came over — and those hours are subtracted from one crew's
+  // productivity and added to another's, so the error moves the number in BOTH directions.
+  async function assistParents(tx: Sql) {
+    const [division] = await tx<{ id: string }[]>`
+      insert into divisions (name) values ('Lawncare') returning id
+    `
+    const [primary] = await tx<{ id: string; name: string }[]>`
+      insert into crews (name, color_tone) values ('Crew A', 'complete') returning id, name
+    `
+    const [helper] = await tx<{ id: string; name: string }[]>`
+      insert into crews (name, color_tone) values ('Crew B', 'snow') returning id, name
+    `
+    const [customer] = await tx<{ id: string }[]>`
+      insert into customers (name) values ('Assist Test') returning id
+    `
+    const [property] = await tx<{ id: string }[]>`
+      insert into properties (customer_id, address_line1, city, state, postal_code)
+      values (${customer!.id}, '5 Test Way', 'Carmel', 'IN', '46033') returning id
+    `
+    const [visit] = await tx<{ id: string }[]>`
+      insert into visits (
+        property_id, division_id, service_type, scheduled_date, status,
+        crew_id, assigned_crew, arrival_at, arrival_source, departure_at, departure_source,
+        labor_hours, crew_size, completed_at
+      )
+      values (
+        ${property!.id}, ${division!.id}, 'mowing', '2026-08-22', 'complete',
+        ${primary!.id}, ${primary!.name},
+        '2026-08-22T13:00:00Z', 'manual', '2026-08-22T15:00:00Z', 'manual',
+        '4.00', 2, '2026-08-22T15:00:00Z'
+      )
+      returning id
+    `
+    return { visitId: visit!.id, helperId: helper!.id, helperName: helper!.name }
+  }
+
+  it('records hours and a headcount together', async () => {
+    await inRolledBackTransaction(sql, async (tx) => {
+      const p = await assistParents(tx)
+      const rows = await tx`
+        insert into visit_crew_assists (visit_id, crew_id, assisting_crew, labor_hours, assisting_crew_size)
+        values (${p.visitId}, ${p.helperId}, ${p.helperName}, '2.00', 2)
+        returning id
+      `
+      expect(rows).toHaveLength(1)
+    })
+  })
+
+  it('still accepts hours with NO headcount — partial knowledge beats none', async () => {
+    // Deliberate, and the column comment says so: the office may know Crew 1 helped for two hours
+    // without knowing how many came. Forcing the pair would mean recording nothing at all.
+    await inRolledBackTransaction(sql, async (tx) => {
+      const p = await assistParents(tx)
+      const rows = await tx`
+        insert into visit_crew_assists (visit_id, crew_id, assisting_crew, labor_hours)
+        values (${p.visitId}, ${p.helperId}, ${p.helperName}, '2.00')
+        returning id
+      `
+      expect(rows).toHaveLength(1)
+    })
+  })
+
+  it('REJECTS a headcount with no hours, which records nothing usable', async () => {
+    // The other direction is not symmetric: 3 people for an unknown duration cannot be added to
+    // anyone's worker-hours, so it is a number that looks like data and is not.
+    await inRolledBackTransaction(sql, async (tx) => {
+      const p = await assistParents(tx)
+      await expectRejectedBy('visit_crew_assists_size_needs_hours', () =>
+        tx`
+          insert into visit_crew_assists (visit_id, crew_id, assisting_crew, assisting_crew_size)
+          values (${p.visitId}, ${p.helperId}, ${p.helperName}, 3)
+        `,
+      )
     })
   })
 })

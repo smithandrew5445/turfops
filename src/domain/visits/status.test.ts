@@ -24,6 +24,10 @@ function completion(overrides: Partial<CompletionDetails> = {}): CompletionDetai
     arrivalAt: ARRIVAL,
     departureAt: DEPARTURE,
     laborHours: 1.5,
+    // TWO PEOPLE, and the number is not arbitrary: the window above is 45 minutes, so 1.5 labour
+    // hours is exactly 0.75h x 2. A default of 1 would make the baseline fixture violate
+    // `visits_labor_hours_reconcile` and every unrelated test would fail for the wrong reason.
+    crewSize: 2,
     revenueMicros: 62_500_000n,
     ...overrides,
   }
@@ -213,11 +217,55 @@ describe('completion requires job-costing data', () => {
   })
 
   it('allows a zero-length visit, since foremen round arrival and departure to the nearest five minutes', () => {
+    // The 4-minute salt pass, which is the commonest short visit in the trade: the times round to
+    // the same minute and the span reads zero, but two people were genuinely there for a few
+    // minutes. `SPAN_GRACE_HOURS` exists precisely so this honest record is not a validation error.
+    //
+    // `laborHours` is overridden alongside the span, and it has to be. The fixture default is 1.50 —
+    // correct for the 45-minute default window and IMPOSSIBLE in a zero-minute one, since two people
+    // cannot work 1.5 hours in no time at all. Before TURF-020 nothing noticed, because nothing
+    // related the hours to the span; this test previously passed while asserting a physically
+    // impossible record was acceptable.
     const result = transitionVisitStatus(inProgress, {
       to: 'complete',
-      completion: completion({ arrivalAt: ARRIVAL, departureAt: ARRIVAL }),
+      completion: completion({ arrivalAt: ARRIVAL, departureAt: ARRIVAL, laborHours: 0.13 }),
     })
     expect(result.ok).toBe(true)
+  })
+
+  it('REJECTS hours no crew could have worked in the recorded window (TURF-020)', () => {
+    // The ticket's own scenario: 6.00 labour hours where the timestamps say one person was on site
+    // for 45 minutes. Before crew size existed this stored happily and quietly corrupted revenue
+    // per worker-hour for that crew's whole week.
+    const result = transitionVisitStatus(inProgress, {
+      to: 'complete',
+      completion: completion({ laborHours: 6, crewSize: 1 }),
+    })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.fields?.laborHours).toContain('could work between the arrival and departure')
+  })
+
+  it('accepts those same hours once the headcount explains them', () => {
+    // Both directions, so the guard cannot pass by rejecting everything. 45 minutes x 8 people is
+    // 6.0 worker-hours — a big spring cleanup crew on one property, and entirely legitimate.
+    const result = transitionVisitStatus(inProgress, {
+      to: 'complete',
+      completion: completion({ laborHours: 6, crewSize: 8 }),
+    })
+    expect(result.ok).toBe(true)
+  })
+
+  it('requires a crew size at all, because it is the denominator', () => {
+    for (const crewSize of [0, -1, 21, 2.5]) {
+      const result = transitionVisitStatus(inProgress, {
+        to: 'complete',
+        completion: completion({ crewSize }),
+      })
+      expect(result.ok, `crewSize ${crewSize}`).toBe(false)
+      if (result.ok) return
+      expect(result.error.fields?.crewSize).toBe('Record how many people were on site.')
+    }
   })
 
   it('rejects an invalid date rather than storing NaN', () => {

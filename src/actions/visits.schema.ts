@@ -182,6 +182,23 @@ const laborHours = z
   .refine((value) => Number(value) >= 0, 'Labor hours cannot be negative.')
 
 /**
+ * HOW MANY PEOPLE WERE ON SITE (TURF-020).
+ *
+ * A NUMBER, not a decimal string — unlike labor hours, this counts people, so there is no precision
+ * to lose and `smallint` is the column. Coerced because an HTML form sends a string even from a
+ * stepper.
+ *
+ * Bounds match `visits_crew_size_plausible` exactly. Duplicating them here is deliberate: the
+ * database is the guarantee, but a constraint violation surfaces as a 500 while this surfaces as an
+ * inline field error the crew can actually fix (ADR-0003).
+ */
+const crewSize = z.coerce
+  .number({ message: 'Crew size must be a number.' })
+  .int('Crew size must be a whole number of people.')
+  .min(1, 'At least one person was on site.')
+  .max(20, 'That crew size looks wrong. Enter the number of people on site.')
+
+/**
  * IDEMPOTENCY KEY — the field app's retry contract (ADR-0003 §3). Client-generated, one per
  * user INTENT rather than one per request, so five taps at a spinner carry the same key and
  * produce one record.
@@ -250,6 +267,7 @@ export const completeVisitSchema = z.object({
   arrivalAt: instant,
   departureAt: instant,
   laborHours,
+  crewSize,
   equipmentUsed: optionalNote(500),
   crewNote: optionalNote(),
   /** Snow only. The domain and the database both reject it on a non-snow visit. */
