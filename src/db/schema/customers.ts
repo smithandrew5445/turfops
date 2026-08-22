@@ -43,7 +43,14 @@ export const customers = pgTable(
     status: customerStatus('status').notNull().default('active'),
     type: customerType('type').notNull().default('residential'),
     terms: paymentTerms('terms').notNull().default('due_on_receipt'),
-    invoiceDeliveryMethod: invoiceDelivery('invoice_delivery_method').notNull().default('email'),
+    // Defaults to 'mail' — the only delivery method that is self-sufficient. 'email' would
+    // contradict customers_email_delivery_requires_email below on any insert that omits
+    // billing_email, making a name-only customer impossible to create. The column stays
+    // notNull, so a nullable "undecided" state is not an option; the default therefore has
+    // to be a value that is valid against every other column's default. Callers that know
+    // the customer has an email address set 'email' explicitly (see the create-customer
+    // action) — this default only governs writers that say nothing at all.
+    invoiceDeliveryMethod: invoiceDelivery('invoice_delivery_method').notNull().default('mail'),
 
     // Date, not timestamptz: nobody records the hour they won an account, and a plain date
     // avoids the "signed on the 1st in UTC, the 31st locally" tenure-reporting bug.

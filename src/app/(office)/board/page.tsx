@@ -2,11 +2,14 @@ import { CalendarOff, LockKeyhole } from 'lucide-react'
 import type { Metadata } from 'next'
 import { HeldAccountsPanel, UnassignedStopsPanel, UnbilledQueuePanel } from '@/components/office/day-board-attention'
 import { CrewColumn } from '@/components/office/day-board-crews'
+import { DayBoardScheduleActions } from '@/components/office/day-board-schedule-actions'
 import { LinkButton } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { brand } from '@/config/brand'
 import { requirePermission } from '@/auth/guard'
+import { getCrewOptions } from '@/db/queries/crews'
 import { getDayBoard } from '@/db/queries/day-board'
+import { can } from '@/lib/auth'
 import { businessLocalDate } from '@/lib/datetime'
 import { formatMicros } from '@/lib/money'
 
@@ -32,10 +35,51 @@ import { formatMicros } from '@/lib/money'
 // actually has when they open the laptop — what is happening now, and what needs me. The property
 // list stays exactly where it is, reached from the nav, and every row here links into it.
 //
-// A Server Component with no client bundle at all. Every action is a link; there is no filter, no
-// sort, no refresh button. Live-updating this would be the obvious next reach and is deliberately
-// not here: a poll would be a client island plus a request every few seconds for a screen an owner
-// reloads by habit anyway.
+// A Server Component. There is still no filter, no sort and no refresh button, and live-updating is
+// still deliberately absent: a poll would be a client island plus a request every few seconds for a
+// screen an owner reloads by habit anyway.
+//
+// IT IS NO LONGER ZERO JAVASCRIPT, and that is TURF-024 buying something specific with the bundle.
+// The only island is `conduit`'s scheduling form, rendered per actionable stop and collapsed until
+// asked for — see day-board-schedule-actions.tsx for where it sits and how hard it is to hit by
+// accident. Nothing else on the page gained a client boundary: the rows, the panels, the money and
+// the empty state are all still server-rendered.
+//
+// ---------------------------------------------------------------------------
+// JUDGEMENT CALL — NO BULK "MOVE ALL REMAINING STOPS", AND THIS IS THE REASON
+// ---------------------------------------------------------------------------
+//
+// It is the obviously useful rain-day feature and it is left out on purpose, because it cannot be
+// built correctly at the level a bulk control implies.
+//
+// A reschedule requires TWO answers per visit that nothing can supply on the visit's behalf. The
+// skip reason is the column the rain-day report reads, and while "rain" is plausibly the same answer
+// for a whole afternoon, it is genuinely not always: one of those eleven stops moved because the
+// customer asked, and filing that as weather corrupts the one report this whole enum exists to
+// produce. Worse is the second answer. `customer_request` and `gate_locked_no_access` are billable or
+// not depending on whose fault it was, and the domain layer REFUSES to default it (resolveSkip) —
+// correctly, because defaulting to billable charges a customer for our own scheduling mistake and
+// defaulting to not-billable forgives a real same-day fee. Both are silent money.
+//
+// So a correct bulk action is one where every visit still carries an explicit answer. Build that and
+// you have a form with a reason select and a conditional billability pair PER ROW — eleven of each,
+// plus one shared date. That is not a bulk action; it is the same eleven forms stacked on one page
+// with one fewer button press, and it is worse than the per-row control because a single submission
+// either applies all eleven or none, so one unanswered billability question rejects the whole
+// afternoon's work and the owner cannot tell which row it was.
+//
+// The version that WOULD be usable is the version that defaults the reason to rain and skips the
+// billability question. That is exactly the rule the domain layer refuses, implemented in the UI, and
+// it would be a quiet money bug on the owner's own screen. Left out, stated here rather than in a
+// backlog note so the next agent does not read the absence as an oversight and helpfully add it.
+//
+// WHAT MAKES THE REAL RAIN DAY BEARABLE INSTEAD: every remaining stop's control is already open on
+// this screen, one collapsed line from the row, with the date field empty rather than pre-filled. The
+// owner works down the column. That is eleven deliberate answers, which is eleven decisions that
+// actually got made — and it is the honest cost of a data model that refuses to guess about money.
+//
+// A DATE PICKER would make this materially better (move a stop, then look at the day it landed on)
+// and remains the next ticket, unchanged by this one.
 //
 // MONEY IS PRESENT AND BELONGS HERE. This is the office surface, gated on `financials:read`
 // through the query's conditional SELECT — a crew never reaches this route (route-policy.ts) and
@@ -85,10 +129,23 @@ export default async function BoardPage() {
   //
   // A date picker is a real want and a later ticket. Today's board is the one that has to be right
   // first, and a `?date=` param would be the first hostile input on this screen.
-  const board = await getDayBoard(businessLocalDate(), {
-    role: auth.data.role,
-    scope: auth.data.scope,
-  })
+  // SCHEDULING IS A SEPARATE PERMISSION FROM READING THE BOARD (TURF-024). `visit:read:all` opens
+  // this page; moving or cancelling work needs `visit:write:schedule`, so the controls are resolved
+  // independently rather than assumed from having got this far. UI agreement with the actions' own
+  // guards and never a substitute for them — `cancelVisit` and `rescheduleVisit` each re-derive the
+  // session and re-authorize the row (ADR-0002).
+  //
+  // The crew list is fetched ONLY when it will be rendered: it is the reschedule form's crew picker,
+  // and a reader who cannot schedule has no use for the dispatch roster (src/db/queries/crews.ts).
+  const canSchedule = can(auth.data.role, 'visit:write:schedule')
+
+  const [board, crewOptions] = await Promise.all([
+    getDayBoard(businessLocalDate(), {
+      role: auth.data.role,
+      scope: auth.data.scope,
+    }),
+    canSchedule ? getCrewOptions({ role: auth.data.role }) : [],
+  ])
 
   const hasWork = board.totalStops > 0
 
@@ -140,7 +197,18 @@ export default async function BoardPage() {
               default is columns side by side rather than a single stacked feed. */}
           <div className="space-y-4 xl:col-span-2">
             {board.crews.map((crew) => (
-              <CrewColumn key={crew.name} crew={crew} />
+              <CrewColumn
+                key={crew.name}
+                crew={crew}
+                // A RENDERER, not a boolean. The controls are a client island and `day-board-crews`
+                // is a Server Component that should stay one; passing a function keeps the import of
+                // the island — and the permission decision behind it — on this page.
+                scheduleActionsFor={
+                  canSchedule
+                    ? (stop) => <DayBoardScheduleActions stop={stop} crews={crewOptions} />
+                    : undefined
+                }
+              />
             ))}
           </div>
           <div className="space-y-4">
@@ -153,6 +221,22 @@ export default async function BoardPage() {
         // the reason and offers the action that fills it. The unbilled queue still renders beside
         // it: billing backlog does not care that nothing is scheduled today, and on a quiet day it
         // is the most useful thing on the screen.
+        //
+        // UNCHANGED BY TURF-024, and its copy is now also the answer to the third judgement call.
+        //
+        // JUDGEMENT CALL — THE BOARD GAINS NO "CREATE VISIT" PATH. Booking new work needs a property
+        // before it needs anything else: a visit cannot exist without one, and choosing it is the
+        // decision the form is actually about. A create form launched from here would open with an
+        // empty property picker — a searchable list of 150 addresses — which is the property list
+        // with a worse interface, reached from a screen that was showing today. The property record
+        // already HAS the context (the account, its standing notes, what is already booked there,
+        // whether it is on hold), and `conduit`'s "Add job" affordance already lives there.
+        //
+        // The asymmetry is the point and it is not an inconsistency: cancel and reschedule take an
+        // EXISTING visit as their subject, and the board is full of existing visits it has already
+        // named. Create takes a property as its subject, and the board names properties only
+        // incidentally, as the address of a stop. So this empty state keeps pointing at /properties,
+        // which is where the create path correctly starts.
         <div className="mt-5 grid items-start gap-4 xl:grid-cols-3">
           <div className="rounded-md border border-hairline bg-surface xl:col-span-2">
             <EmptyState

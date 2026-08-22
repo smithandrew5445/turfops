@@ -29,6 +29,13 @@
       "when": 1787350918511,
       "tag": "0003_crews_table_and_crew_id_fks",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1787364556178,
+      "tag": "0004_customer_invoice_delivery_default_must_satisfy_its_own_check",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "customers" ALTER COLUMN "invoice_delivery_method" SET DEFAULT 'mail';

@@ -24,8 +24,10 @@ import type { BoardCrew, BoardStop, BoardStopStatus } from './day-board-view-mod
 // stops reads as one undifferentiated day and hides the thing that actually matters at a glance:
 // that one crew is three stops from done and the other has barely started.
 //
-// Server Components. No interaction beyond links, so no 'use client' — this is the app's most-
-// opened screen and it should ship no JavaScript to render.
+// Server Components. Still no 'use client' HERE: the scheduling controls arrive as an already-
+// rendered node through `scheduleActionsFor`, so this module keeps no knowledge of a client island
+// and the row layout stays a server render. The board ships JavaScript only for the rows that can
+// actually be acted on (TURF-024).
 
 /** Status → badge tone. A lookup, never a per-screen decision (see badge.tsx). */
 const STATUS_TONE: Record<BoardStopStatus, 'complete' | 'accent' | 'skipped' | 'idle'> = {
@@ -44,7 +46,23 @@ const STATUS_LABEL: Record<BoardStopStatus, string> = {
   scheduled: 'Scheduled',
 }
 
-export function CrewColumn({ crew }: { crew: BoardCrew }) {
+/**
+ * Renders the scheduling controls for one stop, or nothing.
+ *
+ * A FUNCTION PROP rather than a boolean, for the same reason the property record uses one: the
+ * controls are a client island and this module is a Server Component. Passing `canSchedule` would
+ * force this file to import the client component and decide when to show it; passing a renderer
+ * keeps that decision on the page, where the permission was actually resolved.
+ */
+export type StopActionsRenderer = (stop: BoardStop) => React.ReactNode
+
+export function CrewColumn({
+  crew,
+  scheduleActionsFor,
+}: {
+  crew: BoardCrew
+  scheduleActionsFor?: StopActionsRenderer
+}) {
   const headingId = `crew-${crew.name.replace(/\s+/g, '-').toLowerCase()}`
 
   return (
@@ -100,7 +118,7 @@ export function CrewColumn({ crew }: { crew: BoardCrew }) {
 
       <ol aria-labelledby={headingId} className="divide-y divide-hairline">
         {crew.stops.map((stop) => (
-          <StopRow key={stop.visitId} stop={stop} />
+          <StopRow key={stop.visitId} stop={stop} actions={scheduleActionsFor?.(stop)} />
         ))}
       </ol>
 
@@ -119,7 +137,7 @@ export function CrewColumn({ crew }: { crew: BoardCrew }) {
  * The whole row is not a link — the ADDRESS is. A row-sized click target would swallow the
  * customer link beside it, and "open in new tab" on a div does not work.
  */
-function StopRow({ stop }: { stop: BoardStop }) {
+function StopRow({ stop, actions }: { stop: BoardStop; actions?: React.ReactNode }) {
   return (
     <li
       className={cn(
@@ -172,6 +190,12 @@ function StopRow({ stop }: { stop: BoardStop }) {
               Account on hold
             </p>
           ) : null}
+          {/* LAST IN THE ROW, BELOW THE HOLD. The hold is the signal and must stay the loudest thing
+              here, so the control that acts on it sits underneath rather than competing with it —
+              and on a held stop this is precisely the useful adjacency: "do not work this" and
+              "cancel it" one line apart, which is the action an owner takes on a suspended account
+              that is still on today's route. */}
+          {actions}
         </div>
 
         <div className="flex shrink-0 items-baseline gap-3">
