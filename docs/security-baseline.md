@@ -333,6 +333,56 @@ portal makes them *externally* untrusted (`photos.source = 'customer'`).
 
 ---
 
+### Status: IMPLEMENTED as of TURF-022 — what enforces each rule
+
+The nine rules above were written before an upload path existed. It exists now, and this table is
+the map from rule to the code that enforces it and the test that proves it. `conduit` filled this
+in; the rules themselves are `sentinel`'s and are unchanged.
+
+| Rule | Enforced by | Proven by |
+|---|---|---|
+| 1. Sniff the bytes, not the extension | `sniffImageType` (`src/adapters/storage/image-bytes.ts`), called before anything else touches the buffer | `image-bytes.test.ts` (a PHP script, a PDF, an ELF binary, an MP4 sharing HEIC's container, a RIFF that is really WAV, a GIF); `e2e/photos.spec.ts` uploads a script named `driveway.jpg` declared `image/jpeg` and gets a 400 |
+| 2. Server-generated filenames | `buildVisitPhotoKey`; the action has **no parameter** for a filename or declared type | `photos.test.ts` (key shape); e2e uploads a file named `../../etc/passwd` and asserts the stored key contains neither `..` nor `passwd` |
+| 3. Hard size cap before buffering | `readCapped` streams with a ceiling and cancels the stream (`src/app/api/photos/route.ts`); re-checked on the buffer in the action | `photos.test.ts` (declared and actual, and that the transcoder is never invoked); e2e sends 13MB and gets 413 |
+| 4. Re-encode server-side | `createSharpTranscoder`, **mandatory** — see the decision note below | `sharp-transcoder.test.ts` asserts an appended `<?php` payload is absent from the output bytes, and that a 12MP input lands ~340KB |
+| 5. Strip EXIF GPS, keep DateTimeOriginal | Timestamp read from the original bytes *before* the re-encode discards the metadata block; no `.withMetadata()` call exists | `sharp-transcoder.test.ts` asserts GPS absent from the **output bytes** (not that a flag was passed); `containsExifGpsBlock` is also a runtime last-line check in the action |
+| 6. No public bucket, short-lived signed URLs | Unchanged read path (`getSignedUrl`, 900s); write path stores `private, max-age=…, immutable` and never a public URL | Existing read-path tests |
+| 7. Authorize the upload **and** the row | `requirePermission('photo:write')` as the action's first statement, **plus** `assertVisitWritable`, which scopes a crew to its own assigned visit | `photos.test.ts` (denied caller touches no storage, no transcoder, no database; a crew cannot attach to another crew's visit) |
+| 8. Customer photos are moderated | `PHOTO_SOURCE_BY_ROLE` → `moderationStatusFor`, both derived from the session; no request field for either | `photos.test.ts` (a body attempting `source: 'customer'` is ignored); e2e proves a `pending` row is outside the read query's predicate and enters it on approval |
+| 9. No `dangerouslySetInnerHTML` on captions | Captions stored verbatim and rendered as text | `photos.test.ts` asserts a caption containing `<` is stored unmodified rather than stripped |
+
+**Three decisions worth recording, because a future reader will otherwise re-litigate them:**
+
+1. **Bytes pass through the app server; there is no presigned direct-to-bucket PUT.** A presigned
+   PUT defeats rules 1, 3, 4 and 5 simultaneously — they are all operations on bytes, and a direct
+   upload means no code of ours ever sees them. The mitigations (a policy `Content-Length`
+   condition, a post-upload sweep, a storage-event trigger) either inspect no content or require a
+   vendor primitive with no MinIO equivalent, violating portability rule 3.
+2. **Re-encoding is mandatory: the upload fails closed.** If the image pipeline is unavailable
+   nothing is stored. A best-effort fallback would store the raw, unvalidated, GPS-bearing buffer
+   precisely when something is already wrong. The cost — a crew cannot document a job — is
+   mitigated by `probe()` (so a missing native binary is a deploy-time answer, not a 6am one) and
+   by distinguishing `PHOTO_UNDECODABLE` ("retake this photo") from `PHOTO_PIPELINE_UNAVAILABLE`
+   ("keep it, retry"), because those need opposite behaviour from a field client. No failure
+   message ever implies the photo was saved.
+3. **The upload path cannot produce `source = 'customer'`.** Source is derived from the session
+   role, and the `customer` role is declared-but-not-enabled with an empty permission set. Accepting
+   customer uploads today would mean an unauthenticated write endpoint for untrusted images built
+   before the moderation UI that reviews them. The source→moderation *policy* ships and is tested;
+   the intake does not.
+
+**Two gaps this ticket did not close, recorded rather than left implicit:**
+
+- **A signed URL is a bearer capability that outlives the session.** It keeps working after sign-out
+  for its full TTL and **cannot be revoked**. A short TTL (900s) is the only mitigation available and
+  nothing here implies otherwise. Note `presignGet` still permits a TTL up to 604800s (7 days); the
+  photo read path asks for 900s, but the adapter would honour a longer request from a future caller.
+- **`fileStore.delete` now has exactly one production caller** — the orphan cleanup when a row insert
+  fails after the object was written. Deleting the object behind a **soft-deleted** photo
+  (`photos.deleted_at`) still has no caller, so those objects are retained indefinitely. That is a
+  cost and retention question, not a correctness one, and it needs a deliberate decision about how
+  long evidence must outlive its row.
+
 ## 4a. The public demo is a writable deployment — TURF-036
 
 ### The problem, stated exactly

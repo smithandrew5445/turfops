@@ -14,9 +14,30 @@ import { LinkButton } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { brand } from '@/config/brand'
 import { requirePermission } from '@/auth/guard'
+import { createS3FileStore, s3ConfigFromEnv } from '@/adapters/storage/s3'
+import type { FileStore } from '@/adapters/storage/types'
 import { getCrewOptions } from '@/db/queries/crews'
 import { getPropertyRecord } from '@/db/queries/properties'
 import { can } from '@/lib/auth'
+
+/**
+ * The store used to sign photo URLs for READING, or `undefined` when object storage is
+ * unconfigured.
+ *
+ * DELIBERATELY NOT SYMMETRIC WITH THE UPLOAD ROUTE, which falls back to an in-memory fake so a
+ * write is accepted on an unconfigured deployment. A per-request fake is empty on every request,
+ * so using one here would sign URLs for objects it has never held — turning "no picture" into "a
+ * broken picture", which is worse: a broken image on a liability record looks like lost evidence
+ * rather than an unconfigured bucket.
+ *
+ * Returning undefined keeps the documented degradation in `GetPropertyRecordDeps`: photos carry no
+ * URL and the render sites drop them, rather than the page 500ing. `s3ConfigFromEnv` throws on
+ * missing variables by design, so the env check has to come first.
+ */
+function photoStore(): FileStore | undefined {
+  if (process.env.S3_ENDPOINT === undefined || process.env.S3_ENDPOINT === '') return undefined
+  return createS3FileStore(s3ConfigFromEnv())
+}
 
 // THE PROPERTY RECORD — the office centrepiece (TURF-006).
 //
@@ -122,7 +143,14 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
   // Returns null both when the property does not exist and when this viewer may not see it —
   // the two are deliberately indistinguishable, so a 404 cannot be used to probe which
   // property IDs are real.
-  const record = await getPropertyRecord(id, { role: auth.data.role })
+  //
+  // THE `fileStore` IS WHAT MAKES PHOTOS APPEAR, and omitting it was a silent bug (found by
+  // `conduit` while building TURF-022). `deps` defaults to `{}`, so `derivePhotos` signed no URL,
+  // every photo came back with `url: null`, and the render sites correctly filtered them all out
+  // — so NO photo displayed on this screen at all, including the 14 seeded ones. Nothing errored
+  // and nothing logged; the page just quietly had no pictures, which is the worst shape of defect
+  // for a feature whose entire point is liability evidence on a snow visit.
+  const record = await getPropertyRecord(id, { role: auth.data.role }, { fileStore: photoStore() })
 
   // The EMPTY-ROUTE case, distinct from an empty activity feed: a property that does not exist
   // is a 404, not a blank record. not-found.tsx renders the recovery path.
