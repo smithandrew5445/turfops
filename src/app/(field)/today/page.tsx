@@ -1,11 +1,14 @@
 import { CalendarCheck, LockKeyhole, Smartphone } from 'lucide-react'
+import { CachedRouteNotice } from '@/components/field/cached-route-notice'
 import { CurrentJobCard } from '@/components/field/current-job-card'
+import { FieldCacheRegistrar } from '@/components/field/field-cache-registrar'
 import { LastVisitCard } from '@/components/field/last-visit-card'
 import { NotePresets } from '@/components/field/note-presets'
 import { OfflineBannerLive } from '@/components/field/offline-banner-live'
 import { RouteList } from '@/components/field/route-list'
 import { RouteSheet } from '@/components/field/route-sheet'
 import { ScopeChecklist } from '@/components/field/scope-checklist'
+import { SignedOutCachePurge } from '@/components/field/signed-out-cache-purge'
 import { VisitActionBar } from '@/components/field/visit-action-bar'
 import { UnsentWorkNotice } from '@/components/field/unsent-work-notice'
 import { VisitDraftProvider } from '@/components/field/visit-draft'
@@ -60,6 +63,15 @@ export default async function TodayPage() {
   if (!auth.ok) {
     return (
       <main id="field-main" className="px-4">
+        {/* THE SIGN-OUT PURGE, AT THE ONLY PLACE THE APP LEARNS THE SESSION IS GONE (TURF-027).
+            Whether the crew tapped sign out or the session simply expired, this branch is what
+            renders — so hanging the purge here covers both without a sign-out button needing to
+            remember. A shared tablet handed over at the shop must not still hold a readable route
+            sheet with a gate code on it. The purge is a local CacheStorage delete, so it works with
+            the radio off, which is the case that matters: the handover happens at the shop, often
+            with no signal. The IndexedDB outbox is untouched — that is the crew's own unsent work,
+            and the copy below promises it survives. */}
+        <SignedOutCachePurge />
         <EmptyState
           icon={<LockKeyhole aria-hidden="true" className="size-10" />}
           title="You’re signed out"
@@ -91,11 +103,27 @@ export default async function TodayPage() {
     (current?.scope ?? []).map((item) => [item.id, item.label]),
   )
 
+  // THE INSTANT THIS DOCUMENT WAS RENDERED (TURF-027). Baked into the HTML, which is the point: a
+  // document replayed from CacheStorage carries the time it was ORIGINALLY produced, so comparing it
+  // against the device clock is what tells a crew whether they are reading something live or a copy
+  // from 6:12am. Not money and not route data — one timestamp.
+  const renderedAtIso = new Date().toISOString()
+
   return (
     <>
+      {/* Installs the service worker so this screen can be reopened with the radio off, and tells it
+          which viewer is on the device so a role change purges the route (TURF-027). Crew-only
+          registration; see the component for why it is not in the root layout. */}
+      <FieldCacheRegistrar role={auth.data.role} />
+
       {/* The depth comes from the device outbox (TURF-013), which only a client island can read —
           this page renders on the server, where the queue is by definition invisible. */}
       <OfflineBannerLive />
+
+      {/* STALENESS, ABOVE EVERYTHING IT QUALIFIES. Renders nothing on a live document — a notice
+          that appears during normal use is one the crew learns to ignore, and this one has to be
+          believed the single time it matters. */}
+      <CachedRouteNotice renderedAtIso={renderedAtIso} />
 
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-4 py-3">
         <div>

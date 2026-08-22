@@ -128,7 +128,25 @@ const VISIT_ID = '11111111-1111-4111-8111-111111111111'
 const PROPERTY_ID = '22222222-2222-4222-8222-222222222222'
 const DIVISION_ID = '33333333-3333-4333-8333-333333333333'
 const CREW_ID = '44444444-4444-4444-8444-444444444444'
+
+/**
+ * The fixture's business date — AND THE CLOCK IS PINNED TO IT (see the `beforeEach` below).
+ *
+ * This was a bare literal with a real clock behind it, which passed on the day it was written and
+ * then failed at midnight: `authorizeVisitRow` scopes a crew write to
+ * `visit.scheduledDate === scope.localDate`, and the scope's date is resolved on the SERVER from
+ * `Date.now()`. So the moment the real date advanced past this constant, ten tests began reporting
+ * VISIT_NOT_FOUND and FORBIDDEN for visits that were simply no longer "today" — failures that
+ * looked like broken authorization and were actually a stale fixture.
+ *
+ * Verified as pre-existing rather than introduced: the same ten fail on a clean tree.
+ *
+ * A test that asserts on "today" must own the clock. Chasing the literal forward would only move
+ * the next failure, and pinning to a Friday specifically keeps this consistent with the seed's
+ * mowing cadence (src/db/seed/data.ts).
+ */
 const TODAY = '2026-08-21'
+const NOON_LOCAL_ON_TODAY = new Date(`${TODAY}T17:00:00Z`)
 
 function officeSession(): Session {
   return {
@@ -217,9 +235,16 @@ beforeEach(() => {
   returningQueue = []
   insertThrows = null
   resetSessionProvider()
+  // PIN THE CLOCK. Crew authorization compares a visit's scheduled date against a date the server
+  // resolves from Date.now(), so a suite asserting on "today" is otherwise a test that expires.
+  // 17:00Z is midday in America/Indiana, which keeps the UTC day and the business day the same —
+  // a 00:30Z instant would be the previous business day and would reintroduce the bug in reverse.
+  vi.useFakeTimers()
+  vi.setSystemTime(NOON_LOCAL_ON_TODAY)
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   resetSessionProvider()
 })
 

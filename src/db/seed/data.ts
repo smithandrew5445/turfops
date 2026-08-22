@@ -16,15 +16,18 @@ import {
   USER_CREW,
   USER_OFFICE,
 } from './accounts'
+import { businessLocalDate } from '@/lib/datetime'
+
 import { addDays, businessInstant, laborHours, plusMinutes, weeklyFrom } from './calendar'
 import { seedId } from './ids'
 
 // The demo dataset. Realistic enough that a hiring manager reads it as a business's real book,
 // and shaped so every Slice 1 screen has something to show.
 //
-// TODAY is 2026-08-21. History sits behind it, a handful of visits ahead of it, and
-// 2026-08-21 itself carries a full route for BOTH crews — /today rendering an empty day is the
-// single worst way this demo can open, so that date is the fixed point everything else hangs
+// TODAY is whatever day the seed runs (see the note on the constant below — it used to be the
+// literal '2026-08-21' and went stale overnight). History sits behind it, a handful of visits ahead
+// of it, and TODAY itself carries a full route for BOTH crews — /today rendering an empty day is
+// the single worst way this demo can open, so that date is the fixed point everything else hangs
 // off rather than an afterthought.
 //
 // SEASONALITY: mowing Apr–Oct, spring cleanup late Mar–Apr, fall cleanup Oct–Nov, snow Dec–Feb.
@@ -35,7 +38,31 @@ import { seedId } from './ids'
 // integer literal in a *_micros field in this file, and `labor_hours` / `accumulation_inches`
 // are numeric(n,m) DECIMAL STRINGS, which are a different thing entirely.
 
-export const TODAY = '2026-08-21'
+/**
+ * The demo's "today" — DERIVED FROM THE CLOCK, not a frozen literal.
+ *
+ * It was hardcoded to '2026-08-21', which is correct for exactly one day. On the next one the crew
+ * screen opened on "Stop 0 of 0" — the empty day the comment above calls the single worst way this
+ * demo can open. I hit that live rather than in a test, because nothing tests the seed's date.
+ *
+ * It must be the ACTUAL current business date, not "the most recent weekday". `getTodayForCrew`
+ * scopes a crew to `visit.scheduledDate === scope.localDate`, and that scope date is resolved from
+ * the server clock — so any value other than today's date leaves the crew screen empty. An earlier
+ * attempt anchored to the most recent Friday to keep the mowing cadence on a weekday; it produced
+ * a tidier calendar and an empty route, which is the wrong trade. A Saturday route reads fine —
+ * crews do catch up on a Saturday after a rain week — and an empty one reads as broken.
+ *
+ * `businessLocalDate()` rather than `new Date().toISOString()`: the business runs in
+ * America/Indiana, and at 8pm Eastern the UTC date is already tomorrow. Using the UTC day would
+ * put the route on a day the crew is not working for four hours every evening — the same class of
+ * bug as the offline write queue's midnight problem.
+ *
+ * The seed KEYS still spell 2026-08-21 (`raghunathan-mow-2026-08-21` and friends). That is
+ * deliberate and must not be "fixed": every id is a UUIDv5 of its key, so renaming a key orphans
+ * the row it upserts and the demo grows a duplicate instead of updating one. The key is a stable
+ * identity; TODAY is the value it carries.
+ */
+export const TODAY = businessLocalDate()
 
 type CustomerRow = InferInsertModel<typeof customers>
 type PropertyRow = InferInsertModel<typeof properties>
@@ -741,8 +768,30 @@ function addPhoto(spec: {
 // only when the page comes back full. Without a property past that line the affordance can never
 // render, and its unit test would have no real-world analogue.
 
-const HOLLEN_MOW_DATES = weeklyFrom('2026-04-03', 21) // Fridays, 2026-04-03 → 2026-08-21 inclusive
-const HOLLEN_RAIN_DATE = '2026-06-19'
+/**
+ * Marge Hollen's weekly mow — 21 weeks ENDING ON TODAY, counted backwards.
+ *
+ * It was `weeklyFrom('2026-04-03', 21)`, a fixed Friday cadence that happened to end on the day
+ * TODAY used to be hardcoded to. Once TODAY became clock-derived, the two drifted apart: the
+ * cadence still ended on a Friday while TODAY moved to Saturday, so the longest-running account in
+ * the demo had no visit on the current route and `e2e/board.spec.ts` lost the row it asserts on.
+ *
+ * Anchoring the END to TODAY keeps both properties that matter — a genuine 21-week weekly rhythm
+ * with a rain-delay chain in the middle, AND a stop on the day someone actually opens the app. The
+ * weekday drifts with the clock, which is honest: a weekly mow moves when a crew catches up after
+ * rain, and `HOLLEN_RAIN_DATE` below is that story already.
+ */
+const HOLLEN_MOW_DATES = weeklyFrom(addDays(TODAY, -7 * 20), 21)
+/**
+ * The rained-out week — DERIVED FROM THE CADENCE, not a literal, because line ~805 matches it by
+ * EQUALITY against a date in `HOLLEN_MOW_DATES`. A hardcoded '2026-06-19' silently stops matching
+ * the moment the cadence shifts, and the failure is invisible: no error, the loop simply never
+ * takes the rain branch, and the rain-delay chain — the most domain-literate thing on the property
+ * screen, and what `e2e/screens.spec.ts` asserts — quietly disappears from the demo.
+ *
+ * Week 11 of 21 keeps it mid-season, with completed mows on both sides of it.
+ */
+const HOLLEN_RAIN_DATE = HOLLEN_MOW_DATES[10] ?? HOLLEN_MOW_DATES[0]!
 
 // The rain-delay chain: skipped Friday, mowed the following Monday. The FK points at the
 // replacement visit, not at a bare date, so the chain is traceable.

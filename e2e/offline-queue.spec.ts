@@ -25,21 +25,24 @@ import { restoreVisits, snapshotVisits, type VisitSnapshot } from './restore-vis
 // all module state, keeping only what was written to IndexedDB. That is exactly the boundary under
 // test — if the completion survives a reload, it survived the bug.
 //
-// HOW "OFFLINE" IS SIMULATED, and why it is not `context.setOffline(true)` for the whole test.
+// HOW "OFFLINE" IS SIMULATED. The radio is off for the whole recovery, reload included.
 //
-// The first version of this file did exactly that and could not run: `page.reload()` fails with
-// ERR_INTERNET_DISCONNECTED, because this app has NO SERVICE WORKER, so with the radio off there is
-// no cached document to load. That is a real gap and it is filed as TURF-027 — a crew who
-// force-closes the app in a dead zone today cannot reopen it at all. It does not change what THIS
-// ticket is responsible for (the queued write survives; it is the shell that will not boot), but it
-// does mean the assertion has to be staged the way the real recovery happens: the crew force-closes
-// in the dead zone and reopens once the truck has moved back into partial coverage.
+// This used to be staged: the tap was genuinely offline, then the radio came back so the DOCUMENT
+// could load while `page.route` kept the WRITE path aborted. That was a workaround for TURF-027 —
+// the app had no service worker, so `page.reload()` with the radio off died on
+// ERR_INTERNET_DISCONNECTED and there was no way to test the real force-close-in-a-dead-zone
+// recovery at all.
 //
-// So: the TAP happens genuinely offline, then the document is allowed to load while the WRITE path
-// stays broken — `page.route` aborts the Server Action POST. That is a real and common field state
-// (the page loads, our write does not land) and it keeps the entry queued across the reload, which
-// is the thing under test. The alternative — going fully online — would let the queue drain during
-// the reload and the test would assert nothing.
+// TURF-027 SHIPPED, so the workaround is gone: the reload below happens with the network genuinely
+// dead, which is the actual field scenario the ticket was written about rather than an approximation
+// of it. The document comes out of the service worker's cache (public/sw.js), and everything the
+// assertions read about the QUEUE can still only have come from IndexedDB. Nothing needs to keep the
+// write path broken any more — an offline reload cannot drain the queue, because there is nothing to
+// drain to.
+//
+// The network is killed by `killNetwork` rather than `context.setOffline` for a dev-server reason
+// that has nothing to do with the app; see that function's note, which is worth reading before
+// changing any of this.
 //
 // WHY THESE RUN SERIALLY AND WHY THEY RESTORE. `context.setOffline` is per-context, and the
 // completion is a REAL write against the seeded database — which it has to be, because the claim under
@@ -57,22 +60,71 @@ test.describe.configure({ mode: 'serial' })
 const BANNER = { role: 'status' as const }
 
 /**
- * Breaks the WRITE path while leaving document loads working — the "page loads, our write does not
- * land" state, which is both a real field condition and the only way to reload a page in this app
- * while keeping an entry queued (see the header note on TURF-027).
+ * KILLS THE NETWORK FOR REAL, WITHOUT KILLING NEXT'S DEV WEBSOCKET (TURF-027).
  *
- * A Server Action is a POST to the page's own URL carrying the `next-action` header, which is what
- * distinguishes it from the document GET.
+ * `context.setOffline(true)` is the obvious way to do this and it CANNOT be used for the reload.
+ * Not because it is too weak — because in `next dev` it is too strong in an irrelevant direction:
+ * it also severs the Turbopack HMR websocket, and the dev client waits on that socket before it
+ * hydrates. The result is a page that loads from the service-worker cache perfectly and then never
+ * attaches React — no banner, no queue state, no interactivity — for a reason that has nothing to do
+ * with this app and does not exist in production. Next's own offline guide says as much:
+ * "Dev mode is not a reliable reference for offline behavior."
+ *
+ * So the radio is turned off the way the APP experiences it, at the two seams the app can actually
+ * observe:
+ *   1. every HTTP request aborts with the browser's real disconnected error, and
+ *   2. `navigator.onLine` reports false, which is what OfflineBanner reads.
+ *
+ * This is a STRICTER test of the thing under test than setOffline would be, which is the part worth
+ * being clear about: a document GET that aborts with ERR_INTERNET_DISCONNECTED is exactly what the
+ * ticket's original failure was, so if the service worker is not serving `/today` from cache, this
+ * reload fails with that identical error. Nothing here weakens the assertion — the page has no
+ * network, and the only reachable HTTP response is the cache.
  */
-async function breakWritePath(page: import('@playwright/test').Page): Promise<void> {
-  await page.route('**/today', async (route) => {
-    const request = route.request()
-    if (request.method() === 'POST') {
-      await route.abort('internetdisconnected')
-      return
-    }
-    await route.continue()
+async function killNetwork(page: import('@playwright/test').Page): Promise<void> {
+  // Applies to the document the reload is about to fetch, so it must be installed before it.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'onLine', { get: () => false, configurable: true })
   })
+  await page.route('**/*', (route) => route.abort('internetdisconnected'))
+}
+
+/**
+ * Waits until the service worker is controlling the page (TURF-027).
+ *
+ * REQUIRED BEFORE GOING OFFLINE, and it is the difference between a test that means something and a
+ * flaky one. On a device's very first load the worker installs but does not yet control the existing
+ * client, so a reload issued immediately would bypass the cache and fail with
+ * ERR_INTERNET_DISCONNECTED for a reason that has nothing to do with the app being wrong. Waiting
+ * for `controller` mirrors the real device, where the crew loaded the app at the shop hours before
+ * they reached the dead zone.
+ *
+ * The second wait is for the cache ENTRY, not just the controller: the worker caches `/today` as it
+ * serves it, so the document being controlled and the document being stored are two moments.
+ */
+async function waitForFieldCache(page: import('@playwright/test').Page): Promise<void> {
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, {
+    timeout: 15_000,
+  })
+
+  // Reload once under the now-active controller. The FIRST load of a session went out before the
+  // worker was controlling anything, so it was never cached; this is the load that populates it.
+  await page.reload()
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, {
+    timeout: 15_000,
+  })
+
+  await page.waitForFunction(
+    async () => {
+      const names = await caches.keys()
+      const routeCache = names.find((name) => name.startsWith('turfops-route-'))
+      if (!routeCache) return false
+      const cache = await caches.open(routeCache)
+      return (await cache.match('/today')) !== undefined
+    },
+    null,
+    { timeout: 15_000 },
+  )
 }
 
 test.describe('offline write queue', () => {
@@ -107,19 +159,23 @@ test.describe('offline write queue', () => {
     await page.evaluate(() => window.localStorage.clear()).catch(() => {})
   })
 
-  test('a completion tapped OFFLINE survives a full page reload', async ({ page, context }) => {
+  test('a completion tapped OFFLINE survives a full page reload IN THE DEAD ZONE', async ({
+    page,
+    context,
+  }) => {
     await page.goto('/today')
+
+    // The app has been open on a working connection, which is how a crew tablet always reaches a
+    // dead zone. This is what makes the offline reload below possible (TURF-027).
+    await waitForFieldCache(page)
 
     const complete = page.getByRole('button', { name: /^(Complete|Start)$/ })
     await expect(complete).toBeVisible()
     const action = ((await complete.textContent()) ?? '').trim()
 
-    // OFFLINE FIRST, so there is no chance the write reaches the server before the reload. This is
-    // the dead-zone tap, not a fast one that happened to be queued for a moment.
     // THE TAP IS GENUINELY OFFLINE. The radio is off, the banner says so, and the outbox will not
     // even attempt a send — this is the dead-zone tap, not a fast one that happened to be queued for
     // a moment.
-    await breakWritePath(page)
     await context.setOffline(true)
     await expect(page.getByRole(BANNER.role).filter({ hasText: /^Offline/ })).toBeVisible()
 
@@ -135,13 +191,19 @@ test.describe('offline write queue', () => {
     await expect(page.getByRole(BANNER.role).filter({ hasText: /1 update queued/ })).toBeVisible()
 
     // ---------------------------------------------------------------------------------------
-    // THE RELOAD. Everything in React and every module-level variable is destroyed here. What
-    // comes back can only have come from IndexedDB.
+    // THE RELOAD, WITH THE RADIO STILL OFF (TURF-027). This is the force-close in the dead zone.
+    // Everything in React and every module-level variable is destroyed here; the DOCUMENT comes
+    // from the service worker's cache and the QUEUE can only have come from IndexedDB.
     //
-    // The radio comes back so the DOCUMENT can load, but the write path stays aborted by the route
-    // handler above — so the entry is still queued when the page repaints, which is the state the
-    // assertions below are about.
+    // If TURF-027 regresses — the worker stops registering, the allowlist stops matching `/today`,
+    // the cache version is bumped without the cache being repopulated — this line fails with
+    // net::ERR_INTERNET_DISCONNECTED, which is the exact error that opened the ticket.
     // ---------------------------------------------------------------------------------------
+    // ORDER MATTERS. `killNetwork` installs the abort route FIRST, so every HTTP request is already
+    // dead before `setOffline` is released — the queue gets no window in which to drain. Releasing
+    // setOffline is only about letting the dev server's HMR websocket reconnect; as far as the app is
+    // concerned the network is gone, and `navigator.onLine` still reports false.
+    await killNetwork(page)
     await context.setOffline(false)
     await page.reload()
 
@@ -157,6 +219,114 @@ test.describe('offline write queue', () => {
     // available before the tap must NOT be offerable now — a stop whose completion is already
     // durable must not invite a second one.
     await expect(page.getByRole('button', { name: new RegExp(`^${action}$`) })).toHaveCount(0)
+
+    // THE BANNER BEHAVES IDENTICALLY TO THE ONLINE-SHELL CASE (TURF-027 criterion 4). It reads
+    // Offline, because it does — the document came from a cache, not from a connection, and a
+    // cache-served page that presented itself as connected would be the single most misleading
+    // thing on the screen.
+    await expect(page.getByRole(BANNER.role).filter({ hasText: /^Offline/ })).toBeVisible()
+  })
+
+  test('the standing notes are readable after an OFFLINE reload — the gate code and the animal warning', async ({
+    page,
+    context,
+  }) => {
+    // TURF-027 criterion 2, and the reason the whole ticket is liability-critical rather than a
+    // convenience fix: a gate code and a dog warning are the highest-stakes content on this screen.
+    // A crew standing at a fence in a dead zone with a tablet that will not boot cannot read either.
+    await page.goto('/today')
+    await waitForFieldCache(page)
+
+    // Captured while online so the offline assertion compares against the REAL notes rather than a
+    // hardcoded string that would silently stop matching when the seed changes.
+    const notes = page.getByRole('region', { name: /standing notes/i })
+    await expect(notes).toBeVisible()
+    const onlineNotes = ((await notes.innerText()) ?? '').trim()
+    expect(onlineNotes.length).toBeGreaterThan(0)
+
+    await context.setOffline(true)
+    await killNetwork(page)
+    // See the ordering note in the first test: the aborts are installed before setOffline is
+    // released, so nothing reaches the network at any point.
+    await context.setOffline(false)
+    await page.reload()
+
+    await expect(notes).toBeVisible({ timeout: 10_000 })
+    expect(((await notes.innerText()) ?? '').trim()).toBe(onlineNotes)
+  })
+
+  test('an offline reload says plainly that it is a saved copy, with the time it was fetched', async ({
+    page,
+    context,
+  }) => {
+    // TURF-027 criterion 3. A stale route that renders confidently is the dangerous outcome: if the
+    // office cancelled a visit or an account went suspended, a crew reading a cached copy may work a
+    // stop they must not work.
+    //
+    // The notice is suppressed under STALE_AFTER_MS so it never fires during normal use, so this
+    // test moves the DEVICE clock forward rather than waiting five minutes. That is the honest
+    // simulation: the document's render time is fixed in the cached HTML and the crew's tablet is
+    // what advances.
+    await page.goto('/today')
+    await waitForFieldCache(page)
+
+    const notice = page.getByTestId('cached-route-notice')
+    // Live, so silent.
+    await expect(notice).toHaveCount(0)
+
+    await context.setOffline(true)
+    await page.clock.install()
+    await killNetwork(page)
+    await context.setOffline(false)
+    await page.reload()
+    // Past RISKY_AFTER_MS, which is the state that names the consequence to the crew.
+    await page.clock.fastForward('50:00')
+
+    await expect(notice).toBeVisible({ timeout: 10_000 })
+    // The TIME is the message — an absolute clock time, because a crew reconciling against what
+    // dispatch said at the shop is comparing clock times, not doing arithmetic in a truck.
+    await expect(notice).toHaveText(/Saved copy from \d{1,2}:\d{2}[ap]m/)
+    await expect(notice).toHaveText(/Confirm before you work a stop/)
+  })
+
+  test('no office document is ever cached on a crew device', async ({ page }) => {
+    // THE SHARPEST CONSTRAINT IN THIS TICKET (CLAUDE.md): ADR-0013 strips money from crew responses
+    // server-side, but a cache is a NEW persistence layer on a device that gets left on a lawn. If
+    // the worker cached generically, an office sign-in on this tablet would put `/board` — today's
+    // revenue and the uninvoiced total — onto disk.
+    //
+    // This asserts the allowlist directly rather than trusting the comment in public/sw.js: the only
+    // document key in any turfops cache is `/today`.
+    await page.goto('/today')
+    await waitForFieldCache(page)
+
+    // Visit an office route so the worker has had the chance to cache it and must have declined.
+    // A crew session gets a denial screen here, which is still a DOCUMENT response and still the
+    // thing that must not be stored.
+    await page.goto('/board').catch(() => {})
+    await page.goto('/today')
+
+    const documentKeys = await page.evaluate(async () => {
+      const names = (await caches.keys()).filter((name) => name.startsWith('turfops-'))
+      const keys: string[] = []
+      for (const name of names) {
+        const cache = await caches.open(name)
+        for (const request of await cache.keys()) keys.push(new URL(request.url).pathname)
+      }
+      // DOCUMENTS ARE WHAT THIS ASSERTION IS ABOUT. Build output, font files and the viewer marker
+      // are role-neutral by construction — a .woff2 cannot hold a revenue figure, and the font paths
+      // differ between `next dev` and a production build, so matching them here would make the test
+      // fail on a difference that is not about caching policy at all.
+      return keys.filter(
+        (pathname) =>
+          !pathname.startsWith('/_next/') &&
+          !pathname.startsWith('/__nextjs_font/') &&
+          !pathname.startsWith('/__turfops') &&
+          !/\.(?:woff2?|css|js|png|svg|ico|webmanifest)$/.test(pathname),
+      )
+    })
+
+    expect(documentKeys).toEqual(['/today'])
   })
 
   test('the queue drains on reconnect and the stop closes out for real', async ({
