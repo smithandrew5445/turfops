@@ -1,60 +1,215 @@
-# TURF-028: a high-stakes flag is displayed, not acknowledged
+# TURF-028: high-stakes flags — the acknowledgement gate is declined, the flags get sharper instead
 
 Slice: 1 — Property record + visit tracking
 Status: todo
-Size: M
+Size: L (was M — the gate was one component and one column; what replaces it touches the flag
+model, the route list, and the Complete path. Item (a) alone is an **S** and is designed to ship
+on its own if nothing else in this ticket does.)
 
-## Why
+Ruled on 2026-08-22 by `green-thumb`, which **declined the headline feature** — the required
+acknowledgement before Start — and approved a cheaper set of changes instead. The ruling also
+corrected a line `green-thumb` had itself written in `docs/domain-rules.md` § 6; that line is now
+struck and the reasoning lives in § 6 and in **ADR-0016**.
 
-`field-scout` asked for two things during TURF-013 that are about the **flags**, not about the queue:
+## Why (original, still true)
 
-1. A high-stakes standing flag — `no_salt`, `animal_warning`, `access_code` — should be a **required
-   acknowledgement before Start**, not a panel the crew may or may not have read.
-2. If a stop's standing notes have not loaded, Start should be **unavailable with a stated reason**
-   rather than optimistically allowed.
+`field-scout` asked for two things during TURF-013 that are about the **flags**, not the queue:
 
-Today the flags render in `StandingNotesPanel` as the loudest block on the screen (a bright amber slab
+1. A high-stakes standing flag — `no_salt`, `animal_warning`, `access_code` — should be a
+   **required acknowledgement before Start**, not a panel the crew may or may not have read.
+2. If a stop's standing notes have not loaded, Start should be **unavailable with a stated
+   reason** rather than optimistically allowed.
+
+The flags render in `StandingNotesPanel` as the loudest block on the screen (a bright amber slab
 on a near-black background) and Start is available regardless. That is display, not consent.
 
-The cost of a missed `no_salt` is not a bad user experience: salt kills replanted beds, and it is a
-liability claim. `access_code` missed means a wasted drive. `animal_warning` missed means an injury.
+The cost of a missed `no_salt` is not a bad user experience: salt kills replanted beds, and it is
+a liability claim. `access_code` missed means a wasted drive. `animal_warning` missed means an
+injury.
 
-## Why this was NOT built as part of TURF-013
+**Requirement 2 survives the ruling, in a narrowed form (see (e)). Requirement 1 does not.**
 
-Deliberately deferred by `palette`, with reasons rather than for time:
+## Why the gate is declined
 
-- **It is a scope and domain question first.** Whether a crew must tap "I read this" before starting
-  work — and which flags qualify, and what happens when they decline — is `scope-warden` and
-  `green-thumb` territory. A modal gate in front of Start is exactly the kind of friction crews route
-  around if it is wrong, and a crew who learns to dismiss an acknowledgement without reading it is
-  worse than no acknowledgement, because it manufactures a false record of consent.
-- **It probably wants to be recorded, which makes it a write.** "The crew acknowledged the no-salt
-  flag at 04:12" is the sentence that has value in a claim, and that means a column, a queueable
-  action, and an outbox chain — `bedrock` and `conduit`, not a component.
-- **Half of the second requirement does not currently exist as a state.** `/today` is a Server
-  Component: the standing notes and the Start button arrive in the *same* RSC payload, so there is no
-  window in which the button is interactive and the notes have not loaded. It becomes a real
-  requirement the moment either the notes are fetched separately or the shell is cached offline
-  (TURF-027) — and it should be built then, against a state that exists, rather than guarded against
-  speculatively now.
+Three compounding reasons. None of them is "too much work".
+
+### 1. Wrong enforcement point
+
+The `no_salt` mistake happens roughly **40 minutes into the visit, when the spreader goes on** —
+not at Start. A consent tap at 04:12 and a spreader pull at 04:51 are separated by the entire
+job. `animal_warning` has the same flaw: the dog is behind the gate, and a tap in the truck does
+not stop a bite — looking before opening the latch does. `access_code` is pure efficiency (a
+wasted drive costs 20 minutes and fuel), and reality already punishes a crew that misses it,
+which is a self-correcting loop that needs no software gate.
+
+Where harm happens mid-visit, the control belongs **on the action**, not in front of Start. That
+is item (d).
+
+### 2. It would drive the app off the snow route, and so REDUCE liability documentation
+
+The 4am reality: solo driver, 5–15 stops before customers leave at 6:00, dark, wet gloves on a
+capacitive screen.
+
+- **Week one** the driver reads it.
+- **Week two** they tap it from memory while pulling into the drive — the button is always in the
+  same place and the answer is always the same. Standing notes change a few times a year, and the
+  driver already knows the property better than the panel does.
+- **Week three**, if the tap ever blocks work, they revert to paper on the passenger seat and
+  enter it at the shop later, badly, from memory.
+
+That last step takes arrival/departure timestamps and salt quantities with it — the exact
+evidence snow liability depends on. **A gate meant to reduce liability reduces the documentation
+instead.**
+
+This ticket originally asked for a gate that "cannot be satisfied by tapping through blind". No
+such control exists on a 4am snow route. Any dwell timer or scroll-to-bottom scheme is friction
+paid fifteen times a night for information the driver already knows.
+
+### 3. The record is liability-GENERATING and unattributable
+
+No carrier asks whether a crew tapped an acknowledgement. Claims turn on timestamped
+arrival/departure, accumulation, materials applied, and photos — all of which
+`docs/domain-rules.md` § 4 already requires.
+
+And for the customer dispute, *"your crew acknowledged the no-salt request at 04:12 and salted
+anyway"* is a **worse** position than "we made a mistake": it converts negligence into documented
+knowing disregard.
+
+Worse still, the actor is wrong. Most crew members never log in, and snow crews include hired
+**plow subcontractors** (§ 4: "crew size doubles — you hire plow subcontractors"), so the
+acknowledgement attributes to a *tablet*, not a person — and on snow nights the person holding
+that tablet is most often not an employee and is the least trained on the property's quirks.
+
+> **A consent record whose actor is a device, held by a subcontractor, tapped by muscle memory,
+> is not evidence — it is a false record with an evidentiary shape.**
+
+`green-thumb`'s judgement is that this trap is **inherent to pre-work consent in this trade** and
+is not avoidable by better design. See **ADR-0016**.
+
+## The four-part threshold test for any future flag
+
+A flag may stop work only if **all four** hold:
+
+1. **Irreversibility** — non-compliance causes harm that cannot be undone on site. (Salt: yes,
+   the beds are dead. Access code: no.)
+2. **The point of no return is at Start** — the crew still has the information available and
+   actionable at the moment they act. If the harm happens mid-visit, the gate is in the wrong
+   place; put the control on the action.
+3. **Compliance is possible** — there is always a lawful action that honours the flag. If
+   honouring it can force an unsafe outcome, the gate manufactures a violation rather than
+   preventing one.
+4. **The record has a named actor** — if attribution lands on whoever is holding the tablet, the
+   record is not evidence.
+
+`no_salt` passes 1 and fails 2, 3 (sheet ice) and 4 (subcontractors). **Today's flag list is
+empty under this test** — that is the answer to this ticket's original "which flags qualify".
+
+## `no_salt` is not a boolean — the highest-value item in this ticket
+
+Customers requesting no salt are almost never asking for "leave it icy". They are protecting dog
+paws, a pet's stomach, replanted beds, a well, or concrete under warranty. **Most accept an
+alternative:** sand or grit for traction, or a pet-safe / plant-safe de-icer (CMA / urea class),
+often at their own cost and often supplied by them and left in the garage.
+
+A boolean forces a false choice — violate the flag, or leave a hazard — and *that false choice
+generates the entire "what happens when they decline" problem this ticket was wrestling with.*
+
+The flag should carry **what is permitted instead**: `none` / `sand_or_grit_ok` /
+`pet_safe_deicer_ok` / `customer_supplies_own`, with the free text continuing to carry the why.
+Whether that is an enum on the flag or a second field is `bedrock`'s call.
+
+This is also **a fall sales conversation the office should be having at agreement time**, not a
+decision a driver makes alone at 4am. Capturing the field is what makes that conversation
+possible.
+
+## The declining case is legitimate and must never hard-block
+
+"I read the no-salt flag and I am salting anyway" is real and correct. Freezing rain on a walk to
+a front door is a slip-and-fall with a human on the other end; dead hostas are a plant. An
+operator who lets someone break a hip to protect a perennial bed has the priorities backwards.
+
+So: **never a hard block.** And **do not reuse the phone-the-office pattern** from the
+suspended-account hold. That pattern is right for *credit* decisions, where the office knows
+something the crew does not. It is wrong for *ice* decisions, where the crew is standing on it and
+the office is not. (In a 3-crew operation the office **is** the owner, who at 4am is usually
+driving a truck.)
+
+## Absent vs stale notes behave DIFFERENTLY
+
+Governing trade fact: **standing notes change on the order of months, not hours.** The route is
+volatile; the notes are near-static.
+
+- **Notes ABSENT → Start unavailable, with the reason stated, and a retry.** Starting work at a
+  property with an unknown gate code and an unknown dog is where the software has made things
+  worse than the paper it replaced.
+- **Notes STALE (50 minutes, 6 hours) → Start fully available. Show the fetch time; do not
+  degrade the button.** A 50-minute-old gate code still beats no gate code. Blocking a snow
+  driver in a dead zone over 50-minute-old notes would take the exact failure TURF-027 was built
+  to fix and reintroduce it as policy.
+- **TURF-027's escalating staleness notice past 45 minutes is calibrated for the ROUTE and must
+  not be reused as a gate on NOTES.**
 
 ## Acceptance criteria
 
-- [ ] `scope-warden` and `green-thumb` rule on which flags require acknowledgement, and on what a
-      crew who cannot comply does instead (a `no_salt` walk on sheet ice is a real conflict, and
-      "acknowledge and proceed" may be the wrong answer)
-- [ ] Acknowledgement is **recorded** with a timestamp and an actor, not just enforced in the UI
-- [ ] The write is queueable through the outbox — an acknowledgement that fails in a dead zone would
-      block Start on exactly the 4am snow visit where the flags matter most
-- [ ] The gate is a 48px+ target and readable in direct sun; it must not be a small "OK" link
-- [ ] It cannot be satisfied by tapping through blind — whatever the design, dismissing it without
-      the content being on screen must not count
-- [ ] Revisit "Start unavailable with a stated reason" if and when standing notes can be absent while
-      the button is live (TURF-027)
+In `green-thumb`'s priority order. (a) is the one to ship first.
+
+- [ ] **(a) `no_salt` carries what is permitted instead** — `none` / `sand_or_grit_ok` /
+      `pet_safe_deicer_ok` / `customer_supplies_own`, free text unchanged, editable by the office
+      on the property screen, and displayed on the crew flag panel as the permitted alternative
+      rather than as a bare prohibition. Highest value, cheapest, **ship this even if nothing else
+      in this ticket does.**
+- [ ] **(b) Flags are scoped to service type and/or season.** A `no_salt` flag on a July mow is
+      noise, and noise is how the amber panel stops being read by October. Banner blindness — not
+      the absence of a gate — is the real threat to these flags.
+- [ ] **(c) Flags are carried onto the route list, not only the stop detail.** The driver plans
+      the night from the list; a marker visible at 03:40 changes behaviour where a panel shown
+      after arrival does not.
+- [ ] **(d) The no-salt check fires on the Complete / materials path.** Recording salt or de-icer
+      against a `no_salt` property is not accepted silently: it requires an explicit reason,
+      recorded as a **business fact** (what was applied and why) and never worded as a promise or
+      a consent. It fires at the moment of the mistake, never becomes muscle memory because it
+      appears only on a rare property-plus-action combination, and costs **zero friction on the
+      compliant path**.
+- [ ] **(e) Start is unavailable when standing notes are ABSENT** — reason stated, retry offered.
+      **Start is fully available when notes are merely STALE**; the fetch time is shown and the
+      button is not degraded.
+- [ ] **Log that a flag was DISPLAYED, not acknowledged.** Cheap, honest, no friction, no false
+      consent, and useful for the owner's coaching case. Low priority. **Its UI copy must never be
+      dressed up as consent** — nothing in the interface may imply the crew agreed to anything.
+- [ ] No required-acknowledgement interstitial is built. No hard block on a `no_salt` property.
+- [ ] The existing prominence of the flag panel is not weakened by any of the above.
+
+### Refinement for `palette`
+
+If notes and route can carry separate timestamps, show them separately — *"Route as of 03:40,
+notes as of yesterday 18:00"* reads correctly to a driver, whereas one blended figure makes
+near-static notes look alarmingly old and trains the crew to ignore the label.
+
+## Rejected
+
+- **The required-acknowledgement interstitial before Start.** Three reasons above; ADR-0016.
+- **A dwell timer, scroll-to-bottom, or any anti-blind-tap scheme.** No such control exists on a
+  4am snow route; it is friction paid fifteen times a night for known information.
+- **A hard block on a `no_salt` property.** The declining case is legitimate and safety-driven.
+- **Reusing the phone-the-office pattern from the suspended-account hold.** Right for credit
+  decisions, wrong for ice decisions.
+- **Reusing TURF-027's 45-minute route staleness escalation as a gate on notes.** Notes change on
+  the order of months; the calibration does not transfer.
+- **The office confirms out of band.** In a 3-crew operation the office *is* the owner, who is
+  usually driving a truck at 4am. **No out-of-band channel exists during a snow event.**
 
 ## Notes
 
 Existing behaviour to preserve: the flags are already the loudest thing on the field screen, and
-`e2e/screens.spec.ts` asserts that the `no_salt` flag surfaces on the property that carries it (Birch
-Hollow Way in the seed, not Ridgeway). Do not weaken the display in the course of adding the gate —
-acknowledgement is in addition to prominence, not a replacement for it.
+`e2e/screens.spec.ts` asserts that the `no_salt` flag surfaces on the property that carries it
+(Birch Hollow Way in the seed, not Ridgeway). Item (b)'s service-type scoping must not
+accidentally hide that flag from the assertion's snow stop.
+
+Related, split out of this ruling as their own tickets:
+
+- **TURF-037** — the flag set is missing where snow may not be piled, the highest-liability snow
+  note in the trade.
+- **TURF-038** — subcontractor plow drivers break every crew-attribution assumption; threshold
+  test item 4 cannot be satisfied for snow visits until that is solved.
+- **TURF-025** already owns making crew notes queryable; the access-code rotation problem
+  (§ 6's office merge step) is recorded there.

@@ -79,6 +79,13 @@ complete end to end.
   landing page. Coverage includes sign-in, the denied state, every screen on real data, and the
   offline queue.
 
+**Counts above are anchored to 45714db and have moved since.** Verified 2026-08-22 by running the
+suite rather than reading the last figure: **1320 unit tests in 41 files pass**, **20 routable files
+under `src/app` (17 pages + 3 route handlers)**, **five migrations**. Playwright: **99 passed**, with one known flake —
+`e2e/equipment.spec.ts` duplicate-name, which passes in isolation and on re-run. Demo dataset
+unchanged: 71 visits, 185 status events, 14 photos, 10 customers, 16 properties, 2 crews, 16
+equipment, 10 assignments. Nothing here is deployed anywhere.
+
 **Remaining before "Slice 1 is done" is true**
 
 | Gap | Ticket |
@@ -86,7 +93,7 @@ complete end to end.
 | Better Auth schema change, then wiring — the current blocker | ADR-0012, TURF-011 |
 | ~~No sign-in page exists anywhere in the app~~ — done: `/sign-in` on real Better Auth | TURF-021 |
 | ~~`/` is not in `PUBLIC_PREFIXES`, so the proxy redirects a signed-out visitor off the landing page~~ — done: `/` is public at `route-policy.ts:28` | TURF-024 |
-| No photo upload path: no action, no route handler, no resize or compression | **TURF-022** |
+| ~~No photo upload path: no action, no route handler, no resize or compression~~ — done (TURF-022): upload action, route handler, resize/compress. Also fixed a defect that made the feature invisible — the property page passed no `fileStore`, so **no photo rendered at all**, including all 14 seeded ones | TURF-022 |
 | `createVisit` has zero callers; "Add job" is a dead end | TURF-023, TURF-008 |
 | No `/customers` list or detail route, no customers query | TURF-023, TURF-009 |
 | No property create/edit route — so the geocoder adapter has no caller | TURF-023, TURF-010 |
@@ -94,8 +101,8 @@ complete end to end.
 | ~~Crew Complete / Skip do not persist~~ — done (TURF-013): durable outbox, verified against live Postgres, survives a reload | TURF-013 |
 | Note presets and the scope checklist persist but only as TEXT on `crew_note` — so presets are still not reportable, which is their whole justification | **TURF-025** |
 | A permanently rejected write can be seen but not cleared; the outbox has no discard operation | **TURF-026** |
-| No service worker — a crew who force-closes in a dead zone cannot reopen the app at all | **TURF-027** |
-| High-stakes flags (`no_salt`, animal, gate code) are displayed but never acknowledged or recorded | **TURF-028** |
+| ~~No service worker — a crew who force-closes in a dead zone cannot reopen the app at all~~ — done (TURF-027): hand-written `public/sw.js`, the crew screen boots offline, caching allowlisted to one literal path for crew viewers only, with an escalating staleness notice | TURF-027 |
+| High-stakes flags: the **acknowledgement gate is declined** (ADR-0016) and TURF-028 is rewritten around what replaces it — `no_salt` carrying what is permitted instead, flags scoped by service type, flags on the route list, a no-salt check on the Complete/materials path, and Start blocked on ABSENT notes only (not stale) | **TURF-028** |
 | No signed-in office landing page; `ROLE_HOME` still sends office users to `/today`, a crew screen. The public `/` is the signed-out front door, not this. `/properties` is now the obvious candidate | TURF-023 |
 | 1 e2e test remains `test.fixme` (`e2e/screens.spec.ts:71`), blocked on activity-thread pagination — **not** on the office landing page, which was the earlier diagnosis | — |
 
@@ -239,11 +246,17 @@ to sit but a slice it does not belong to.
 | Integration tests against a real database — 48 check constraints and 18 column defaults are exercised by no automated test | **TURF-034** | Cross-cutting. Before the next schema-carrying slice |
 | Business credentials (pesticide business licence, GL / auto / workers' comp, registrations, DOT) with expiry alerting | **TURF-035** | Table can ship early and cheaply; the alerting needs Slice 5's `Notifier` delivery to be real |
 | Employee / crew-member profiles and individual certifications | forthcoming | PII half under review by `sentinel`. Shares TURF-035's alert mechanism, nothing else |
+| Nobody knows who was driving — snow subcontractors break every crew-attribution assumption, so any feature needing a *named* actor is device-level today | **TURF-038** | Cross-cutting. Blocks nothing in Slice 1; precondition for per-worker profitability and for any sign-off record (ADR-0016). Settle with the employee-profile PII review above |
+| Where snow may not be piled — septic field, hydrant, garage door, neighbour's sightline, April turf. More disputes and more real damage than a missed access code, and the damage is done by the FIRST push | **TURF-037** | Small. A flag the set is missing; lands with or just after TURF-028's flag work |
 
 **On TURF-035's sequencing specifically.** `green-thumb` ranked it below the three open Slice 1
 liability gaps — TURF-022 (no photo upload path, and for snow those photos *are* the
 slip-and-fall defence), TURF-027 (no service worker), TURF-028 (high-stakes flags never
-acknowledged). But the capture is a small table that is useful the moment a date is entered,
+acknowledged). Two of those three have since shipped, and the third changed shape: `green-thumb`
+declined the acknowledgement gate on 2026-08-22 (**ADR-0016**), so what remains of TURF-028 is
+sharper flags rather than a consent record. Its highest-value piece — `no_salt` carrying *what is
+permitted instead* — is now the cheapest open liability item in Slice 1. But the capture is a small
+table that is useful the moment a date is entered,
 because the owner can at least look at it. Splitting capture from alerting is the same
 build-the-data-now pattern this roadmap's opening design rule already commits to.
 

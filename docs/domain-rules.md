@@ -294,16 +294,89 @@ The paper in the truck. A laminated index card or a note clipped to the route sh
 **Mostly free text, with a few structured exceptions:**
 
 Free text is correct for most crew notes — you cannot anticipate every site quirk. BUT, certain high-stakes notes should be FLAGGED for visibility:
-- `requires_access_code` — boolean, surfaces the note at the top
-- `animal_warning` — boolean, surfaces the note at the top
-- `no_salt` — boolean, critical for snow (liability if you salt against instruction)
+- `requires_access_code` — boolean, surfaces the note at the top. **Access codes rotate, and the crew is who finds out.** Because crews can add but not edit (see edit permissions below), a stale code lives forever with the correct one appended beneath it and the panel shows two codes. The office merge step needs to be a real workflow with a queue or it will not happen; the flagged-note display must surface the NEWEST flagged note of a type most prominently.
+- `animal_warning` — boolean, surfaces the note at the top. **Keep the note itself free text; do not narrow it to a pet-species picker.** The customer's own dog is not the only animal — loose neighbourhood dogs and, in the Midwest, ground wasps in late summer are the injuries that actually happen.
+- `no_salt` — **not a boolean.** See § 6.1 below.
 - `do_not_service_if_suspended` — always true, enforced by customer status (Slice 2)
 
 ### Display rule
 Standing crew notes are shown:
 - On the property detail screen (office and crew)
-- On the daily route sheet, inline with the address
-- In the crew mobile app, as a required-acknowledgment interstitial before starting a visit (for high-stakes flags only, not all notes)
+- On the daily route sheet, inline with the address — the driver plans the night from the list, so a flag marker visible at 03:40 changes behaviour where a panel shown after arrival does not
+- In the crew mobile app, on the field job screen, as the most prominent block on the screen — **display, not consent**
+
+~~In the crew mobile app, as a required-acknowledgment interstitial before starting a visit (for high-stakes flags only, not all notes).~~ **Struck 2026-08-22 by `green-thumb`, correcting a rule it had itself written.** A required-acknowledgement gate before Start must not be built. The reasoning is § 6.1–6.4 below and **ADR-0016**; **TURF-028** carries the approved work that replaces it.
+
+### 6.1 `no_salt` is not binary
+
+Customers requesting no salt are almost never asking for "leave it icy". They are protecting dog paws, a pet's stomach, replanted beds, a well, or concrete under warranty. **Most accept an alternative:** sand or grit for traction, or a pet-safe / plant-safe de-icer (CMA / urea class), often at their own cost and often supplied by them and left in the garage.
+
+A boolean forces a false choice — violate the flag, or leave a hazard — and that false choice manufactures the entire "what does a crew who cannot comply do instead" problem.
+
+The flag carries **what is permitted instead**:
+
+- `none`
+- `sand_or_grit_ok`
+- `pet_safe_deicer_ok`
+- `customer_supplies_own`
+
+Free text continues to carry the *why*. Whether this is an enum on the flag or a second field is `bedrock`'s call.
+
+This is also **a fall sales conversation the office should be having at agreement time**, not a decision a driver makes alone at 4am. Capturing the field is what makes that conversation possible.
+
+**The declining case is legitimate and must never be hard-blocked.** "I read the no-salt flag and I am salting anyway" is correct when there is freezing rain on a walk to a front door: that is a slip-and-fall with a human on the other end, and dead hostas are a plant. Salt or de-icer applied to a `no_salt` property is recorded with an explicit reason — **as a business fact, never as a consent** — at the moment of application, not before the visit.
+
+Do **not** reuse the phone-the-office pattern from the suspended-account hold. That pattern is right for *credit* decisions, where the office knows something the crew does not, and wrong for *ice* decisions, where the crew is standing on it and the office is not. In a 3-crew operation the office **is** the owner, who at 4am is usually driving a truck: no out-of-band channel exists during a snow event.
+
+### 6.2 When a flag may stop work — the four-part threshold test
+
+A flag may block Start only if **all four** hold:
+
+1. **Irreversibility** — non-compliance causes harm that cannot be undone on site. (Salt: yes, the beds are dead. Access code: no — a wasted drive costs 20 minutes and fuel, and reality already punishes the crew, which is a self-correcting loop.)
+2. **The point of no return is at Start** — the crew still has the information available and actionable at the moment they act. If the harm happens mid-visit, the gate is in the wrong place: put the control on the action.
+3. **Compliance is possible** — there is always a lawful action that honours the flag. If honouring it can force an unsafe outcome, the gate manufactures a violation rather than preventing one.
+4. **The record has a named actor** — if attribution lands on whoever is holding the tablet, the record is not evidence.
+
+`no_salt` passes 1 and fails 2, 3 (sheet ice) and 4 (subcontractors — see § 4). **Today's flag list is empty under this test.**
+
+The enforcement-point rule that follows: the `no_salt` mistake happens roughly 40 minutes into the visit, when the spreader goes on, not at Start. A tap at 04:12 and a spreader pull at 04:51 are separated by the entire job. `animal_warning` is the same — the dog is behind the gate, and looking before opening the latch is what prevents a bite, not a tap in the truck.
+
+### 6.3 Why a pre-work consent record is liability-generating and unattributable
+
+Written down because the gate will otherwise be re-proposed.
+
+**It is not evidence.** No carrier asks whether a crew tapped an acknowledgement. Claims turn on timestamped arrival/departure, accumulation, materials applied, and photos — all of which § 4 already requires.
+
+**It is a worse position in a customer dispute.** *"Your crew acknowledged the no-salt request at 04:12 and salted anyway"* is worse than "we made a mistake": it converts negligence into documented knowing disregard.
+
+**Its actor is a device, not a person.** Most crew members never log in, and snow crews include hired plow subcontractors (§ 4: crew size doubles). On a snow night the person holding the tablet is most often not an employee, and is the least trained on the property's quirks.
+
+**And it decays into a reflex that costs real documentation.** Week one the driver reads it. Week two they tap it from memory while pulling into the drive — same button, same answer, and standing notes only change a few times a year. Week three, if the tap ever blocks work, they revert to paper on the passenger seat and enter it at the shop later, badly, from memory — which takes arrival/departure timestamps and salt quantities with it. **A gate meant to reduce liability reduces the documentation instead.**
+
+A consent record whose actor is a device, held by a subcontractor, tapped by muscle memory, is not evidence — **it is a false record with an evidentiary shape.** This trap is inherent to pre-work consent in this trade and is not avoidable by better design.
+
+What is honest and approved instead: **log that a flag was DISPLAYED**, not acknowledged. No friction, no false consent, and useful for the owner's coaching case. Its wording must never be dressed up as consent.
+
+### 6.4 Absent notes and stale notes behave differently
+
+Governing trade fact: **standing notes change on the order of months, not hours.** The route is volatile; the notes are near-static.
+
+- **ABSENT → Start unavailable**, with the reason stated and a retry. Starting work at a property with an unknown gate code and an unknown dog is where the software has made things worse than the paper it replaced.
+- **STALE → Start fully available.** Show the fetch time; do not degrade the button. A 50-minute-old gate code still beats no gate code. Blocking a snow driver in a dead zone over 50-minute-old notes would reintroduce the exact failure TURF-027 was built to fix, as policy.
+- TURF-027's escalating staleness notice past 45 minutes is calibrated for the **route** and must not be reused as a gate on **notes**.
+- If notes and route can carry separate timestamps, show them separately — "Route as of 03:40, notes as of yesterday 18:00". One blended figure makes near-static notes look alarmingly old and trains the crew to ignore the label.
+
+### 6.5 Flags must be scoped, or they stop being read
+
+A `no_salt` flag on a July mow is noise, and noise is how the amber panel stops being read by October. **Banner blindness, not the absence of a gate, is the real threat to these flags.** Flags are scoped to service type and/or season.
+
+Also missing from the flag set, with more urgency than `requires_access_code`: **where snow may not be piled** — see § 6.6.
+
+### 6.6 Where snow may not be piled — the highest-liability snow note in the trade
+
+Piling snow on a septic field, over a hydrant, against a garage door, blocking a neighbour's sightline, or on turf that will be dead in April causes more disputes and more real damage than a missed access code. Unlike salt, **the damage is done by the FIRST push and is unfixable.** Related site facts in the same family: driveway markers and stakes, and irrigation heads near the plow line.
+
+This belongs in the flag set. **TURF-037** carries it.
 
 ### Edit permissions
 Office can edit anytime. Crew can ADD notes (field conditions change), but cannot delete or edit existing notes (prevents accidental loss of critical info like gate codes). Office reviews crew-added notes and merges them into the canonical note.
@@ -444,7 +517,7 @@ This feature is DATA-LIGHT until you have months of visit history showing "we we
 
 5. **Property vs. Customer distinction is mandatory.** Commercial accounts (HOA, property manager) are one customer, many properties. Visits FK to property, not customer.
 
-6. **Standing crew notes replace the paper in the truck.** Mostly free text, with structured boolean flags for high-stakes notes (access code, animal warning, no salt).
+6. **Standing crew notes replace the paper in the truck.** Mostly free text, with structured flags for high-stakes notes (access code, animal warning, no salt, and — missing today — where snow may not be piled). **`no_salt` is not a boolean:** it carries what is permitted instead (§ 6.1). **No flag gates the Start button by acknowledgement** — a flag may stop work only if it passes all four parts of the § 6.2 threshold test, and today's flag list passes none of them. A pre-work consent record in this trade is a false record with an evidentiary shape (§ 6.3, ADR-0016). Absent notes block Start; stale notes do not (§ 6.4).
 
 7. **Drive time is route-dependent, not a property attribute.** Remove it from the wireframe property detail card. Calculate it from lat/lng at route-planning time or record it per-visit.
 
