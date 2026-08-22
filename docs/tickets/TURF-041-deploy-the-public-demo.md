@@ -88,15 +88,50 @@ These are real and were found by reading the config against the code, not by dep
 Items 1 and 2 are mechanical and belong in this ticket. Items 3 and 4 are phase-2 blockers and get
 their own tickets rather than being quietly folded in here.
 
+## Progress — 2026-08-22: the two external services are live and verified
+
+Accounts created and both proven by use rather than by inspection. **The app itself is not deployed
+yet** — this is the infrastructure underneath it.
+
+**Neon** — PostgreSQL 18.6. A `turfops_demo` database created (the default `neondb` would have been
+wrong: `db:reset-demo` refuses any name not recognised as disposable, so the nightly reset would have
+**silently never run**, leaving a permanently dirty demo). All 8 migrations applied and the full seed
+loaded: 18 tables, 67 check constraints, 71 visits, 2 users, and zero TURF-020 reconciliation
+violations — identical to local.
+
+Then the part that actually matters, run end to end against Neon:
+
+- Planted visitor damage — renamed an article to "DEFACED BY A VISITOR" and invented a customer.
+- `npm run db:reset-demo` **repaired the edit and purged the invented row**, back to exactly 10
+  customers. Both directions, which is the pair TURF-036 requires.
+- Pointed at `turfops` and it **refused by name**, quoting the allow-list.
+
+Two housekeeping notes: the connection string had wrapped across two lines on paste and carried a
+stray backtick, so it parsed as a truncated hostname with no database name — it would have failed
+with a DNS error pointing nowhere near the cause. And two empty `new_db_*` databases from earlier
+attempts were dropped after confirming both held 0 tables.
+
+**Cloudflare R2** — bucket `turfops-photos`, private, with a token scoped to that bucket alone. A
+real round-trip passes: write, sign a URL, fetch over HTTP, byte-compare, delete. Kept as
+`integration/object-storage.test.ts` rather than a one-off script, because every failure mode here is
+silent in the app — see that file's header.
+
+**Measured, and worth knowing before it looks like a bug:** the integration suite takes ~26s against
+Neon versus ~0.6s locally. That is free-tier cold start plus network latency, not our code, and it is
+the concrete argument for the phase-2 VPS.
+
+**Still outstanding:** the GitHub repo (nothing pushed — awaiting explicit go-ahead), the Vercel
+import, `AUTH_URL` pointing at the deployed origin, and the cron schedule.
+
 ## Acceptance criteria
 
 - [ ] A live URL, reachable signed out, landing on the real `/` (TURF-024) rather than a redirect
-- [ ] `DATABASE_URL` points at a Neon database seeded from `npm run db:seed`, **never** at anything
+- [x] `DATABASE_URL` points at a Neon database seeded from `npm run db:seed`, **never** at anything
       named `turfops` — the reset refuses it by design, which would leave a dirty demo
 - [ ] `NEXT_PUBLIC_DEMO_MODE=true`, so the banner renders and a visitor knows their writes reset
 - [ ] `AUTH_SECRET` generated fresh for this deployment (`openssl rand -base64 32`), not reused
 - [ ] `AUTH_URL` set to the deployed origin, or sign-in redirects break
-- [ ] R2 bucket created and `S3_*` set, so photos are durable — otherwise uploads hit the
+- [x] R2 bucket created and `S3_*` set, so photos are durable — otherwise uploads hit the
       in-memory fallback and a liability record shows an image that never resolves
 - [ ] Vercel Cron calls `/api/cron/reset-demo` nightly with `CRON_SECRET`, and the reset is proven
       **against the deployed database**, not just locally
