@@ -392,20 +392,26 @@ currently an unverified claim.
 
 ### Every vendor is on an account we own, and no AWS
 
-This project shares **no account, no credential, and no billing relationship** with the developer's
-employer. That is a hard requirement, and one piece of it is load-bearing rather than incidental:
+This project shares **no vendor account, no credential, no remote, and no deployed resource** with
+the developer's day job. That is a hard requirement, and one piece of it is load-bearing rather than
+incidental:
 
 **`src/adapters/storage/s3.ts` hand-rolls SigV4 with `node:crypto` and reads only `S3_*`.** It takes
 explicit configuration and consults nothing else, so it cannot pick up an ambient AWS identity. An
-AWS SDK would: its default credential chain discovers `AWS_PROFILE` from the shell, and on this
-machine that profile is often the employer's. The upload would succeed, authenticated as the wrong
-account, with no error anywhere — you would find out when an object appeared in someone else's
+AWS SDK would: its default credential chain discovers `AWS_PROFILE` from the shell, and on a work
+machine that profile is frequently an employer's. The upload would succeed, authenticated as the
+wrong account, with no error anywhere — you would find out when an object appeared in someone else's
 bucket. The adapter rule (ADR-0011) prevented a real incident here, not a hypothetical one.
 
 Hence **Cloudflare R2, not AWS S3** — S3-compatible API (portability rule 6), so the choice costs
 nothing in code. Geocoding (US Census) and weather (NWS/NOAA) are free and keyless, so there is no
 third account to create. Git identity is repo-local with a dedicated SSH key, so the push path is
-separate too.
+separate too; verified across all commits, every author and committer is the personal identity.
+
+**Developer tooling is deliberately exempt.** The AI coding assistant runs on an employer-provided
+inference account. That is a settled decision, not an oversight: an authoring tool leaves no trace in
+the artifact, whereas a vendor account or a credential does. The rule above governs what this
+repository contains and what the deployment touches.
 
 ### Two databases, and this is not optional
 

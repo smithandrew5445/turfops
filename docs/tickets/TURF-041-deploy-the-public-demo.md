@@ -17,29 +17,42 @@ the deployment the owner runs their business on goes to a VPS, which is phase 2 
 TURF-036 already established that these must be two deployments against two databases, and that
 the separation is the connection string.
 
-## Total independence from the employer — a hard requirement
+## Independence from the developer's day job — a hard requirement
 
-The owner's day job is at the employer, and this project must share **no account, no credential, and no
-billing relationship** with them. Audited 2026-08-22; the artifact is already clean, and the
-reasons are worth recording because two of them are load-bearing design decisions rather than luck:
+**This repository is intended to be public** (it is a portfolio piece), so this section names no
+employer, no AWS account id, and no internal profile name. The rule stands on its own without them,
+and a public ticket is the wrong place to record someone else's infrastructure.
+
+This project must share **no vendor account, no credential, no remote, and no deployed resource**
+with the developer's day job. Audited 2026-08-22; the artifact is already clean, and the reasons are
+worth recording because two of them are load-bearing design decisions rather than luck:
 
 - **Zero AWS dependencies.** Eleven runtime packages, none of them an AWS SDK.
 - **The S3 adapter cannot pick up an ambient AWS identity, and this is the important one.**
   `src/adapters/storage/s3.ts` hand-rolls SigV4 with `node:crypto` and takes explicit config via
   `s3ConfigFromEnv()`, reading **only** `S3_*`. Had this used `@aws-sdk/client-s3`, its default
-  credential chain would silently discover the developer's `AWS_PROFILE` — currently
-  `the-employer-aws-profile` — and authenticate as the employer. That failure would be invisible until an
-  object appeared in the wrong account's bucket. The adapter rule (ADR-0011) prevented a real
-  incident here, not a hypothetical one.
-- **Git identity is repo-local**: `[owner's personal email]`, overriding the machine global
-  `andrew@employer.example`. A dedicated SSH key (`id_ed25519_turfops`, `IdentitiesOnly yes`) keeps the
-  push path separate too.
-- **No `employer` string in any tracked file** except a home-directory path in `.turfops/RESUME.md`.
+  credential chain would silently discover whatever `AWS_PROFILE` is set in the shell — on this
+  machine, frequently an employer's — and authenticate as that account. The failure would be
+  invisible until an object appeared in the wrong bucket. The adapter rule (ADR-0011) prevented a
+  real incident here, not a hypothetical one.
+- **Git identity is repo-local** and personal, overriding the machine global, with a dedicated SSH
+  key (`id_ed25519_turfops`, `IdentitiesOnly yes`) so the push path is separate too. Verified across
+  all 56 commits: every author and committer is the personal identity, and no commit is signed with
+  a work key.
+- **No employer name, account id, or internal profile name in any tracked file.**
 
-**Every vendor below must be signed up with a personal email and a personal payment method.** The
-one coupling that remains is the developer tooling: Claude Code runs through the employer's Bedrock
-account, so token spend appears on their bill. That touches the conversation, not the artifact, and
-nothing about it reaches the repository or the deployment.
+**Every vendor below must be signed up with a personal email and a personal payment method.**
+
+**Where the line is, precisely** (ruled 2026-08-22): the **deployment, the code, the files, and the
+git repository** are independent. **Developer tooling is exempt, and that is a settled decision** —
+the AI coding assistant runs on an employer-provided inference account, so that usage sits on their
+bill. Checked before accepting: content logging is disabled on that account, so the visible signal is
+volume and cost rather than subject matter.
+
+That distinction is the useful one: an authoring tool leaves no trace in the artifact, whereas a
+vendor account or a credential does. Nothing about the tooling path reaches this repository or
+anything deployed. Recorded here so it reads as a decision rather than an oversight, and so it is
+not re-litigated.
 
 ## The stack, and why each choice avoids AWS entirely
 
@@ -91,7 +104,8 @@ their own tickets rather than being quietly folded in here.
 - [ ] `docker-compose.yml` passes every variable the app reads, with an `app` healthcheck
 - [ ] README documents the deployment: which vendor, which database, which variables, and the
       standing rule that the demo and the business never share a connection string
-- [ ] No credential, account, or billing relationship shared with the employer
+- [ ] No vendor account, credential, remote, or deployed resource shared with the developer's day
+      job. Tooling is exempt by explicit decision — see "Where the line is" above
 
 ## Explicitly out of scope
 
