@@ -311,11 +311,6 @@ export { CARRIER_CATEGORIES }
  * shared because these two modules are the only callers and a shared helper would be a third file
  * for eight lines. If a third action file needs it, that is the moment to lift it into src/lib.
  */
-export function fieldErrorsFrom(error: z.ZodError): Record<string, string> {
-  const fields: Record<string, string> = {}
-  for (const issue of error.issues) {
-    const key = issue.path.length > 0 ? issue.path.join('.') : '_form'
-    if (!Object.hasOwn(fields, key)) fields[key] = issue.message
-  }
-  return fields
-}
+// Lifted to src/lib/field-errors.ts once a third action file needed it; re-exported here so
+// every action keeps importing its schema module and nothing else.
+export { fieldErrorsFrom } from '@/lib/field-errors'

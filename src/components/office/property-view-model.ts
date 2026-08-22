@@ -58,12 +58,73 @@ export type PropertyDetails = {
   slopeNotes: string | null
   obstacles: string | null
   parkingNotes: string | null
+  /**
+   * `crew_notes` VERBATIM, for the inline editor to open on (TURF-002).
+   *
+   * This is the same column `crewNotes` on `PropertyRecord` is derived from, and the duplication is
+   * the point: that array is DISPLAY — it has the three boolean flags synthesised into rows, the
+   * four free-text columns merged in, and every body trimmed. Reopening an editor on it would
+   * present the operator with four columns fused into one field and save the result back into one
+   * of them, destroying the other three. The editor needs the raw string it is going to overwrite.
+   */
+  crewNotesRaw: string
   // NOTE: there is deliberately no `driveTimeMinutes` field here.
   // CORRECTION 1 (docs/domain-rules.md § CORRECTIONS): drive time is route-sequence and
   // time-of-day dependent — 412 Ridgeway is 12 minutes from 500 Oak but 3 from 418
   // Ridgeway, and Tuesday's route differs from Friday's. It is computed at route-planning
   // time from lat/lng, or recorded per visit from odometer + timestamps (Slice 4). Storing
   // or displaying it as a property attribute is what makes a route estimate silently wrong.
+}
+
+/**
+ * THE PROPERTY, SHAPED FOR THE EDIT FORM (TURF-010) — every value a string or a boolean.
+ *
+ * Deliberately NOT `PropertyDetails`. That type is what the record RENDERS: it carries numbers, and
+ * `serviceTime` carries an average derived from ten visits. A form must round-trip its own values
+ * unchanged, so it needs the raw column as text — and it must never be handed a derived figure,
+ * because saving the form would then overwrite the owner's own estimate with a number the app
+ * computed (ADR-0014). Two shapes because they answer two questions.
+ *
+ * There is no `latitude`, `longitude`, `geocodedAt` or `geocodeSource` here: the form does not set
+ * them, the four move as one unit under `properties_geocode_complete`, and geocoding is deferred
+ * (TURF-010, ADR-0007).
+ */
+export type PropertyFormValues = {
+  id: string
+  customerId: string
+  label: string
+  addressLine1: string
+  addressLine2: string
+  city: string
+  state: string
+  postalCode: string
+  type: 'residential' | 'commercial' | 'industrial' | 'municipal'
+  /** Whole square feet as plain digits — no thousands separator, or the next save is rejected. */
+  turfAreaSqft: string
+  /** Whole minutes as plain digits. The ESTIMATE the owner types, never the derived average. */
+  estimatedServiceMinutes: string
+  gateDetails: string
+  obstacles: string
+  slopeNotes: string
+  parkingNotes: string
+  /** Verbatim from the column, newlines and blank lines intact (TURF-002). */
+  crewNotes: string
+  requiresAccessCode: boolean
+  hasAnimalWarning: boolean
+  isNoSalt: boolean
+}
+
+/**
+ * An account a property can be attached to.
+ *
+ * `status` is here so a suspended account can be LABELLED rather than hidden: adding a property to
+ * an account on hold for non-payment is legitimate — the hold governs whether we do the work, not
+ * whether the address exists — but the operator should know before choosing it.
+ */
+export type CustomerOption = {
+  id: string
+  name: string
+  status: 'active' | 'suspended' | 'inactive'
 }
 
 export type CustomerContact = {

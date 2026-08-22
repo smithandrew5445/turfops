@@ -4,15 +4,19 @@ import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 import { ActivityThread } from '@/components/office/activity-thread'
 import { ContactPanel } from '@/components/office/contact-panel'
+import { PropertyCrewNotesEditor } from '@/components/office/property-crew-notes-editor'
 import { PropertyDetailsPanel } from '@/components/office/property-details-panel'
+import { VisitScheduleActions } from '@/components/office/visit-schedule-actions'
 import type { AgreementSummary, Division } from '@/components/office/property-view-model'
 import { StandingNotesPanel } from '@/components/shared/standing-notes-panel'
 import { Badge } from '@/components/ui/badge'
-import { Button, LinkButton } from '@/components/ui/button'
+import { LinkButton } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { brand } from '@/config/brand'
 import { requirePermission } from '@/auth/guard'
+import { getCrewOptions } from '@/db/queries/crews'
 import { getPropertyRecord } from '@/db/queries/properties'
+import { can } from '@/lib/auth'
 
 // THE PROPERTY RECORD — the office centrepiece (TURF-006).
 //
@@ -127,6 +131,12 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
   const { property, customer, agreements, crewNotes, activity } = record
   const addVisitHref = `/properties/${id}/visits/new`
 
+  // The crew list for the reschedule form's optional reassignment. Loaded only when this viewer may
+  // actually schedule — `can`, not a second session read, because the guard above already resolved
+  // the role and re-deriving it here would make that guard look optional (ADR-0002).
+  const canSchedule = can(auth.data.role, 'visit:write:schedule')
+  const crewOptions = canSchedule ? await getCrewOptions({ role: auth.data.role }) : []
+
   return (
     <>
       {/* HEADER. Address first and largest — it is how the operator identifies the record,
@@ -172,8 +182,12 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
           <LinkButton href={`/properties/${id}/quotes/new`} variant="outline" size="lg">
             New quote
           </LinkButton>
+          {/* THE ONE AFFORDANCE THAT CREATES WORK, and until TURF-008 it went to a route that did
+              not exist. "Add job", not "Add visit": a one-off is a JOB in this trade's vocabulary
+              and a `visit` is one occurrence of an agreement (docs/standards.md § Naming). The route
+              is still /visits/new because that is what the row is. */}
           <LinkButton href={addVisitHref} variant="accent" size="lg">
-            Add visit
+            Add job
           </LinkButton>
         </div>
       </div>
@@ -191,18 +205,14 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
             notes={crewNotes}
             density="office"
             footnote="Shown to crew on every visit to this property."
-            action={
-              // TODO(TURF-002): opens the crew-note editor. A form POSTing to a Server Action
-              // rather than a modal, so it works without JS. Office can edit; crew can only
-              // add (domain-rules §6).
-              <Button variant="ghost" size="sm" disabled aria-describedby="notes-edit-pending">
-                Edit
-              </Button>
-            }
           />
-          <p id="notes-edit-pending" className="sr-only">
-            Editing standing notes is not available yet.
-          </p>
+          {/* A SIBLING, not the panel's `action` slot: the editor renders its own trigger (TURF-002,
+              palette). Office can edit; crew can only add (domain-rules §6). */}
+          {/* A SIBLING, not the panel's `action` slot: the editor renders its own trigger (TURF-002,
+              palette). Office can edit; crew can only add (domain-rules §6). */}
+          {/* A SIBLING, not the panel's `action` slot: the editor renders its own trigger (TURF-002,
+              palette). Office can edit; crew can only add (domain-rules §6). */}
+          <PropertyCrewNotesEditor propertyId={id} crewNotes={property.crewNotesRaw} />
 
           <ContactPanel customer={customer} />
         </div>
@@ -213,6 +223,22 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
             hasEarlierActivity={record.hasEarlierActivity}
             earlierActivityRangeLabel={record.earlierActivityRangeLabel}
             addVisitHref={addVisitHref}
+            // CANCEL AND RESCHEDULE, per visit (TURF-008). Rendered here rather than inside the
+            // thread so the thread keeps no knowledge of a client island, and so the controls appear
+            // only where scheduling is permitted. `canSchedule` is UI agreement with the action's own
+            // guard, never a substitute for it — both `cancelVisit` and `rescheduleVisit` re-derive
+            // the session (ADR-0002).
+            scheduleActionsFor={
+              canSchedule
+                ? (entry) => (
+                    <VisitScheduleActions
+                      visitId={entry.id}
+                      status={entry.status}
+                      crews={crewOptions}
+                    />
+                  )
+                : undefined
+            }
           />
           <p className="mt-3 max-w-prose text-xs text-ink-subtle">
             Every stage inherits from the one before it: last year’s quote becomes this year’s

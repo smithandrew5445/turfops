@@ -97,8 +97,21 @@ test.describe('office property record (populated)', () => {
   }) => {
     await page.goto(PROPERTY_URL)
     const skipped = page.getByRole('listitem').filter({ hasText: /Mowing.*skipped/ })
-    await expect(skipped.getByText(/Reason:/)).toBeVisible()
-    await expect(skipped.getByText(/rain/)).toBeVisible()
+    // SCOPED TO THE REASON LINE, not to the whole listitem. TURF-008 put the cancel/reschedule
+    // disclosures inside each scheduled row, and their explanatory copy legitimately says "rain"
+    // twice more — a reschedule form has to explain that it skips the original, and the skip-reason
+    // hint has to say what the column is for. So a bare `getByText(/rain/)` on the listitem now
+    // matches three elements and fails Playwright's strict mode.
+    //
+    // The copy is right and the assertion's assumption that the word appears exactly once is what
+    // aged. Fixed by asserting the SKIP REASON where it actually lives — inside the "Reason:"
+    // paragraph — rather than by `.first()`, which would have passed against any of the three and
+    // stopped proving that the reason itself renders.
+    // `locator('p')`, not `getByText(/Reason:/)`: the label is its own <span> inside the paragraph,
+    // so getByText resolves to the span and the reason text sits in the sibling text node outside it.
+    const reasonLine = skipped.locator('p').filter({ hasText: /Reason:/ })
+    await expect(reasonLine).toBeVisible()
+    await expect(reasonLine).toContainText(/rain/)
     await expect(skipped.getByText(/Not billed/)).toBeVisible()
     // A link, not a bare date, so the rain-delay chain is traceable (CORRECTION 5).
     await expect(skipped.getByRole('link')).toBeVisible()

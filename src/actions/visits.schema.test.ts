@@ -17,6 +17,7 @@ import {
 const VISIT_ID = '11111111-1111-4111-8111-111111111111'
 const PROPERTY_ID = '22222222-2222-4222-8222-222222222222'
 const DIVISION_ID = '33333333-3333-4333-8333-333333333333'
+const CREW_ID = '44444444-4444-4444-8444-444444444444'
 const KEY = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d'
 
 /** The first message for a field, or undefined. */
@@ -466,6 +467,30 @@ describe('rescheduleVisitSchema', () => {
       rescheduleVisitSchema.safeParse({ ...valid, scheduledDate: '2028-02-29' }).success,
     ).toBe(true)
   })
+
+  // Reassignment is OPTIONAL — "same crew" is the common answer — and absent, empty and null all
+  // have to mean the same thing, because a `<select>` with no choice made submits ''.
+  it.each([
+    ['absent', {}],
+    ['empty string', { crewId: '' }],
+    ['null', { crewId: null }],
+  ])('treats a %s crew as "keep the original crew"', (_label, patch) => {
+    const result = rescheduleVisitSchema.safeParse({ ...valid, ...patch })
+    expect(result.success).toBe(true)
+    if (!result.success) return
+    expect(result.data.crewId).toBeNull()
+  })
+
+  it('accepts a crew id for a reassignment', () => {
+    const result = rescheduleVisitSchema.safeParse({ ...valid, crewId: CREW_ID })
+    expect(result.success).toBe(true)
+    if (!result.success) return
+    expect(result.data.crewId).toBe(CREW_ID)
+  })
+
+  it('rejects a crew NAME in place of a crew id', () => {
+    expect(rescheduleVisitSchema.safeParse({ ...valid, crewId: 'Crew B' }).success).toBe(false)
+  })
 })
 
 describe('createVisitSchema', () => {
@@ -474,15 +499,22 @@ describe('createVisitSchema', () => {
     divisionId: DIVISION_ID,
     serviceType: 'mowing',
     scheduledDate: '2026-08-28',
-    assignedCrew: 'Crew 1',
+    // A crew ID. The label is resolved server-side from `crews` and never accepted from a caller,
+    // because `visits` binds `(crew_id, assigned_crew)` to `crews (id, name)` by a composite FK and
+    // the pair must not be allowed to disagree.
+    crewId: CREW_ID,
   }
 
   it('accepts a well-formed one-off job', () => {
     expect(createVisitSchema.safeParse(valid).success).toBe(true)
   })
 
-  // TURF-008: scheduled_date, division, and assigned_crew are all required on create.
-  it.each(['propertyId', 'divisionId', 'scheduledDate', 'assignedCrew', 'serviceType'] as const)(
+  it('rejects a crew NAME in place of a crew id', () => {
+    expect(createVisitSchema.safeParse({ ...valid, crewId: 'Crew 1' }).success).toBe(false)
+  })
+
+  // TURF-008: scheduled_date, division, and crew are all required on create.
+  it.each(['propertyId', 'divisionId', 'scheduledDate', 'crewId', 'serviceType'] as const)(
     'rejects a create with no %s',
     (field) => {
       const payload: Record<string, unknown> = { ...valid }
@@ -518,13 +550,13 @@ describe('createVisitSchema', () => {
 
 describe('fieldErrorsFrom', () => {
   it('maps each field to its first message so a form renders one error per input', () => {
-    const result = createVisitSchema.safeParse({ propertyId: 'nope', assignedCrew: '' })
+    const result = createVisitSchema.safeParse({ propertyId: 'nope', crewId: '' })
     expect(result.success).toBe(false)
     if (result.success) return
 
     const fields = fieldErrorsFrom(result.error)
     expect(fields.propertyId).toBe('Property is not a valid id.')
-    expect(fields.assignedCrew).toBeDefined()
+    expect(fields.crewId).toBeDefined()
   })
 
   it('files a whole-payload failure under _form', () => {

@@ -1,10 +1,12 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
 import { and, eq, isNull } from 'drizzle-orm'
 
 import { requirePermission } from '@/auth/guard'
 import { db } from '@/db/client'
+import { crews } from '@/db/schema/crews'
 import { visitStatusEvents, visits } from '@/db/schema/visits'
 import {
   type CancelReason,
@@ -84,6 +86,10 @@ type VisitStateRow = {
   divisionId: string
   serviceType: 'mowing' | 'cleanup_spring' | 'cleanup_fall' | 'snow' | 'landscape' | 'treatment'
   scheduledDate: string
+  /** Selected alongside the label because a replacement visit must copy BOTH or trip the
+   *  `visits_crew_id_and_label_together` check. Nullable: a visit can exist before dispatch
+   *  decides who takes it. */
+  crewId: string | null
   assignedCrew: string | null
   arrivalAt: Date | null
 }
@@ -97,6 +103,7 @@ async function loadVisitState(visitId: string): Promise<VisitStateRow | null> {
       divisionId: visits.divisionId,
       serviceType: visits.serviceType,
       scheduledDate: visits.scheduledDate,
+      crewId: visits.crewId,
       assignedCrew: visits.assignedCrew,
       arrivalAt: visits.arrivalAt,
     })
@@ -105,6 +112,41 @@ async function loadVisitState(visitId: string): Promise<VisitStateRow | null> {
     .limit(1)
 
   return rows[0] ?? null
+}
+
+/**
+ * A crew id into the (id, name) PAIR that a visit row must store.
+ *
+ * WHY THIS LOOKUP EXISTS AT ALL, given the caller picked from a list this app rendered: `visits`
+ * carries `crew_id` and the denormalised `assigned_crew`, bound by the composite FK
+ * `(crew_id, assigned_crew) → crews (id, name)` plus the check `visits_crew_id_and_label_together`
+ * (src/db/schema/visits.ts). Both columns or neither, and they cannot disagree. The schema
+ * deliberately accepts only the id, so the name has to be read from the row that owns it — a
+ * caller-supplied label would either be redundant or a lie.
+ *
+ * ACTIVE ONLY. A retired crew keeps its history but cannot be assigned NEW work: it will not be
+ * there on Tuesday. The FK alone would happily accept it, so this is the check that refuses, and it
+ * refuses with a field error rather than letting a stale form succeed silently.
+ */
+async function resolveCrew(
+  crewId: string,
+): Promise<Result<{ crewId: string; assignedCrew: string }>> {
+  const rows = await db
+    .select({ id: crews.id, name: crews.name, isActive: crews.isActive })
+    .from(crews)
+    .where(eq(crews.id, crewId))
+    .limit(1)
+
+  const crew = rows[0]
+  if (crew === undefined || !crew.isActive) {
+    return err({
+      code: 'CREW_NOT_ASSIGNABLE',
+      message: 'That crew is not available. Reload and choose another.',
+      fields: { crewId: 'Choose an active crew.' },
+    })
+  }
+
+  return ok({ crewId: crew.id, assignedCrew: crew.name })
 }
 
 /**
@@ -587,6 +629,20 @@ export async function rescheduleVisit(input: unknown): Promise<Result<Reschedule
   })
   if (!transition.ok) return err(transition.error)
 
+  // THE REPLACEMENT'S CREW, as a pair. Reassignment is optional, so the fallback is the ORIGINAL'S
+  // pair — copied together, because copying the label alone would trip
+  // `visits_crew_id_and_label_together` exactly as the create path did. Both may legitimately be
+  // null: rescheduling an unassigned visit leaves it unassigned rather than inventing a crew.
+  let replacementCrew: { crewId: string | null; assignedCrew: string | null } = {
+    crewId: visit.crewId,
+    assignedCrew: visit.assignedCrew,
+  }
+  if (data.crewId !== null) {
+    const crew = await resolveCrew(data.crewId)
+    if (!crew.ok) return crew
+    replacementCrew = crew.data
+  }
+
   const actorUserId = auth.data.session.userId
 
   try {
@@ -600,7 +656,8 @@ export async function rescheduleVisit(input: unknown): Promise<Result<Reschedule
           scheduledDate: data.scheduledDate,
           status: 'scheduled',
           // The replacement inherits the original's crew unless the office reassigned it.
-          assignedCrew: data.assignedCrew ?? visit.assignedCrew,
+          crewId: replacementCrew.crewId,
+          assignedCrew: replacementCrew.assignedCrew,
         })
         .returning({ id: visits.id })
 
@@ -669,10 +726,10 @@ export async function rescheduleVisit(input: unknown): Promise<Result<Reschedule
  * Create a one-off job (TURF-008). Recurring agreements will generate visits automatically in a
  * later slice; `agreement_id` stays null here, which is also permanently correct for one-offs.
  *
- * NO CALLER YET (TURF-023). There is no visit-creation route, so this Action is reachable only by
- * its generated endpoint — which means the one thing that would actually exercise it, a form
- * posting real input, has never run. Its unit tests cover the guard, the validation and the
- * transition; they do not prove the round trip. Treat it as unproven until TURF-008 ships a route.
+ * Called by `submitCreateVisitForm` below, from /properties/[id]/visits/new (TURF-008). It was
+ * reachable from nowhere until then, and the round trip is what found the `crew_id` defect above:
+ * the unit tests covered the guard, the validation and the transition against a fake db, and every
+ * real insert this action attempted would have been rejected by a check constraint.
  */
 export async function createVisit(input: unknown): Promise<Result<CreatedVisit>> {
   const auth = await requirePermission('visit:write:schedule')
@@ -694,6 +751,12 @@ export async function createVisit(input: unknown): Promise<Result<CreatedVisit>>
     if (!costingAuth.ok) return costingAuth
   }
 
+  // The crew id becomes the (id, name) pair the row must store. Resolved BEFORE the insert rather
+  // than joined into it, so a retired or deleted crew is a field error the operator can act on
+  // instead of a bare FK violation (see `resolveCrew`).
+  const crew = await resolveCrew(data.crewId)
+  if (!crew.ok) return crew
+
   // A new visit starts `scheduled` by definition, so there is no transition to evaluate — the
   // domain layer's rules govern movement OUT of a state, and this is the entry point. The
   // property and division FKs are validated by the database rather than by a pre-read: a
@@ -708,7 +771,12 @@ export async function createVisit(input: unknown): Promise<Result<CreatedVisit>>
           serviceType: data.serviceType,
           scheduledDate: data.scheduledDate,
           status: 'scheduled',
-          assignedCrew: data.assignedCrew,
+          // BOTH crew columns, from the resolved pair. Writing only the label — which this action
+          // did until TURF-008 — fails the `visits_crew_id_and_label_together` check outright, so
+          // every create was rejected by Postgres. Verified against the demo database: an insert
+          // with `assigned_crew` alone raises that constraint by name.
+          crewId: crew.data.crewId,
+          assignedCrew: crew.data.assignedCrew,
           equipmentUsed: data.equipmentUsed,
           revenueMicros: data.revenueMicros,
           crewNote: data.crewNote,
@@ -767,3 +835,135 @@ function isForeignKeyViolation(cause: unknown): boolean {
 // Re-exported so a caller building a form has the reason lists without importing the domain
 // module directly — the values are identical, and the domain module is the source of truth.
 export type { CancelReason, SkipReason }
+
+// ---------------------------------------------------------------------------
+// Form adapters — what `useActionState` binds to
+// ---------------------------------------------------------------------------
+//
+// The actions above take `unknown` and return `Result<T>`, which is the contract a future mobile
+// client or route handler wants. A `<form action={...}>` needs a different shape: (previousState,
+// FormData) => nextState. These three are that adapter and NOTHING else — they read named fields,
+// delegate, and on success redirect. No authorization and no validation lives here, because a
+// caller can invoke the underlying action directly and a check in the adapter would be a check the
+// real boundary does not have.
+//
+// FormData values arrive as `string | File | null`. They are passed through UNCOERCED apart from the
+// two places a form genuinely cannot express the wire type (the billability tri-state below): the
+// Zod schemas already reject the wrong shape with a field error, and pre-coercing here would be a
+// second, weaker parser in front of the real one.
+
+export type VisitFormState = {
+  result?: Result<unknown>
+  /**
+   * THE VALUES THE OPERATOR SUBMITTED, echoed back so a rejected attempt does not clear the form.
+   *
+   * Found by the e2e rather than by reading: `useActionState` re-renders the form with the new state,
+   * and an uncontrolled input whose `defaultValue` is '' comes back EMPTY. So a reschedule rejected
+   * for a missing billability answer — which is not an edge case but the guaranteed outcome for
+   * `customer_request` and `gate_locked_no_access` — threw away the date and the reason the operator
+   * had just chosen, and asked them to do it again with no explanation of why the boxes emptied.
+   *
+   * Strings, exactly as they arrived. This is form state being restored, not input being trusted: it
+   * is re-parsed on the next submit like any other POST.
+   */
+  values?: Record<string, string>
+}
+
+/** FormData's string entries, for echoing back into the form. `File` values are dropped — none of
+ *  these forms has a file input, and a File is not a form value a text input can be rehydrated with. */
+function stringValues(formData: FormData): Record<string, string> {
+  const values: Record<string, string> = {}
+  for (const [key, value] of formData.entries()) {
+    if (typeof value === 'string') values[key] = value
+  }
+  return values
+}
+
+const EMPTY_FORM_STATE: VisitFormState = {}
+
+/**
+ * THE BILLABILITY TRI-STATE, and it is the one field that needs its own decoder.
+ *
+ * `customer_request` and `gate_locked_no_access` are billable or not depending on whose fault the
+ * skip was, and the domain layer REFUSES to default it (resolveSkip): defaulting to billable
+ * charges a customer for our own scheduling mistake, and defaulting to not-billable forgives real
+ * money on a same-day cancellation. Both are silent.
+ *
+ * So there are three answers a form must be able to send — yes, no, and NOT ANSWERED — and an HTML
+ * checkbox has two. An unchecked checkbox is simply absent from FormData, indistinguishable from a
+ * field the operator never reached. Radios with no default give the third state honestly: absent
+ * means unanswered, and `undefined` is what makes the domain layer reject rather than assume.
+ */
+function decodeBillable(raw: FormDataEntryValue | null): boolean | undefined {
+  if (raw === 'billable') return true
+  if (raw === 'not_billable') return false
+  // Anything else — absent, or a value we do not recognise — is "no answer given". The domain layer
+  // turns that into a readable error for the reasons that need one, and ignores it for the reasons
+  // where billability is not the caller's choice.
+  return undefined
+}
+
+/** Create a one-off job, then land on the property record so the new visit is visible in the
+ *  activity thread it just joined (TURF-008 acceptance criteria). */
+export async function submitCreateVisitForm(
+  _previous: VisitFormState,
+  formData: FormData,
+): Promise<VisitFormState> {
+  const propertyId = formData.get('propertyId')
+
+  const result = await createVisit({
+    propertyId,
+    divisionId: formData.get('divisionId'),
+    serviceType: formData.get('serviceType'),
+    scheduledDate: formData.get('scheduledDate'),
+    crewId: formData.get('crewId'),
+    equipmentUsed: formData.get('equipmentUsed'),
+    revenueMicros: formData.get('revenueMicros'),
+    crewNote: formData.get('crewNote'),
+  })
+  if (!result.ok) return { result, values: stringValues(formData) }
+
+  // Outside any try/catch: `redirect` signals by throwing, and catching it would re-render the form
+  // after a successful save. The id comes from the RESULT, not from the form field, so a redirect
+  // cannot be pointed somewhere by a crafted POST.
+  redirect(`/properties/${result.data.propertyId}`)
+}
+
+/** Cancel a scheduled visit. Stays on the property record — the operator's next action is usually
+ *  to look at what else is booked that day, not to leave. */
+export async function submitCancelVisitForm(
+  _previous: VisitFormState,
+  formData: FormData,
+): Promise<VisitFormState> {
+  const result = await cancelVisit({
+    visitId: formData.get('visitId'),
+    reason: formData.get('reason'),
+    note: formData.get('note'),
+  })
+  if (!result.ok) return { result, values: stringValues(formData) }
+
+  // No redirect: `cancelVisit` already revalidated /properties/[id], so the thread this form sits
+  // in re-renders with the visit showing as canceled. Returning the ok Result lets the form close
+  // itself and confirm, rather than a navigation that loses the operator's scroll position in a
+  // long thread.
+  return { result }
+}
+
+/** Move a rained-out visit to a new date. Creates a REPLACEMENT and skips the original — see
+ *  `rescheduleVisit`. */
+export async function submitRescheduleVisitForm(
+  _previous: VisitFormState,
+  formData: FormData,
+): Promise<VisitFormState> {
+  const result = await rescheduleVisit({
+    visitId: formData.get('visitId'),
+    scheduledDate: formData.get('scheduledDate'),
+    reason: formData.get('reason'),
+    isBillable: decodeBillable(formData.get('isBillable')),
+    note: formData.get('note'),
+    crewId: formData.get('crewId'),
+  })
+  if (!result.ok) return { result, values: stringValues(formData) }
+
+  return { result }
+}

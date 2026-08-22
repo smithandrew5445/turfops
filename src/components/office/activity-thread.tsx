@@ -163,7 +163,13 @@ function PhotoStrip({ photos }: { photos: readonly ActivityEntry['photos'][numbe
   )
 }
 
-function ActivityRow({ entry }: { entry: ActivityEntry }) {
+function ActivityRow({
+  entry,
+  scheduleActionsFor,
+}: {
+  entry: ActivityEntry
+  scheduleActionsFor?: (entry: ActivityEntry) => React.ReactNode
+}) {
   const tone = toneFor(entry)
   const isSkipped = entry.status === 'skipped'
 
@@ -258,6 +264,13 @@ function ActivityRow({ entry }: { entry: ActivityEntry }) {
             ) : null}
           </p>
         ) : null}
+
+        {/* CANCEL / RESCHEDULE, on the visit the operator is already looking at (TURF-008).
+            Injected by the page as a render prop rather than imported here, so this thread stays a
+            Server Component with no knowledge of a client island — and so a future crew-facing
+            thread can render the same rows with no scheduling controls at all by simply not passing
+            one. The callback returns null for a terminal visit. */}
+        {scheduleActionsFor?.(entry)}
       </div>
     </li>
   )
@@ -269,6 +282,12 @@ export type ActivityThreadProps = {
   earlierActivityRangeLabel: string | null
   /** Where "Add visit" goes — passed in so the thread does not know the route shape. */
   addVisitHref: string
+  /**
+   * Per-row scheduling controls, supplied by the caller. Optional: a surface that may not schedule
+   * (a crew-facing thread, TURF-018) omits it and no control renders. Keeping this a callback rather
+   * than an import is what lets this file stay a Server Component.
+   */
+  scheduleActionsFor?: (entry: ActivityEntry) => React.ReactNode
 }
 
 export function ActivityThread({
@@ -276,6 +295,7 @@ export function ActivityThread({
   hasEarlierActivity,
   earlierActivityRangeLabel,
   addVisitHref,
+  scheduleActionsFor,
 }: ActivityThreadProps) {
   const headingId = 'activity-thread-heading'
 
@@ -305,7 +325,7 @@ export function ActivityThread({
       ) : (
         <ol className="divide-y divide-hairline">
           {activity.map((entry) => (
-            <ActivityRow key={entry.id} entry={entry} />
+            <ActivityRow key={entry.id} entry={entry} scheduleActionsFor={scheduleActionsFor} />
           ))}
         </ol>
       )}

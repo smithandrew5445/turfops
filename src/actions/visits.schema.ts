@@ -308,13 +308,19 @@ export const rescheduleVisitSchema = z.object({
   reason: z.enum(SKIP_REASONS, { message: 'Choose a reason for moving this visit.' }),
   isBillable: z.boolean().optional(),
   note: optionalNote(),
-  /** Optional crew reassignment — a rained-out Tuesday route often moves to a different crew. */
-  assignedCrew: z
-    .string()
-    .trim()
-    .max(120, 'Crew name is too long.')
-    .nullish()
-    .transform((value) => (value === '' || value === undefined ? null : value)),
+  /**
+   * Optional crew reassignment — a rained-out Tuesday route often moves to a different crew.
+   *
+   * A CREW ID, not a name. Null (or absent) means "keep the original's crew", which is the common
+   * case and why this is not required. See `createVisitSchema.crewId` for why the label is never
+   * accepted from a caller.
+   */
+  crewId: z
+    .union([z.literal(''), z.null(), uuidField('Crew')])
+    // `.optional()` before the transform, as with `optionalMoneyMicros`: a transform makes the
+    // whole schema non-optional in Zod 4, so applying it last rejects an absent key outright.
+    .optional()
+    .transform((value) => (value === '' || value === null || value === undefined ? null : value)),
 })
 
 export const createVisitSchema = z.object({
@@ -325,8 +331,21 @@ export const createVisitSchema = z.object({
     { message: 'Choose a service type.' },
   ),
   scheduledDate: calendarDate,
-  // TURF-008 acceptance criteria: date, division, and crew are all required on create.
-  assignedCrew: requiredText('Crew', 120),
+  /**
+   * TURF-008 acceptance criteria: date, division, and crew are all required on create.
+   *
+   * A CREW ID, AND THE LABEL IS NEVER ACCEPTED FROM THE CALLER. Migration 0003 landed after this
+   * schema was written: `visits` now carries both `crew_id` and `assigned_crew`, bound by the
+   * composite FK `(crew_id, assigned_crew) → crews (id, name)` and by the check
+   * `visits_crew_id_and_label_together`. So a row must set both, consistently.
+   *
+   * Taking the id and resolving the name server-side is the only shape that cannot produce a
+   * mismatched pair. Taking a name instead would mean looking the id up FROM client text, so a
+   * typo becomes "crew not found" on a value the operator picked from a list; taking both would
+   * let a hostile caller submit Crew A's id under Crew B's name and be rejected by a raw FK
+   * violation instead of a readable message. The label is derived, never submitted.
+   */
+  crewId: uuidField('Crew'),
   equipmentUsed: optionalNote(500),
   /** Optional at creation: a one-off job is often booked before it is priced. */
   revenueMicros: optionalMoneyMicros('Revenue'),
@@ -353,11 +372,6 @@ export type CreateVisitInput = z.output<typeof createVisitSchema>
  * The path is joined with '.' so a nested field is addressable. First message per field wins:
  * showing a user three reasons one input is wrong is noise.
  */
-export function fieldErrorsFrom(error: z.ZodError): Record<string, string> {
-  const fields: Record<string, string> = {}
-  for (const issue of error.issues) {
-    const key = issue.path.length > 0 ? issue.path.join('.') : '_form'
-    if (!Object.hasOwn(fields, key)) fields[key] = issue.message
-  }
-  return fields
-}
+// Lifted to src/lib/field-errors.ts once a third action file needed it; re-exported here so
+// every action keeps importing its schema module and nothing else.
+export { fieldErrorsFrom } from '@/lib/field-errors'

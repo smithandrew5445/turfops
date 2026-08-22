@@ -116,6 +116,8 @@ const {
   rescheduleVisit,
   skipVisit,
   startVisit,
+  submitCreateVisitForm,
+  submitRescheduleVisitForm,
 } = await import('./visits')
 
 // ---------------------------------------------------------------------------
@@ -125,6 +127,7 @@ const {
 const VISIT_ID = '11111111-1111-4111-8111-111111111111'
 const PROPERTY_ID = '22222222-2222-4222-8222-222222222222'
 const DIVISION_ID = '33333333-3333-4333-8333-333333333333'
+const CREW_ID = '44444444-4444-4444-8444-444444444444'
 const TODAY = '2026-08-21'
 
 function officeSession(): Session {
@@ -162,10 +165,19 @@ function visitRow(overrides: Record<string, unknown> = {}) {
     divisionId: DIVISION_ID,
     serviceType: 'mowing',
     scheduledDate: TODAY,
+    // Both crew columns, as the row really carries them: `visits` binds `(crew_id, assigned_crew)`
+    // to `crews (id, name)` by a composite FK, so a fixture with only the label would be a row
+    // Postgres cannot store (src/db/schema/visits.ts).
+    crewId: CREW_ID,
     assignedCrew: 'Crew 2',
     arrivalAt: null,
     ...overrides,
   }
+}
+
+/** A crew row as `resolveCrew` selects it. Active by default — the inactive case is its own test. */
+function crewRow(overrides: Record<string, unknown> = {}) {
+  return { id: CREW_ID, name: 'Crew 1', isActive: true, ...overrides }
 }
 
 const START_INPUT = {
@@ -194,7 +206,9 @@ const CREATE_INPUT = {
   divisionId: DIVISION_ID,
   serviceType: 'mowing',
   scheduledDate: '2026-08-28',
-  assignedCrew: 'Crew 1',
+  // A crew ID, not a name. The action resolves the label from `crews` so the pair it stores cannot
+  // disagree — see `resolveCrew` in visits.ts.
+  crewId: CREW_ID,
 }
 
 beforeEach(() => {
@@ -483,11 +497,23 @@ describe('validation failures are reported per field', () => {
   })
 
   it('rejects a create missing its required crew', async () => {
-    const result = await createVisit({ ...CREATE_INPUT, assignedCrew: '  ' })
+    const result = await createVisit({ ...CREATE_INPUT, crewId: undefined })
 
     expect(result.ok).toBe(false)
     if (result.ok) return
-    expect(result.error.fields?.assignedCrew).toBeDefined()
+    expect(result.error.fields?.crewId).toBeDefined()
+  })
+
+  it('rejects a crew name where a crew id belongs', async () => {
+    // The label is DERIVED server-side and never accepted from a caller, so 'Crew 1' is not a
+    // crew here — it is an unparseable id. A schema that took the name would have to look the id up
+    // from client text, and a stale or misspelled label would fail as "crew not found" on a value
+    // the operator picked from a list.
+    const result = await createVisit({ ...CREATE_INPUT, crewId: 'Crew 1' })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.fields?.crewId).toBeDefined()
   })
 
   it('never returns a stack trace or SQL in the message', async () => {
@@ -781,8 +807,8 @@ describe('rescheduleVisit', () => {
     expect(result.error.code).toBe('VISIT_RESCHEDULE_SAME_DATE')
   })
 
-  it('the replacement inherits the crew unless reassigned', async () => {
-    selectQueue = [[visitRow({ assignedCrew: 'Crew 2' })]]
+  it('the replacement inherits the crew PAIR unless reassigned', async () => {
+    selectQueue = [[visitRow({ crewId: CREW_ID, assignedCrew: 'Crew 2' })]]
     returningQueue = [[{ id: 'replacement-id' }], [{ id: VISIT_ID }]]
 
     await rescheduleVisit({ visitId: VISIT_ID, scheduledDate: '2026-08-28', reason: 'rain' })
@@ -790,7 +816,48 @@ describe('rescheduleVisit', () => {
     const insert = recorded.find(
       (entry) => entry.kind === 'insert' && (entry.values as { scheduledDate?: unknown }).scheduledDate,
     )
+    // BOTH columns, copied together. Copying the label alone leaves `crew_id` null, which the
+    // `visits_crew_id_and_label_together` check rejects — the same defect the create path had.
+    expect((insert?.values as { crewId?: unknown }).crewId).toBe(CREW_ID)
     expect((insert?.values as { assignedCrew?: unknown }).assignedCrew).toBe('Crew 2')
+  })
+
+  it('reassigns the replacement to another crew, resolving the label server-side', async () => {
+    const OTHER_CREW = '55555555-5555-4555-8555-555555555555'
+    // Two selects: the visit, then the crew being reassigned to.
+    selectQueue = [
+      [visitRow({ crewId: CREW_ID, assignedCrew: 'Crew A' })],
+      [crewRow({ id: OTHER_CREW, name: 'Crew B' })],
+    ]
+    returningQueue = [[{ id: 'replacement-id' }], [{ id: VISIT_ID }]]
+
+    // A rained-out Tuesday route often comes back on a day another crew is closer to.
+    await rescheduleVisit({
+      visitId: VISIT_ID,
+      scheduledDate: '2026-08-28',
+      reason: 'rain',
+      crewId: OTHER_CREW,
+    })
+
+    const insert = recorded.find(
+      (entry) => entry.kind === 'insert' && (entry.values as { scheduledDate?: unknown }).scheduledDate,
+    )
+    expect((insert?.values as { crewId?: unknown }).crewId).toBe(OTHER_CREW)
+    expect((insert?.values as { assignedCrew?: unknown }).assignedCrew).toBe('Crew B')
+  })
+
+  it('leaves an unassigned visit unassigned rather than inventing a crew', async () => {
+    // A visit can exist before dispatch decides who takes it; both columns null is a legal row.
+    selectQueue = [[visitRow({ crewId: null, assignedCrew: null })]]
+    returningQueue = [[{ id: 'replacement-id' }], [{ id: VISIT_ID }]]
+
+    await rescheduleVisit({ visitId: VISIT_ID, scheduledDate: '2026-08-28', reason: 'rain' })
+
+    const insert = recorded.find(
+      (entry) => entry.kind === 'insert' && (entry.values as { scheduledDate?: unknown }).scheduledDate,
+    )
+    expect((insert?.values as { crewId?: unknown }).crewId).toBeNull()
+    expect((insert?.values as { assignedCrew?: unknown }).assignedCrew).toBeNull()
   })
 })
 
@@ -804,6 +871,7 @@ describe('createVisit', () => {
   })
 
   it('creates a scheduled visit and logs its creation event', async () => {
+    selectQueue = [[crewRow()]]
     returningQueue = [[{ id: 'new-visit', propertyId: PROPERTY_ID }]]
 
     const result = await createVisit(CREATE_INPUT)
@@ -821,6 +889,7 @@ describe('createVisit', () => {
   })
 
   it('never takes status from the caller', async () => {
+    selectQueue = [[crewRow()]]
     returningQueue = [[{ id: 'new-visit', propertyId: PROPERTY_ID }]]
 
     await createVisit({ ...CREATE_INPUT, status: 'complete' })
@@ -832,7 +901,54 @@ describe('createVisit', () => {
     expect((insert?.values as { status?: unknown }).status).toBe('scheduled')
   })
 
+  // THE DEFECT TURF-008 FOUND. Migration 0003 added `crew_id` beside the denormalised label and
+  // bound the pair with a composite FK plus the check `visits_crew_id_and_label_together`. This
+  // action still wrote the LABEL ALONE, which that check rejects outright — so every real create
+  // failed while the mocked unit tests passed, because a fake db has no constraints. Verified
+  // against the demo database: inserting `assigned_crew` with a null `crew_id` raises
+  // "violates check constraint visits_crew_id_and_label_together" by name.
+  it('writes BOTH crew columns, from the crew row rather than from the caller', async () => {
+    selectQueue = [[crewRow({ name: 'Crew A' })]]
+    returningQueue = [[{ id: 'new-visit', propertyId: PROPERTY_ID }]]
+
+    await createVisit(CREATE_INPUT)
+
+    const insert = recorded.find(
+      (entry) => entry.kind === 'insert' && (entry.values as { propertyId?: unknown }).propertyId,
+    )
+    expect((insert?.values as { crewId?: unknown }).crewId).toBe(CREW_ID)
+    // The label comes from the crews row, so it cannot name a crew other than `crew_id` points at.
+    expect((insert?.values as { assignedCrew?: unknown }).assignedCrew).toBe('Crew A')
+  })
+
+  it('refuses to book new work onto a retired crew', async () => {
+    // A retired crew keeps every visit it ever ran — that is job-costing history — but it will not
+    // be there on Tuesday, so it cannot take new work. The FK alone would accept it.
+    selectQueue = [[crewRow({ isActive: false })]]
+
+    const result = await createVisit(CREATE_INPUT)
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('CREW_NOT_ASSIGNABLE')
+    expect(result.error.fields?.crewId).toBeDefined()
+    // Nothing was written.
+    expect(recorded.some((entry) => entry.kind === 'insert')).toBe(false)
+  })
+
+  it('refuses a crew id that does not exist, without writing anything', async () => {
+    selectQueue = [[]]
+
+    const result = await createVisit(CREATE_INPUT)
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('CREW_NOT_ASSIGNABLE')
+    expect(recorded.some((entry) => entry.kind === 'insert')).toBe(false)
+  })
+
   it('turns a foreign-key violation into a reload-and-retry message', async () => {
+    selectQueue = [[crewRow()]]
     insertThrows = Object.assign(new Error('violates foreign key constraint'), { code: '23503' })
 
     const result = await createVisit(CREATE_INPUT)
@@ -907,5 +1023,86 @@ describe('requirePermission (the guard these actions depend on)', () => {
     expect(result.ok).toBe(false)
     if (result.ok) return
     expect(result.error.code).toBe('UNAUTHENTICATED')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 10. The form adapters echo a rejected submission back
+// ---------------------------------------------------------------------------
+
+function formDataFrom(entries: Record<string, string>): FormData {
+  const data = new FormData()
+  for (const [key, value] of Object.entries(entries)) data.append(key, value)
+  return data
+}
+
+describe('form adapters preserve what the operator typed', () => {
+  beforeEach(() => {
+    signIn(officeSession())
+  })
+
+  // THE DEFECT THIS LOCKS DOWN, found by the e2e and not by reading: `useActionState` re-renders the
+  // form from the returned state, so uncontrolled inputs whose `defaultValue` is '' come back EMPTY.
+  // A reschedule rejected for a missing billability answer — the GUARANTEED outcome for
+  // `customer_request` and `gate_locked_no_access`, because the domain layer refuses to default it —
+  // threw away the date and reason the operator had just chosen and asked them to redo it.
+  it('returns the submitted values when a reschedule is rejected for missing billability', async () => {
+    selectQueue = [[visitRow()]]
+
+    const state = await submitRescheduleVisitForm(
+      {},
+      formDataFrom({
+        visitId: VISIT_ID,
+        scheduledDate: '2026-08-28',
+        reason: 'gate_locked_no_access',
+        note: 'customer left the gate locked',
+        // isBillable deliberately absent: an unanswered radio group is simply not in FormData.
+      }),
+    )
+
+    expect(state.result?.ok).toBe(false)
+    expect(state.values?.scheduledDate).toBe('2026-08-28')
+    expect(state.values?.reason).toBe('gate_locked_no_access')
+    expect(state.values?.note).toBe('customer left the gate locked')
+  })
+
+  it('returns the submitted values when a create is rejected', async () => {
+    const state = await submitCreateVisitForm(
+      {},
+      formDataFrom({
+        propertyId: PROPERTY_ID,
+        divisionId: DIVISION_ID,
+        serviceType: 'mowing',
+        scheduledDate: '2026-09-15',
+        crewId: CREW_ID,
+        crewNote: 'fallen branch by the drive',
+        // The field an operator actually fat-fingers. One bad amount must not cost them the other six.
+        revenueMicros: '1,200',
+      }),
+    )
+
+    expect(state.result?.ok).toBe(false)
+    expect(state.values?.crewNote).toBe('fallen branch by the drive')
+    expect(state.values?.revenueMicros).toBe('1,200')
+    expect(state.values?.scheduledDate).toBe('2026-09-15')
+  })
+
+  it('does not echo values on success, because the form is gone', async () => {
+    selectQueue = [[crewRow()]]
+    returningQueue = [[{ id: 'new-visit', propertyId: PROPERTY_ID }]]
+
+    // A successful create redirects, which Next signals by throwing.
+    await expect(
+      submitCreateVisitForm(
+        {},
+        formDataFrom({
+          propertyId: PROPERTY_ID,
+          divisionId: DIVISION_ID,
+          serviceType: 'mowing',
+          scheduledDate: '2026-09-15',
+          crewId: CREW_ID,
+        }),
+      ),
+    ).rejects.toThrow(/NEXT_REDIRECT/)
   })
 })

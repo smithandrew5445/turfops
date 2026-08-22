@@ -14,10 +14,18 @@
 
 import 'server-only'
 
+import { and, asc, eq, isNull } from 'drizzle-orm'
+
+import { db } from '@/db/client'
+import { customers } from '@/db/schema/customers'
+import { properties } from '@/db/schema/properties'
+import { can } from '@/lib/auth'
 import { formatDate, formatMinutes, parseCalendarDate } from '@/lib/datetime'
 import type { FileStore } from '@/adapters/storage/types'
 import type {
   ActivityEntry,
+  CustomerOption,
+  PropertyFormValues,
   PropertyRecord,
   ServiceType,
   SkipDetails,
@@ -306,6 +314,10 @@ export async function getPropertyRecord(
       slopeNotes: property.slopeNotes,
       obstacles: property.obstacles,
       parkingNotes: property.parkingNotes,
+      // The raw column for the inline editor to open on, NOT the derived `crewNotes` array below
+      // — see the field comment on PropertyDetails for why reopening an editor on the derived form
+      // would fuse four columns into one and destroy three of them (TURF-002).
+      crewNotesRaw: property.crewNotes ?? '',
       // CORRECTION 2: an estimate and an actual are two numbers, never one. CORRECTION 1
       // is enforced by absence — there is no drive-time field here, because drive time is
       // route-sequence dependent and belongs on a route stop.
@@ -342,4 +354,132 @@ export async function getPropertyRecord(
     hasEarlierActivity: visits.length >= limit,
     earlierActivityRangeLabel: null,
   }
+}
+
+// ---------------------------------------------------------------------------
+// The write path's reads (TURF-002, TURF-010)
+// ---------------------------------------------------------------------------
+
+/**
+ * The property, shaped for the edit form.
+ *
+ * EVERY VALUE IS A STRING, and that is the point of a separate function rather than reusing
+ * `getPropertyRecord`. A form input holds a string; the record's view model holds numbers and
+ * derived labels ("45 min", an average over ten visits). Feeding a formatted label back into an
+ * input is how "45 min" gets saved as a service-time estimate and rejected — and feeding a DERIVED
+ * average back in would be worse, because it would silently overwrite the owner's own estimate with
+ * a number the app computed (ADR-0014: a form never round-trips a derived figure).
+ *
+ * Returns null both when the property does not exist and when the viewer may not see it — the two
+ * are deliberately indistinguishable, so a 404 cannot be used to probe which property ids are real.
+ *
+ * Gated on `property:write` rather than a read permission: the only caller is the edit form, and
+ * this is the row it is about to overwrite. Re-checked here even though the page and the action
+ * both authorize — defence in depth costs one comparison and the failure direction is a 404.
+ *
+ * NO MONEY COLUMN IS SELECTED because `properties` has none: pricing lives on agreements and
+ * visits. The four geocode columns are also absent — the form does not set them (they move as one
+ * unit under `properties_geocode_complete`) so shipping them into an RSC payload would be an unread
+ * column on a page that cannot change it.
+ */
+export async function getPropertyForEdit(
+  viewer: Viewer,
+  propertyId: string,
+): Promise<PropertyFormValues | null> {
+  if (!can(viewer.role, 'property:write')) return null
+
+  const rows = await db
+    .select({
+      id: properties.id,
+      customerId: properties.customerId,
+      label: properties.label,
+      addressLine1: properties.addressLine1,
+      addressLine2: properties.addressLine2,
+      city: properties.city,
+      state: properties.state,
+      postalCode: properties.postalCode,
+      type: properties.type,
+      turfAreaSqft: properties.turfAreaSqft,
+      estimatedServiceMinutes: properties.estimatedServiceMinutes,
+      gateDetails: properties.gateDetails,
+      obstacles: properties.obstacles,
+      slopeNotes: properties.slopeNotes,
+      parkingNotes: properties.parkingNotes,
+      crewNotes: properties.crewNotes,
+      requiresAccessCode: properties.requiresAccessCode,
+      hasAnimalWarning: properties.hasAnimalWarning,
+      isNoSalt: properties.isNoSalt,
+    })
+    .from(properties)
+    .where(and(eq(properties.id, propertyId), isNull(properties.deletedAt)))
+    .limit(1)
+
+  const row = rows[0]
+  if (row === undefined) return null
+
+  return {
+    id: row.id,
+    customerId: row.customerId,
+    label: row.label ?? '',
+    addressLine1: row.addressLine1,
+    addressLine2: row.addressLine2 ?? '',
+    city: row.city,
+    state: row.state,
+    postalCode: row.postalCode,
+    type: row.type,
+    // Plain digits, no thousands separator: the value goes back into a number input and must
+    // round-trip through the schema's `optionalPositiveInt` unchanged. `toLocaleString` here would
+    // send "12,600" and be rejected on the next save — the same class of bug as a '$' in a money
+    // input (see microsToEditableDollars in equipment-list.ts).
+    turfAreaSqft: row.turfAreaSqft === null ? '' : String(row.turfAreaSqft),
+    estimatedServiceMinutes:
+      row.estimatedServiceMinutes === null ? '' : String(row.estimatedServiceMinutes),
+    gateDetails: row.gateDetails ?? '',
+    obstacles: row.obstacles ?? '',
+    slopeNotes: row.slopeNotes ?? '',
+    parkingNotes: row.parkingNotes ?? '',
+    // NOT trimmed and NOT reflowed. The textarea gets the column verbatim so the newlines the
+    // owner typed are the newlines they see when they come back to change one line of it
+    // (TURF-002).
+    crewNotes: row.crewNotes ?? '',
+    requiresAccessCode: row.requiresAccessCode,
+    hasAnimalWarning: row.hasAnimalWarning,
+    isNoSalt: row.isNoSalt,
+  }
+}
+
+/**
+ * The accounts a new property can be attached to.
+ *
+ * TURF-010 has the customer auto-selected from context, and this list is what makes the form usable
+ * anyway while `/customers` (TURF-009) does not exist — see the report's judgement call 2. When the
+ * customer detail screen lands, it passes a `customerId` and this list becomes the fallback for the
+ * one case that remains: reaching the form from the property list, where there is no account in
+ * context to inherit.
+ *
+ * SUSPENDED ACCOUNTS ARE INCLUDED AND LABELLED. Adding a property to an account that is on hold for
+ * non-payment is legitimate — the hold is about whether we do the work, not about whether the
+ * address exists — and one of the seeded accounts is in exactly that state. Hiding it would leave
+ * the operator unable to file a real property and with no explanation why. The label carries the
+ * standing so the choice is informed rather than blocked.
+ *
+ * `status` is not a restricted field; `terms`, the tax-exempt certificate and the invoice-delivery
+ * method are, and none of them is selected here (src/lib/auth/roles.ts).
+ */
+export async function getCustomerOptions(viewer: Viewer): Promise<readonly CustomerOption[]> {
+  if (!can(viewer.role, 'property:write')) return []
+
+  const rows = await db
+    .select({ id: customers.id, name: customers.name, status: customers.status })
+    .from(customers)
+    .where(isNull(customers.deletedAt))
+    // Alphabetical, and it is served by `customers_active_name_idx` — the operator scans this by
+    // name, never by when the account was opened.
+    .orderBy(asc(customers.name))
+
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    status: row.status,
+  }))
 }
