@@ -273,12 +273,47 @@ That is correct behavior, not a bug: the guards deny before any query runs.
 ```bash
 npm run typecheck      # tsc --noEmit
 npm run lint           # eslint (flat config, native to Next 16)
-npm test               # vitest run — 1352 unit tests in 42 files
+npm test               # vitest run — 1391 unit tests in 43 files, ~2s
 npm run test:watch     # vitest in watch mode
+npm run test:db        # vitest against REAL Postgres — 23 integration tests
 npm run test:e2e       # playwright; starts `npm run dev` itself if needed
 ```
 
-The e2e suite currently reports **103 passed, 0 failed**.
+The e2e suite currently reports **116 passed, 0 failed**.
+
+### `npm run test:db` is a pre-merge step
+
+**Run it before merging anything that touches `src/db/schema/` or adds a migration.** There is no
+CI yet, so this README is the gate.
+
+It answers the one question the 1391 unit tests structurally cannot. They mock the database, so they
+prove "my code does what I told it to" and can never prove "Postgres will accept this" — **a mock
+cannot see a check constraint, a unique index, or a column default.** Three defects shipped through
+a green suite for exactly that reason (TURF-034):
+
+1. `createVisit` wrote `assigned_crew` without `crew_id`, violating a constraint a later migration
+   added. Every visit creation would have failed in production; 910 tests were green.
+2. A duplicate equipment name returned a 500 instead of an inline error — the driver puts its error
+   code on `.cause`, and the unit test asserted against a hand-built error of the wrong shape.
+3. `customers.invoice_delivery_method` defaulted to a value its own check constraint forbade, making
+   a name-only insert impossible — the precise thing TURF-009's design rests on.
+
+Each has a regression test here, asserted **in both directions** so a repair cannot quietly remove
+the safeguard it was working around. A generic sweep additionally proves every table can be
+inserted into using its own defaults, so a table added in a future slice is covered the day it
+exists rather than the day someone remembers to write a test.
+
+It is a separate config (`vitest.integration.config.mts`) rather than a second `include`, on
+purpose: the unit suite runs in ~2s and that speed is why it gets run on every change. This suite
+creates a database and replays every migration — folding it in would make the fast loop slow, and a
+slow loop is one people stop running.
+
+Mechanics: it creates its own scratch database (`turfops_integration_scratch`), replays all
+migrations from empty — **which is a migration test in its own right**, since `drizzle-kit check`
+catches schema drift but not a migration that cannot execute — and drops it at the end. Every test
+runs inside a transaction that always rolls back, so no test can pass because another left a row
+behind. It derives its connection from `DATABASE_URL` by swapping only the database name, and
+**refuses by name to run against `turfops` or `turfops_demo`**.
 
 Playwright runs four projects: `setup` (signs in through the real form once per role and saves
 the session), `office-desktop` (Desktop Chrome), `field-mobile` (Pixel 7), and `signed-out`.

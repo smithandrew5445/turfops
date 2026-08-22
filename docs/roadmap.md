@@ -68,9 +68,15 @@ done this project accepts.
 - All Slice 1 tables in one migration, `drizzle/0000_slice1_core_schema.sql`, with
   `drizzle-kit check` reporting no drift.
 - Visit status transitions, money (microdollars), date/time and `Result` as framework-free
-  domain logic. **1147 unit tests in 31 files** as of 45714db — every one of them mocked, which
-  is TURF-034's subject: no test opens a database connection, so the schema's 48 check
-  constraints and 18 non-trivial column defaults are the least-tested logic in the project.
+  domain logic. **1391 unit tests in 43 files**, all mocked and all fast (~2.3s).
+- **Integration tests against real Postgres — TURF-034, done 2026-08-22.** `npm run test:db`,
+  **23 tests**, opt-in by name so the mocked loop stays at ~2s. Creates a scratch database, replays
+  every migration from empty (a migration test in its own right — `drizzle-kit check` catches drift
+  but not a migration that cannot execute), asserts inside always-rolled-back transactions, drops it.
+  Carries both-direction regressions for the three constraint defects that shipped through a green
+  suite, plus a generic per-table sweep so a table added in a future slice is covered the day it
+  exists. This closes the gap that a mock cannot see a check constraint, a unique index, or a column
+  default — previously the least-tested logic in the project.
 - Role model, permissions, guards, route policy, crew field-level money redaction — written
   and tested (ADR-0013).
 - **Eighteen routes** as of 45714db: `/` (landing), `/sign-in`, `/today` (crew), `/board` (the
@@ -301,7 +307,7 @@ to sit but a slice it does not belong to.
 | Work | Ticket | Where it lands |
 |---|---|---|
 | ~~The public demo's office login can write rows that persist and that the seed cannot remove~~ — **done 2026-08-22.** `turfops_demo` exists and is migrated through drizzle-kit; the reset purges a visitor's invented rows **and restores the ones they edited**, both proven on the real demo database; and a fully authorized reset aimed at `turfops` refuses. **One clause stays binding**: no person-shaped record on the public demo, which constrains the employee-profile work below rather than being discharged | **TURF-036** | Closed |
-| Integration tests against a real database — 48 check constraints and 18 column defaults are exercised by no automated test | **TURF-034** | Cross-cutting. Before the next schema-carrying slice |
+| ~~Integration tests against a real database~~ — **done 2026-08-22.** `npm run test:db`, 23 tests against a scratch database that replays every migration and is dropped after. Both-direction regressions for all three shipped constraint defects, plus a generic per-table sweep. Verified non-vacuous by reverting migration 0004 and dropping a constraint and confirming each fires by name. Documented in README as a pre-merge step, since no CI exists | **TURF-034** | Closed |
 | ~~The e2e suite races itself~~ — **done 2026-08-22.** Cause was an unguarded `beforeAll`/`afterAll` in a project that skips the tests, not the shared database. Fixed in five specs; the rule is recorded in `e2e/test-prefix.ts` | **TURF-039** | Closed |
 | Ad hoc price escalators and modifiers, per job **and per invoice line**. Requested 2026-08-22. The per-line half has nothing to attach to — **no invoice table exists** — and the arithmetic is exactly what ADR-0005's round-once rule governs | **TURF-040** | Per-visit adjustment could ship early and standalone; the invoice-line half waits for invoicing |
 | The crew cannot record materials at all — `materials_used` has one writer and the field UI never sends it. Blocks TURF-028 (d), and it is the snow liability record | **TURF-028 (d)** | Needs `green-thumb` on what a snow crew records at 4am and `field-scout` on the input |

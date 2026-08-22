@@ -1,7 +1,7 @@
 # TURF-034: no test touches a real database, and three constraint defects shipped because of it
 
 Slice: cross-cutting — test infrastructure. Sized for before the next schema-carrying slice.
-Status: todo
+Status: done — 2026-08-22
 Size: M
 
 ## Why
@@ -90,23 +90,23 @@ is correct, the action is wrong, and the defect waits until a UI reaches that pa
 
 ## Acceptance criteria
 
-- [ ] A separate vitest project or config for integration tests, so `npm test` stays fast and
+- [x] A separate vitest project or config for integration tests, so `npm test` stays fast and
       mock-only and the DB suite is opt-in by name (`npm run test:db` or equivalent)
-- [ ] The suite creates its own scratch database, replays every migration in `drizzle/` in
+- [x] The suite creates its own scratch database, replays every migration in `drizzle/` in
       journal order, and drops it — it must **never** connect to `turfops`, the live demo
-- [ ] It fails loudly if `DATABASE_URL` points at a database it did not create
-- [ ] Each test runs in a transaction that rolls back, so tests do not depend on order
-- [ ] Regression coverage for all three defects above, each asserting **both** directions: the
+- [x] It fails loudly if `DATABASE_URL` points at a database it did not create
+- [x] Each test runs in a transaction that rolls back, so tests do not depend on order
+- [x] Regression coverage for all three defects above, each asserting **both** directions: the
       valid case succeeds AND the invalid case is still rejected. A test that only proves the
       insert works would have masked defect 3's fix removing a real safeguard
-- [ ] Every `*_micros` column rejects a negative value (there are check constraints for this and
+- [x] Every `*_micros` column rejects a negative value (there are check constraints for this and
       nothing tests them)
-- [ ] `visits_complete_requires_costing` is exercised — a visit cannot reach `complete` without
+- [x] `visits_complete_requires_costing` is exercised — a visit cannot reach `complete` without
       arrival, departure, labor hours, crew and completion timestamp
-- [ ] A minimal insert probe per table: for each table, the smallest legal insert either succeeds
+- [x] A minimal insert probe per table: for each table, the smallest legal insert either succeeds
       or fails **only** on a genuinely required `NOT NULL` column, never on a check constraint
       contradicting a default. This is the sweep that found defect 3 and it should be automatic
-- [ ] Runs in CI if CI exists; if not, documented in README as a pre-merge step
+- [x] Runs in CI if CI exists; if not, documented in README as a pre-merge step
 
 ## Explicitly out of scope
 
@@ -131,3 +131,43 @@ version.
 One honest note for whoever works this: the three defects above were each found by a human or an
 agent reading output carefully, not by a suite. That is not a sustainable detection mechanism, and
 it is the actual argument for this ticket.
+
+## Resolution — 2026-08-22
+
+`npm run test:db` — **23 tests in 2 files, ~560ms**. Unit suite unchanged at 1391 in 43 files, ~2.3s.
+Typecheck and lint clean. Files: `vitest.integration.config.mts`, `integration/harness.ts`,
+`integration/schema.test.ts`, `integration/minimal-insert.test.ts`.
+
+**The suite was verified to actually detect defects rather than pass vacuously.** This mattered more
+than it sounds, because the first version of the sweep passed vacuously and would have shipped:
+
+- **Reverting migration 0004** to `SET DEFAULT 'email'` → the sweep reports
+  `customers: its own defaults violate check constraint "customers_email_delivery_requires_email"`
+  (11 failures). Restored.
+- **Dropping `visits_crew_id_and_label_together`** from migration 0003 → 2 failures, each naming the
+  constraint. Restored; back to 23 passing.
+
+**Two findings worth carrying forward:**
+
+1. **`insert ... default values` is not enough to test a check constraint.** Postgres reports 23502
+   for the first NOT NULL column and stops *before* evaluating any check. Reverting 0004 broke ten
+   other tests (the ones inserting a customer as setup) while the sweep itself stayed green — a sweep
+   that exits on the first required column can never see the defect it exists to find. Required text
+   columns are now filled with a placeholder to push past the not-null gate.
+2. **That fill then produced a false positive** on `crews_color_tone_known`, a constrained-vocabulary
+   column where `'x'` is legitimately invalid. Resolved with `isPlaceholderRejection` — if the failing
+   constraint's name mentions a column we filled, we caused it. Deliberately a narrow discriminator
+   rather than a skip-list of constraint names: a list needs updating every time a vocabulary column
+   is added, and forgetting would mean a silent false positive in someone else's slice.
+
+`sentinel`'s ask is met and then some: the scratch name `turfops_integration_scratch` is **hardcoded
+with no environment override** — an override is what gets exported into the wrong shell at 1am — and
+the harness rejects `turfops` and `turfops_demo` by name as well. Both conditions are asserted
+directly in `schema.test.ts` rather than trusted to the suite passing, because the failure mode is
+dropping the owner's live data. The `_scratch` suffix also matches the disposable allow-list in
+`src/db/destructive/allowed-database.ts`, so the destructive guard and this harness cannot disagree
+about what is throwaway.
+
+No CI exists, so the last criterion is met by README documentation — see **"`npm run test:db` is a
+pre-merge step"**, which records the three defects and the rule: run it before merging anything that
+touches `src/db/schema/` or adds a migration.

@@ -19,7 +19,8 @@
     "db:studio": "drizzle-kit studio",
     "db:up": "docker compose up -d db",
     "docker:build": "docker compose build",
-    "docker:up": "docker compose up"
+    "docker:up": "docker compose up",
+    "test:db": "vitest run --config vitest.integration.config.mts"
   },
   "dependencies": {
     "better-auth": "^1.7.1",
