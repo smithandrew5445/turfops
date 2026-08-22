@@ -70,6 +70,15 @@ export type RouteStop = {
   noSaltAlternative: 'none' | 'sand_or_grit_ok' | 'pet_safe_deicer_ok' | 'customer_supplies_own'
   /** TURF-002. The laminated card in the truck. */
   crewNotes: string | null
+  /**
+   * When this property's record last CHANGED — not when it was fetched (TURF-028 (e), § 6.4).
+   *
+   * The route is volatile and the notes are near-static, so one blended freshness figure makes a
+   * gate code that has been correct since March look alarmingly old and trains the crew to ignore
+   * the label. `updated_at` answers the question the driver actually has: "is this the code from
+   * before or after the change dispatch mentioned?"
+   */
+  propertyUpdatedAt: Date
   gateDetails: string | null
   parkingNotes: string | null
 
@@ -115,6 +124,7 @@ const ROUTE_STOP_COLUMNS = {
   isNoSalt: properties.isNoSalt,
   noSaltAlternative: properties.noSaltAlternative,
   crewNotes: properties.crewNotes,
+  propertyUpdatedAt: properties.updatedAt,
   gateDetails: properties.gateDetails,
   parkingNotes: properties.parkingNotes,
 

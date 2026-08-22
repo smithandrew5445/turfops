@@ -243,6 +243,22 @@ test.describe('field today screen (populated)', () => {
     await expect(closedOut).not.toHaveAccessibleName(/access code needed|animal on site/i)
   })
 
+  test('standing notes carry their OWN date, separate from the route freshness', async ({ page }) => {
+    // TURF-028 (e) / domain-rules § 6.4. The route is volatile and standing notes change on the order
+    // of months, so one blended freshness figure makes a gate code correct since March read as
+    // alarmingly old — and a crew who learns the label overstates staleness is a crew who ignores it
+    // the once it matters. The route's own age is `CachedRouteNotice` at the top of the screen.
+    await page.goto(FIELD_URL)
+
+    const notes = page.getByText(/Notes last changed/i)
+    await expect(notes).toBeVisible()
+
+    // AND START IS NOT DEGRADED. § 6.4 is explicit that stale notes leave the action alone — blocking
+    // a snow driver in a dead zone over 50-minute-old notes would reintroduce the exact failure
+    // TURF-027 was built to fix, as policy.
+    await expect(page.getByRole('button', { name: 'Complete' })).toBeEnabled()
+  })
+
   test('Navigate is a 64px target, matching Complete', async ({ page }) => {
     await page.goto(FIELD_URL)
     // field-scout FINDING 2: Navigate fires at every stop, often in winter gloves, so it gets

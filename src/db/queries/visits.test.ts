@@ -63,6 +63,9 @@ function stop(overrides: Partial<RouteStop> = {}): RouteStop {
     isNoSalt: false,
     noSaltAlternative: 'none',
     crewNotes: null,
+    // A fixed instant, not `new Date()`: the notes-changed label is asserted below and a moving
+    // fixture would make that assertion depend on the day the suite runs.
+    propertyUpdatedAt: new Date('2026-08-14T15:00:00Z'),
     gateDetails: null,
     parkingNotes: null,
 
@@ -317,6 +320,45 @@ describe('the context label under a route stop (CORRECTION 1)', () => {
 
     getRouteForDate.mockResolvedValue(route([{ serviceType: 'snow', isNoSalt: true }]))
     expect((await getTodayForCrew(CREW)).route[0]?.flags).toEqual(['no_salt'])
+  })
+
+  it('dates the standing notes separately from the route', async () => {
+    // TURF-028 (e) / § 6.4. The route is volatile and the notes change on the order of months, so one
+    // blended freshness figure makes a gate code correct since March read as alarmingly old — and a
+    // crew who learns the label overstates staleness ignores it the once it matters. This is the
+    // PROPERTY's updated_at, not the fetch time: the driver's question is when the record changed.
+    getRouteForDate.mockResolvedValue(route([{ crewNotes: 'Gate code 4417.' }]))
+    const day = await getTodayForCrew(CREW)
+    expect(day.currentVisit?.crewNotesUpdatedLabel).toBe('Aug 14, 2026')
+  })
+
+  it('gives no notes date when there are no notes, because a date on an empty panel is noise', async () => {
+    // A property that has never needed a note is the NORMAL case, not a stale one.
+    getRouteForDate.mockResolvedValue(route([{}]))
+    const day = await getTodayForCrew(CREW)
+    expect(day.currentVisit?.crewNotesUpdatedLabel).toBeNull()
+  })
+
+  it('dates a flag-only property, which has notes without any free text', async () => {
+    // The flags derive notes with no `crew_notes` column set, so keying the label off the raw column
+    // would leave the loudest panel on the screen undated.
+    getRouteForDate.mockResolvedValue(route([{ crewNotes: null, hasAnimalWarning: true }]))
+    const day = await getTodayForCrew(CREW)
+    expect(day.currentVisit?.crewNotesUpdatedLabel).toBe('Aug 14, 2026')
+  })
+
+  it('does not degrade Start over stale notes — the label is the whole intervention', async () => {
+    // § 6.4 is explicit: STALE notes leave Start fully available. Blocking a snow driver in a dead
+    // zone over 50-minute-old notes would take the exact failure TURF-027 was built to fix and
+    // reintroduce it as policy. A 50-minute-old gate code still beats no gate code.
+    getRouteForDate.mockResolvedValue(
+      route([{ status: 'scheduled', crewNotes: 'Gate code 4417.' }]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.currentVisit?.crewNotesUpdatedLabel).toBe('Aug 14, 2026')
+    // Nothing on the view model withholds the action. `hold` is the ONLY thing that ever does, and
+    // it is null here — an assertion that would fail if a notes-based gate were ever added.
+    expect(day.currentVisit?.hold).toBeNull()
   })
 
   it('never puts a free-text note on the row', async () => {

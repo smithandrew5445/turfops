@@ -140,6 +140,17 @@ export type CurrentVisit = {
   /** Geo URI for the native maps handoff — built by the query, not the component. */
   navigationHref: string
   crewNotes: readonly StandingCrewNote[]
+  /**
+   * When the standing notes last CHANGED, already humanised ("18 Aug", "yesterday 6:00pm").
+   *
+   * SEPARATE FROM THE ROUTE'S FRESHNESS, deliberately (TURF-028 (e), domain-rules § 6.4). The route
+   * is volatile and the notes are near-static — they change on the order of months — so one blended
+   * figure makes a gate code correct since March read as alarmingly old, and a crew who learns the
+   * freshness label overstates staleness is a crew who ignores it the once it matters.
+   *
+   * Null when the property has no notes at all, because a date on an empty panel is noise.
+   */
+  crewNotesUpdatedLabel: string | null
   scope: readonly ScopeItem[]
   lastVisit: LastVisitContext | null
   /**

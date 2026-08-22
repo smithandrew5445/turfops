@@ -80,10 +80,13 @@ complete end to end.
   offline queue.
 
 **Counts above are anchored to 45714db and have moved since.** Verified 2026-08-22 by running the
-suite rather than reading the last figure: **1348 unit tests in 42 files pass**, **20 routable files
+suite rather than reading the last figure: **1352 unit tests in 42 files pass**, **20 routable files
 under `src/app` (17 pages + 3 route handlers)**, **six migrations** (0005 adds `no_salt_alternative`).
-Playwright: **102 passed**, with one known flake —
-`e2e/equipment.spec.ts` duplicate-name, which passes in isolation and on re-run. Demo dataset
+Playwright: **103 passed, 0 failed**. The long-standing `e2e/equipment.spec.ts` duplicate-name failure
+is now diagnosed rather than shrugged at — it is a shared-database race, not slowness: the full suite
+passes **103/103 with `--workers=1`** and fails ~50% of runs in parallel, and at the failure the second
+submit has *succeeded*, so the row is genuinely absent rather than late. Retried with the evidence
+recorded in **TURF-039**, which TURF-036's separate `turfops_demo` dissolves. Demo dataset
 unchanged: 71 visits, 185 status events, 14 photos, 10 customers, 16 properties, 2 crews, 16
 equipment, 10 assignments. Nothing here is deployed anywhere.
 
@@ -103,7 +106,7 @@ equipment, 10 assignments. Nothing here is deployed anywhere.
 | Note presets and the scope checklist persist but only as TEXT on `crew_note` — so presets are still not reportable, which is their whole justification | **TURF-025** |
 | A permanently rejected write can be seen but not cleared; the outbox has no discard operation | **TURF-026** |
 | ~~No service worker — a crew who force-closes in a dead zone cannot reopen the app at all~~ — done (TURF-027): hand-written `public/sw.js`, the crew screen boots offline, caching allowlisted to one literal path for crew viewers only, with an escalating staleness notice | TURF-027 |
-| High-stakes flags: the **acknowledgement gate is declined** (ADR-0016) and TURF-028 is rewritten around what replaces it. **Items (a), (b) and (c) are done**: `no_salt` now carries what is permitted instead (migration `0005`), so a driver on ice has an action that is neither violating the flag nor leaving a hazard; flags are scoped to service type, so a salt warning no longer cries wolf on a July mow; and flags are carried onto the route row, so the night can be planned from the list at 03:40 instead of discovered on arrival. Still open: a no-salt check on the Complete/materials path, and Start blocked on ABSENT notes only (not stale) | **TURF-028** |
+| High-stakes flags: the **acknowledgement gate is declined** (ADR-0016) and TURF-028 is rewritten around what replaces it. **Items (a), (b), (c) done and (e) resolved.** `no_salt` carries what is permitted instead (migration `0005`), so a driver on ice has an action that is neither violating the flag nor leaving a hazard; flags are scoped to service type, so a salt warning no longer cries wolf on a July mow; flags are carried onto the route row, so the night can be planned from the list at 03:40; and the notes panel now carries its own date, separate from the route's freshness. **Only (d) remains and it is BLOCKED**: it specifies a check on the Complete/materials path, but there is no materials capture on the crew screen at all — `materials_used` has one writer and the field UI never sends it, so a crew today cannot record that they salted. That capture is a feature needing `green-thumb` and `field-scout`, not a check | **TURF-028** |
 | No signed-in office landing page; `ROLE_HOME` still sends office users to `/today`, a crew screen. The public `/` is the signed-out front door, not this. `/properties` is now the obvious candidate | TURF-023 |
 | 1 e2e test remains `test.fixme` (`e2e/screens.spec.ts:71`), blocked on activity-thread pagination — **not** on the office landing page, which was the earlier diagnosis | — |
 
@@ -245,6 +248,8 @@ to sit but a slice it does not belong to.
 |---|---|---|
 | The public demo's office login can write rows that persist and that the seed cannot remove | **TURF-036** | Cross-cutting. Before any deployment, and before any person-shaped record ships |
 | Integration tests against a real database — 48 check constraints and 18 column defaults are exercised by no automated test | **TURF-034** | Cross-cutting. Before the next schema-carrying slice |
+| The e2e suite races itself, because it shares the owner's live database with itself across two Playwright projects. Diagnosed, quarantined with `retries: 2`, cause not yet removed | **TURF-039** | Re-check after TURF-036; then delete the retry |
+| The crew cannot record materials at all — `materials_used` has one writer and the field UI never sends it. Blocks TURF-028 (d), and it is the snow liability record | **TURF-028 (d)** | Needs `green-thumb` on what a snow crew records at 4am and `field-scout` on the input |
 | Business credentials (pesticide business licence, GL / auto / workers' comp, registrations, DOT) with expiry alerting | **TURF-035** | Table can ship early and cheaply; the alerting needs Slice 5's `Notifier` delivery to be real |
 | Employee / crew-member profiles and individual certifications | forthcoming | PII half under review by `sentinel`. Shares TURF-035's alert mechanism, nothing else |
 | Nobody knows who was driving — snow subcontractors break every crew-attribution assumption, so any feature needing a *named* actor is device-level today | **TURF-038** | Cross-cutting. Blocks nothing in Slice 1; precondition for per-worker profitability and for any sign-off record (ADR-0016). Settle with the employee-profile PII review above |

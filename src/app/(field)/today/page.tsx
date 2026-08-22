@@ -227,7 +227,21 @@ export default async function TodayPage() {
                 {/* THE PAPER IN THE TRUCK — the same component the office record renders, at field
                     density. A bright amber slab on a near-black screen: the loudest thing on the
                     page, which is what a gate code and a dog warning need to be. */}
-                <StandingNotesPanel notes={current.crewNotes} density="field" />
+                {/* THE NOTES' OWN DATE, not the document's (TURF-028 (e), § 6.4). The route's
+                    freshness is `CachedRouteNotice` at the top of the screen and is calibrated for a
+                    volatile route; standing notes change on the order of months, so reporting both
+                    with one figure makes a gate code correct since March look alarmingly old — and a
+                    crew who learns the label overstates staleness ignores it the once it matters.
+                    Absent when there are no notes: a date under an empty panel is noise. */}
+                <StandingNotesPanel
+                  notes={current.crewNotes}
+                  density="field"
+                  footnote={
+                    current.crewNotesUpdatedLabel === null
+                      ? undefined
+                      : `Notes last changed ${current.crewNotesUpdatedLabel}. The office can update these; ask them to if something here is wrong.`
+                  }
+                />
 
                 <div className="space-y-4">
                   {current.scope.length > 0 ? (

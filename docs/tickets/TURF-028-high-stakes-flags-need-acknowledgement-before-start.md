@@ -1,7 +1,8 @@
 # TURF-028: high-stakes flags — the acknowledgement gate is declined, the flags get sharper instead
 
 Slice: 1 — Property record + visit tracking
-Status: in progress — items (a), (b) and (c) are done (2026-08-22); (d) and (e) are open
+Status: in progress — (a), (b), (c) done and (e) resolved (2026-08-22). **Only (d) remains, and it is
+BLOCKED on a capture that does not exist** — see its entry. Everything else in this ticket has landed.
 Size: L (was M — the gate was one component and one column; what replaces it touches the flag
 model, the route list, and the Complete path. Item (a) alone is an **S** and is designed to ship
 on its own if nothing else in this ticket does.)
@@ -196,15 +197,59 @@ In `green-thumb`'s priority order. (a) is the one to ship first.
       already closed out, so the feature rendered nowhere a human clicking through would see it. The
       HOA main entry now carries a gate code on a `scheduled` stop. Same trap as the suspended-account
       hold (roadmap, Slice 2) — correct, tested, and invisible.
-- [ ] **(d) The no-salt check fires on the Complete / materials path.** Recording salt or de-icer
+- [ ] **(d) BLOCKED — its premise is false. There is no materials path on the crew screen.**
+      Found 2026-08-22 while starting the item. `materials_used` has exactly **one writer**, the
+      `completeVisit` action, and **the field UI never sends it**: `buildPayload` in
+      `visit-action-bar.tsx` sends `assignedCrew`, `arrivalAt`, `departureAt`, `laborHours` and
+      `crewNote`, and nothing else. The 14 seeded materials lines were written by the seed, not
+      through the app. **A crew today cannot record that they salted.**
+      So this check would guard an input that does not exist — it would pass every test written for
+      it and never fire in production, which is the exact defect class TURF-034 exists for.
+      **What (d) actually requires first: a materials capture on the crew screen.** That is a
+      feature, not a check — a field input, an outbox payload key, offline behaviour, and it matters
+      *only on snow visits*, the service type the crew screen has never been exercised against. It
+      needs `green-thumb` on what a snow crew records at 4am in gloves, and `field-scout` on the
+      input, rather than being inferred from a ticket that assumed the path existed.
+      One thing already checked and useful: `materials_used` is **free text, not money**, so unlike
+      `materialsCostMicros` it is not refused at enqueue (`MONEY_PAYLOAD_KEYS`) and can cross the
+      offline boundary without the wholesale-rejection problem that gate exists to prevent.
+      **Do not start (d) until the capture is designed.** The check itself stays as specified below
+      and is still correct — it is the enforcement point `green-thumb` called right, because the
+      mistake happens ~40 minutes in when the spreader goes on, not at Start.
+
+- [ ] **(d, as specified — awaiting the capture above) The no-salt check fires on the Complete / materials path.** Recording salt or de-icer
       against a `no_salt` property is not accepted silently: it requires an explicit reason,
       recorded as a **business fact** (what was applied and why) and never worded as a promise or
       a consent. It fires at the moment of the mistake, never becomes muscle memory because it
       appears only on a rare property-plus-action combination, and costs **zero friction on the
       compliant path**.
-- [ ] **(e) Start is unavailable when standing notes are ABSENT** — reason stated, retry offered.
-      **Start is fully available when notes are merely STALE**; the fetch time is shown and the
-      button is not degraded.
+- [x] **(e) — the STALE half is done; the ABSENT half is architecturally unreachable today.**
+      Split 2026-08-22 after checking the premise rather than building to it.
+
+      **STALE: done.** Start is fully available, the button is not degraded, and the freshness is
+      stated — TURF-027's `CachedRouteNotice` already did this for the document as a whole. What was
+      genuinely missing is § 6.4's refinement: notes and route now carry **separate** timestamps
+      (`crewNotesUpdatedLabel`, from the property's `updated_at`, rendered as the panel's footnote).
+      One blended figure made a gate code correct since March read as alarmingly old, and a crew who
+      learns the label overstates staleness ignores it the once it matters. Asserted both in unit
+      tests and e2e, including that Complete stays enabled.
+
+      **ABSENT: cannot arise, so no gate was built.** The flag columns and `crew_notes` come from
+      `properties` in the **same row of the same query** as the route stop (`todays-route.ts`), and
+      there is **no try/catch anywhere in the field data path** — so there are exactly two states:
+      the whole document loaded, or the page failed. There is no partial state in which the route is
+      present and the notes are missing.
+      A property with genuinely no notes returns `crewNotes: []`, which is **not** the same thing and
+      must not block Start: an empty panel on a property that has never needed a note is the normal
+      case, and gating on it would stop work at most stops in the book. "Unknown" is only
+      distinguishable from "none" if we know the property *has* notes and we failed to load them,
+      which this architecture cannot report.
+      **A gate here would be dead code guarding an impossible state** — and the way to make it
+      reachable would be to add a failure mode to the data path in order to have something to guard,
+      which is backwards.
+      **Revisit if notes ever move to their own fetch.** TURF-025 is the likely trigger, since it is
+      making notes queryable in their own right. That is the point at which a partial load becomes
+      possible and this criterion becomes real work.
 - [ ] **Log that a flag was DISPLAYED, not acknowledged.** Cheap, honest, no friction, no false
       consent, and useful for the owner's coaching case. Low priority. **Its UI copy must never be
       dressed up as consent** — nothing in the interface may imply the crew agreed to anything.

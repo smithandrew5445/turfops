@@ -18,6 +18,7 @@ import { assertNoRestrictedFields } from '@/lib/auth'
 import type { ScopedViewer } from './viewer'
 import {
   businessLocalDate,
+  formatDate,
   formatMinutes,
   formatTime,
   formatWeekday,
@@ -232,6 +233,30 @@ function isFlagRelevant(
 ): boolean {
   const scope = FLAG_SERVICE_SCOPE[flag]
   return scope === null || scope.includes(serviceType)
+}
+
+/**
+ * WHEN THE STANDING NOTES LAST CHANGED, stated separately from the route's freshness
+ * (TURF-028 (e), domain-rules § 6.4).
+ *
+ * The route is volatile; the notes change on the order of MONTHS. TURF-027's `CachedRouteNotice`
+ * reports the age of the whole document, which is right for the route and misleading for the notes:
+ * a gate code correct since March reads as alarmingly old under one blended figure, and a crew who
+ * learns the freshness label overstates staleness is a crew who ignores it the once it matters.
+ *
+ * `updated_at` on the PROPERTY, not the fetch time — the driver's real question is "is this the code
+ * from before or after the change dispatch mentioned", which is about when the record changed and not
+ * about when this tablet last spoke to the server.
+ *
+ * Null when there is nothing to date: a timestamp under an empty panel is noise, and a property that
+ * has never needed a note is the normal case, not a stale one.
+ *
+ * DELIBERATELY NOT A GATE. Item (e)'s stale half is explicit that Start stays fully available and the
+ * button is not degraded — this label is the entire intervention.
+ */
+function deriveCrewNotesUpdatedLabel(stop: RouteStop): string | null {
+  if (deriveCrewNotes(stop).length === 0) return null
+  return formatDate(stop.propertyUpdatedAt)
 }
 
 /**
@@ -479,6 +504,7 @@ export async function getTodayForCrew(
 
       navigationHref: deriveNavigationHref(current),
       crewNotes: deriveCrewNotes(current),
+      crewNotesUpdatedLabel: deriveCrewNotesUpdatedLabel(current),
       scope: deriveScope(current),
       lastVisit: await deriveLastVisit(current, deps.fileStore),
       // A held stop is still THE CURRENT STOP — it is not skipped over silently. The crew has to
