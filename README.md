@@ -350,6 +350,25 @@ npm run db:push        # drizzle-kit push — schema straight to DB, development
 npm run db:studio      # drizzle-kit studio
 ```
 
+### Backup and restore
+
+```bash
+# The client must be at least as new as the server. Neon runs PG 18; if PATH gives you an
+# older pg_dump the script says so and names the fix rather than letting pg_dump abort opaquely.
+PG_BIN_DIR=/opt/homebrew/opt/postgresql@18/bin npm run db:backup
+PG_BIN_DIR=/opt/homebrew/opt/postgresql@18/bin npm run db:restore-check
+```
+
+`db:backup` writes a `pg_dump` custom-format archive plus a manifest (versions, sha256, exact row
+counts) into gitignored `.backups/`. `db:restore-check` restores the newest archive into
+`turfops_restore_scratch` and **compares it against the live database** — row counts per table,
+`bigint` money values compared as text, `timestamptz` values to the microsecond, and the check
+constraint count. It exits non-zero on any mismatch.
+
+A backup that has never been restored is not a backup, it is a file. See
+`docs/backup-and-restore.md` for the retention reasoning, the R2-versioning decision, the crontab,
+and the log of restores that were actually performed.
+
 ## Docker and the standalone build
 
 The Docker image is maintained from day one, not retrofitted at migration time — that is
@@ -499,6 +518,7 @@ interface we own. See ADR-0011 and `docs/adapters.md`.
 | `docs/domain-rules.md` | Authoritative trade rules behind the schema |
 | `docs/security-baseline.md` | Roles, permissions, what is not hardened yet |
 | `docs/adapters.md` | Every vendor interface and what a swap touches |
+| `docs/backup-and-restore.md` | The dump/restore scripts, retention, and the log of verified restores |
 | `docs/decisions/` | Architecture decision records |
 | `docs/tickets/` | `TURF-<n>` tickets, committed with the code |
 | `docs/case-study.md` | The portfolio write-up |

@@ -1,7 +1,8 @@
 # TURF-043: there is no backup, and no tested restore
 
 Slice: cross-cutting — reliability. **Blocks the business instance going live.**
-Status: todo
+Status: in progress — scripts done and a restore verified 2026-08-23. **Two criteria remain, and
+both need an action on the owner's accounts rather than code.** See § Where this stands.
 Size: M
 
 ## Why
@@ -34,22 +35,88 @@ What makes it worth doing properly rather than with a cron one-liner:
 
 ## Acceptance criteria
 
-- [ ] A backup script producing a `pg_dump` of the business database, with the dump format and
+- [x] A backup script producing a `pg_dump` of the business database, with the dump format and
       `pg_dump`/server version recorded — a dump is not portable across arbitrary version skew
-- [ ] R2 objects included in the backup story, or their absence explicitly justified in writing
+- [x] R2 objects included in the backup story, or their absence explicitly justified in writing
       (versioning on the bucket may be the right answer — if so, say so and say how it is verified)
-- [ ] A **restore script** that targets a scratch database and refuses `turfops` and `turfops_demo`
+      — **decision written; the console setting itself is not done, see below**
+- [x] A **restore script** that targets a scratch database and refuses `turfops` and `turfops_demo`
       by name, reusing the TURF-034 guard rather than a new one
-- [ ] The restore is **actually run and verified**: row counts per table match, and at least one
+- [x] The restore is **actually run and verified**: row counts per table match, and at least one
       money column and one `timestamptz` are compared value-for-value against the source
 - [ ] Backups are scheduled, and the schedule is a plain crontab or an authenticated route handler —
-      not a platform primitive (portability rule 3)
-- [ ] Retention stated, with the reasoning. Snow liability documentation has a long tail; a 7-day
+      not a platform primitive (portability rule 3) — **crontab written, not installed: there is no
+      VPS yet**
+- [x] Retention stated, with the reasoning. Snow liability documentation has a long tail; a 7-day
       window that quietly discards a record needed in a spring dispute is a real loss
-- [ ] Restore time measured and written down, because "how long until we are running again" is the
+- [x] Restore time measured and written down, because "how long until we are running again" is the
       only number that matters during an outage
-- [ ] Documented in README, and `sentinel` signs off against a restore that was performed, not one
-      that is possible
+- [x] Documented in README, and `sentinel` signs off against a restore that was performed, not one
+      that is possible — **documented; sign-off withheld, see below**
+
+## Where this stands — 2026-08-23
+
+`scripts/backup.ts`, `scripts/restore-check.ts`, `docs/backup-and-restore.md`, `npm run db:backup`,
+`npm run db:restore-check`.
+
+### A restore was actually performed
+
+```
+restored in 11.0s
+tables      18/18 row counts match
+money       51 revenue_micros values identical (bigint, compared as text)
+timestamps  53 arrival/departure pairs identical to the microsecond
+constraints 67 check constraints restored
+```
+
+**Against `turfops_demo`, which is disposable.** So this proves the *mechanism*, not the safety of
+any real data — stated that way in the doc rather than presented as a business-database restore.
+
+### The version-skew clause was not theoretical
+
+It failed on the first run. Neon is PostgreSQL 18.6; `PATH` gave `pg_dump` 16.12 from
+`postgresql@16`, and pg_dump aborts on a server newer than itself. The script now checks the pair
+and prints the remedy, because pg_dump's own message names two version numbers and no fix.
+
+### Both failure paths were provoked, because a check that cannot fail proves nothing
+
+| Provocation | Result |
+|---|---|
+| Manifest edited to claim 78 visits instead of 71 | `FAILED — table "visits": 71 rows restored, manifest recorded 78` |
+| One byte appended to the archive | `does not match its manifest hash. Do not trust it.` |
+
+### Design notes worth keeping
+
+- **The guard is reused, not reimplemented.** `describeDatabaseTarget` — the same allow-list the demo
+  reset uses — validates `turfops_restore_scratch`, exactly as this ticket asked. `turfops` and
+  `turfops_demo` are additionally refused by name, because a typo in the scratch constant would pass
+  an "is it disposable" check while pointing somewhere unintended.
+- **Money is compared as text.** A `bigint` read through a JS number loses precision above 2^53;
+  microdollars reach that around $9 billion. The point of a bigint is not depending on "far away".
+- **Timestamps are compared as epoch microseconds**, not formatted strings — two correct values print
+  differently if the session `TimeZone` differs between connections, and that false failure would be
+  indistinguishable from real corruption.
+- **Check constraints are counted.** A restore with the rows but not the constraints looks perfect
+  and accepts the next invalid write. TURF-020 had just finished showing how much of this schema's
+  guarantees live there.
+- **Retention is 120 days, not 7.** A slip-and-fall claim about a January storm surfaces in March.
+- **Pruning runs after a successful dump**, never before — pruning first then failing to write is how
+  a retention policy becomes data loss.
+
+### Still open, and why `sentinel` does not sign off yet
+
+1. **R2 versioning is not enabled.** The decision is written and argued (versioning + a 120-day
+   noncurrent lifecycle rule, rather than pulling every object to the same laptop as the dump), but
+   enabling it is a Cloudflare dashboard action on the owner's account. Until then **the
+   photographic half of the liability record has no deletion protection** — and a restored database
+   whose photos are gone looks complete, which is worse than obviously broken.
+2. **Nothing is scheduled.** The crontab for both the nightly dump and the *weekly restore check* is
+   written in the doc. There is no VPS to install it on, and the phase-1 demo database is disposable
+   by construction (TURF-036), so there is nothing on the deployment worth backing up yet.
+3. **No restore has been verified against the business database**, only against the demo.
+
+These are listed as open rather than folded into a "done" because a backup document that overstates
+its coverage is the specific failure this ticket exists to prevent.
 
 ## Explicitly out of scope
 

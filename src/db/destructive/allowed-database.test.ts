@@ -38,6 +38,22 @@ describe('describeDatabaseTarget', () => {
     expect(target).toEqual({ isDisposable: true, name: 'turf036_verify_scratch' })
   })
 
+  it('allows the restore-check target, and refuses the business database it restores FROM', () => {
+    // TURF-043. `scripts/restore-check.ts` drops and recreates `turfops_restore_scratch` on every
+    // run, and it checks the target through THIS guard rather than a second weaker copy — which is
+    // what the ticket asked for, and what stops a typo aiming a DROP DATABASE at the live data.
+    //
+    // Asserted here rather than in the script because the script's own guard failing is not
+    // something a test can safely provoke: the failure mode under test is "it dropped the wrong
+    // database".
+    expect(describeDatabaseTarget('postgres://localhost:5432/turfops_restore_scratch')).toEqual({
+      isDisposable: true,
+      name: 'turfops_restore_scratch',
+    })
+    // The source of a backup is the database that must NEVER be a restore target.
+    expect(describeDatabaseTarget('postgres://localhost:5432/turfops').isDisposable).toBe(false)
+  })
+
   it('accepts the postgresql:// spelling', () => {
     expect(describeDatabaseTarget('postgresql://localhost:5432/turfops_demo').isDisposable).toBe(true)
   })
