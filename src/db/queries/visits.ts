@@ -37,6 +37,7 @@ import type {
 import type { StandingCrewNote, ServiceType, VisitStatus } from '@/components/office/property-view-model'
 import { noSaltNoteBody } from '@/components/office/property-view-model'
 
+import { resolveInitialCrewSize } from '@/components/field/crew-size'
 import { getRouteForDate, type RouteStop } from './todays-route'
 
 const PHOTO_URL_TTL_SECONDS = 60 * 15
@@ -528,6 +529,15 @@ export async function getTodayForCrew(
     currentVisit,
     route,
     notePresets: NOTE_PRESETS,
+    // THE STEPPER'S STARTING COUNT (TURF-020). Resolved from the day's own completed stops in route
+    // order, so a crew of three that has closed out two stops sees 3 on the third rather than 1.
+    //
+    // Filtered to COMPLETED stops on purpose. A skipped stop records no headcount, and a scheduled
+    // one has not happened — including either would let a null overwrite a real count and send the
+    // stepper back to 1 mid-route.
+    initialCrewSize: resolveInitialCrewSize(
+      stops.filter((stop) => stop.status === 'complete').map((stop) => stop.crewSize),
+    ),
   }
 
   // THE TRIPWIRE, AT THE ONLY CREW READ BOUNDARY THERE IS.

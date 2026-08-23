@@ -5,6 +5,7 @@ import {
   buildCrewNote,
   deriveVisitProgress,
   laborHoursBetween,
+  laborHoursForCrew,
   shouldWarnAboutUnsentWork,
   unsentWorkCount,
 } from './visit-progress'
@@ -185,6 +186,63 @@ describe('laborHoursBetween', () => {
   it('never produces more than two decimals, which is all the column holds', () => {
     const hours = laborHoursBetween('2026-08-21T14:00:00Z', '2026-08-21T14:41:37Z')
     expect(hours).toMatch(/^\d+(\.\d{1,2})?$/)
+  })
+})
+
+describe('laborHoursForCrew', () => {
+  it('is the elapsed span times the headcount — TURF-020 criterion 7', () => {
+    // THE TICKET'S OWN ACCEPTANCE TEST, stated verbatim: "a two-person 3-hour visit yields 6.0 labor
+    // hours and 3.0 elapsed, and the two remain independently readable".
+    const arrival = '2026-08-21T09:00:00Z'
+    const departure = '2026-08-21T12:00:00Z'
+    expect(laborHoursForCrew(arrival, departure, 2)).toBe('6')
+    expect(laborHoursBetween(arrival, departure)).toBe('3')
+  })
+
+  it('makes three people for an hour read as three hours, not one', () => {
+    // The unauditable number the ticket was filed about, seen from the field end. Storing the span
+    // alone reports a three-person crew as three times less productive than a one-person crew on the
+    // same work — and every figure derived from it inherits the error.
+    expect(laborHoursForCrew('2026-01-14T04:00:00Z', '2026-01-14T05:00:00Z', 3)).toBe('3')
+  })
+
+  it('rounds once, after multiplying, so the error is not scaled by the headcount', () => {
+    // 41m37s is 0.6936 hours. Rounding first (0.69) then scaling by 20 gives 13.8; scaling first
+    // gives 13.87. At 20 people that 0.07 gap is more than a whole salt pass of pure artefact.
+    expect(laborHoursForCrew('2026-08-21T14:00:00Z', '2026-08-21T14:41:37Z', 20)).toBe('13.87')
+  })
+
+  it('stays inside visits_labor_hours_reconcile', () => {
+    // The constraint allows up to `(span + 5min) × crew_size + 0.01`. This produces exactly
+    // `span × crew_size`, so the per-worker grace is entirely headroom for the OFFICE's manual
+    // corrections rather than something the field path spends.
+    const spanHours = 3
+    const crewSize = 3
+    const produced = Number(laborHoursForCrew('2026-08-21T09:00:00Z', '2026-08-21T12:00:00Z', crewSize))
+    const maximum = (spanHours + 5 / 60) * crewSize + 0.01
+    expect(produced).toBeLessThanOrEqual(maximum)
+    // And it is not merely under the ceiling by accident — it is the exact product.
+    expect(produced).toBe(spanHours * crewSize)
+  })
+
+  it("returns '0' for a zero or reversed span whatever the headcount", () => {
+    // Multiplying a floor by the crew size would turn a guard into fabricated labour: three people
+    // and a same-instant span must be 0, not 3 × something.
+    expect(laborHoursForCrew('2026-08-21T15:00:00Z', '2026-08-21T15:00:00Z', 3)).toBe('0')
+    expect(laborHoursForCrew('2026-08-21T15:00:00Z', '2026-08-21T14:00:00Z', 3)).toBe('0')
+  })
+
+  it.each([0, -2, 2.5, Number.NaN])('treats an unusable headcount (%s) as one person', (size) => {
+    // A NaN here would store NaN in numeric(6,2) and the completion would be rejected by a
+    // constraint the crew cannot act on. One person is the honest floor — somebody was at the
+    // address.
+    expect(laborHoursForCrew('2026-08-21T09:00:00Z', '2026-08-21T10:00:00Z', size)).toBe('1')
+  })
+
+  it('never produces more than two decimals, which is all the column holds', () => {
+    expect(laborHoursForCrew('2026-08-21T14:00:00Z', '2026-08-21T14:41:37Z', 3)).toMatch(
+      /^\d+(\.\d{1,2})?$/,
+    )
   })
 })
 

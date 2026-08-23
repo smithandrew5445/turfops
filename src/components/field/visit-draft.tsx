@@ -30,14 +30,26 @@
 
 import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from 'react'
 
+import { parseCrewSize } from './crew-size'
+
 export type VisitDraft = {
   /** Ids of the tapped note presets. */
   presetIds: readonly string[]
   /** Ids of the ticked scope items. */
   doneScopeIds: readonly string[]
+  /**
+   * How many people were on this stop (TURF-020).
+   *
+   * NULL MEANS "THE CREW HAS NOT TOUCHED THE STEPPER", not "one person". The distinction matters
+   * because the stepper's starting value is resolved on the SERVER from the day's earlier stops
+   * (see ./crew-size.ts), and a draft that stored a default would freeze that resolution at the
+   * moment the component first rendered — so a crew who completed stop 1 as three people would
+   * still see the stale default on stop 2 if it had been written eagerly.
+   */
+  crewSize: number | null
 }
 
-const EMPTY_DRAFT: VisitDraft = { presetIds: [], doneScopeIds: [] }
+const EMPTY_DRAFT: VisitDraft = { presetIds: [], doneScopeIds: [], crewSize: null }
 
 function storageKey(visitId: string): string {
   return `turfops.visit-draft.${visitId}`
@@ -62,7 +74,7 @@ function parseDraft(raw: string | null): VisitDraft | null {
   try {
     const parsed: unknown = JSON.parse(raw)
     if (typeof parsed !== 'object' || parsed === null) return null
-    const { presetIds, doneScopeIds } = parsed as Partial<VisitDraft>
+    const { presetIds, doneScopeIds, crewSize } = parsed as Partial<VisitDraft>
     return {
       // Filtered to strings rather than trusted: this value survives an app version change, and a
       // shape written by older code must degrade to an empty draft, never crash the crew screen.
@@ -70,6 +82,10 @@ function parseDraft(raw: string | null): VisitDraft | null {
       doneScopeIds: Array.isArray(doneScopeIds)
         ? doneScopeIds.filter((id) => typeof id === 'string')
         : [],
+      // Same argument as the two above, and it matters more here because this one is a NUMBER that
+      // reaches a check constraint: a draft written by an older version, or hand-edited on a shared
+      // tablet, must degrade to "not set" rather than to a value the database will reject.
+      crewSize: parseCrewSize(crewSize),
     }
   } catch {
     return null
@@ -147,6 +163,8 @@ type VisitDraftContextValue = {
   draft: VisitDraft
   togglePreset(id: string): void
   toggleScope(id: string): void
+  /** Set the headcount for this stop. The stepper already clamps to the bounds; this stores it. */
+  setCrewSize(size: number): void
   clear(): void
 }
 
@@ -172,7 +190,11 @@ export function VisitDraftProvider({
   children: React.ReactNode
 }) {
   const initial = useMemo<VisitDraft>(
-    () => ({ presetIds: [], doneScopeIds: initialDoneScopeIds }),
+    // `crewSize: null` — NOT the server-resolved starting count, deliberately. Null means "the crew
+    // has not touched the stepper", so the stepper falls through to whatever the server resolved on
+    // THIS render. Seeding it here would pin the count to the first render of the first stop and
+    // then never move, which is the stale-default bug the null is there to avoid.
+    () => ({ presetIds: [], doneScopeIds: initialDoneScopeIds, crewSize: null }),
     [initialDoneScopeIds],
   )
 
@@ -200,6 +222,14 @@ export function VisitDraftProvider({
         storeFor(visitId, initial).update((current) => ({
           ...current,
           doneScopeIds: toggle(current.doneScopeIds, id),
+        })),
+      setCrewSize: (size) =>
+        storeFor(visitId, initial).update((current) => ({
+          // Through `parseCrewSize` even though the stepper clamps: this is the only writer, so the
+          // invariant "a stored crew size is always one the database accepts" is enforced where it
+          // can actually be relied on rather than at one caller's discretion.
+          ...current,
+          crewSize: parseCrewSize(size) ?? current.crewSize,
         })),
       clear: () => storeFor(visitId, initial).clear(),
     }),

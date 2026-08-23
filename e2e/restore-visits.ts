@@ -31,6 +31,11 @@ const MUTABLE_COLUMNS = [
   'departure_at',
   'departure_source',
   'labor_hours',
+  // TURF-020. A crew completion writes this, so a restore that omitted it would leave the seeded
+  // day's headcounts rewritten by whatever the last test run happened to tap — and `crew_size` is
+  // exactly the column the seed's own `labor_hours` reconcile against, so the leftover would make the
+  // demo's most carefully constructed rows fail their own check constraint on the next re-seed.
+  'crew_size',
   'equipment_used',
   'crew_note',
   'accumulation_inches',

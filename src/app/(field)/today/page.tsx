@@ -3,6 +3,7 @@ import { CachedRouteNotice } from '@/components/field/cached-route-notice'
 import { CurrentJobCard } from '@/components/field/current-job-card'
 import { FieldCacheRegistrar } from '@/components/field/field-cache-registrar'
 import { LastVisitCard } from '@/components/field/last-visit-card'
+import { CrewSizeStepper } from '@/components/field/crew-size-stepper'
 import { NotePresets } from '@/components/field/note-presets'
 import { OfflineBannerLive } from '@/components/field/offline-banner-live'
 import { RouteList } from '@/components/field/route-list'
@@ -269,6 +270,17 @@ export default async function TodayPage() {
                 />
 
                 <div className="space-y-4">
+                  {/* ABOVE THE SCOPE CHECKLIST, not below it, and not down beside the action bar.
+                      The crew reads down this column while the work is happening; the headcount is
+                      something they know on arrival and the checklist is something they tick as they
+                      go. Putting the count first means it is set before the Complete tap rather than
+                      being the thing standing between them and leaving.
+
+                      Rendered only while the stop can still be completed — see `isEditable`. */}
+                  <CrewSizeStepper
+                    initialCrewSize={day.initialCrewSize}
+                    isEditable={current.status === 'scheduled' || current.status === 'in_progress'}
+                  />
                   {current.scope.length > 0 ? (
                     <ScopeChecklist visitId={current.visitId} items={current.scope} />
                   ) : null}
@@ -309,6 +321,10 @@ export default async function TodayPage() {
             serverStatus={current.status}
             assignedCrew={current.assignedCrew}
             arrivalAtIso={current.arrivalAtIso}
+            // The day's resolved headcount, used when the crew has not touched the stepper. Required
+            // rather than defaulted: a completion with no crew size is refused at the boundary, so a
+            // missing prop must be a type error and not a screen whose Complete silently fails.
+            initialCrewSize={day.initialCrewSize}
             presetLabelsById={presetLabelsById}
             scopeLabelsById={scopeLabelsById}
             scopeItemIds={current.scope.map((item) => item.id)}

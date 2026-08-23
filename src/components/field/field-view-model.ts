@@ -174,6 +174,19 @@ export type FieldDay = {
   route: readonly RouteStop[]
   /** Preset note buttons, configurable per division later. */
   notePresets: readonly { id: string; label: string }[]
+  /**
+   * The headcount the crew-size stepper starts at (TURF-020).
+   *
+   * ON THE DAY, NOT ON THE STOP, because crew composition is a property of the day: the same people
+   * are in the truck at stop 7 as at stop 6. Resolved from the day's already-completed stops, so the
+   * common case costs the crew zero taps — see `resolveInitialCrewSize` for why a default of 1 would
+   * actively corrupt the number this ticket exists to make auditable.
+   *
+   * A COUNT OF PEOPLE, so it passes `assertNoRestrictedFields`: there is still no field on this type
+   * able to hold money. It is also the crew's own entry being read back to them, not an office
+   * analysis figure — per-worker profitability stays office-only (CLAUDE.md).
+   */
+  initialCrewSize: number
 }
 
 export const SKIP_REASON_PRESETS = [

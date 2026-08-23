@@ -38,6 +38,17 @@ export type RouteStop = {
   completedAt: Date | null
   equipmentUsed: string | null
   crewNote: string | null
+  /**
+   * How many people worked this stop (TURF-020). Null on a scheduled stop, and on a historical row
+   * completed before the column existed.
+   *
+   * Read on the CREW path deliberately, unlike every money column: it is a headcount, not a rate, so
+   * it carries no financial information and it is the crew's own entry being read back. The field
+   * screen needs it to default the stepper to the day's established count — see
+   * `resolveInitialCrewSize`, and the argument there for why defaulting to 1 would corrupt the data
+   * this ticket exists to make trustworthy.
+   */
+  crewSize: number | null
 
   divisionId: string
   divisionName: string
@@ -103,6 +114,7 @@ const ROUTE_STOP_COLUMNS = {
   completedAt: visits.completedAt,
   equipmentUsed: visits.equipmentUsed,
   crewNote: visits.crewNote,
+  crewSize: visits.crewSize,
 
   divisionId: divisions.id,
   divisionName: divisions.name,

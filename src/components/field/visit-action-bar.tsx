@@ -37,7 +37,7 @@ import type { VisitStatus } from '@/components/office/property-view-model'
 import { SKIP_REASON_PRESETS, type ServiceHold } from './field-view-model'
 import { useVisitDraft } from './visit-draft'
 import { STOP_STATUS_PENDING_LABEL, useVisitProgress } from './use-visit-progress'
-import { buildCrewNote, laborHoursBetween } from './visit-progress'
+import { buildCrewNote, laborHoursForCrew } from './visit-progress'
 
 export type VisitActionBarProps = {
   visitId: string
@@ -51,6 +51,16 @@ export type VisitActionBarProps = {
    * started, which is why Start exists.
    */
   arrivalAtIso: string | null
+  /**
+   * The headcount to send when the crew has not touched the stepper (TURF-020).
+   *
+   * Resolved on the server from the day's earlier completed stops (see ./crew-size.ts), so the
+   * common case — a crew whose composition has not changed since stop 1 — is zero taps. REQUIRED,
+   * not defaulted: `completeVisitSchema` will not accept a completion without a crew size, so a
+   * field route that forgot to pass it would ship a screen whose Complete button always fails. That
+   * is not hypothetical — it is the bug this prop fixes, and a type error is how it stays fixed.
+   */
+  initialCrewSize: number
   /** Labels for the tapped presets and scope items, so the draft can be summarised into a note. */
   presetLabelsById: Readonly<Record<string, string>>
   scopeLabelsById: Readonly<Record<string, string>>
@@ -97,6 +107,7 @@ export function VisitActionBar({
   serverStatus,
   assignedCrew,
   arrivalAtIso,
+  initialCrewSize,
   presetLabelsById,
   scopeLabelsById,
   scopeItemIds,
@@ -149,11 +160,26 @@ export function VisitActionBar({
       // they never formally started still records a real span rather than failing validation. The
       // result is laborHours '0', which is legal and honest — see laborHoursBetween.
       const arrivalAt = arrivalAtIso ?? tapAt
+      // HOW MANY PEOPLE WERE HERE (TURF-020). The draft holds it once the crew touches the stepper;
+      // otherwise the day's resolved count, which the page passes down.
+      //
+      // OMITTING THIS MADE EVERY CREW COMPLETION FAIL. `completeVisitSchema` requires `crewSize` —
+      // it is the denominator that `visits_complete_requires_costing` demands and
+      // `visits_labor_hours_reconcile` checks — and this payload did not carry it, so the action
+      // rejected the write with 'Crew size must be a number.' about a control that did not exist.
+      // Found by parsing the payload this function actually builds, which is worth more than reading
+      // it: the schema and the caller were each self-consistent and disagreed with each other.
+      const crewSize = draft.crewSize ?? initialCrewSize
       return {
         assignedCrew,
         arrivalAt,
         departureAt: tapAt,
-        laborHours: laborHoursBetween(arrivalAt, tapAt),
+        crewSize,
+        // Per PERSON, so the reconciliation constraint has something to check. `laborHoursBetween`
+        // returns the elapsed span; multiplying by the headcount here is what makes 3 people for an
+        // hour read as 3.0 rather than 1.0 — the whole point of the ticket, and the number every
+        // profitability query divides by.
+        laborHours: laborHoursForCrew(arrivalAt, tapAt, crewSize),
         crewNote: buildCrewNote({
           presetLabels: draft.presetIds.map((id) => presetLabelsById[id] ?? id),
           scopeSkippedLabels: scopeItemIds

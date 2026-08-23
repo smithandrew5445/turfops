@@ -42,6 +42,7 @@ function stop(overrides: Partial<RouteStop> = {}): RouteStop {
     completedAt: null,
     equipmentUsed: null,
     crewNote: null,
+    crewSize: null,
 
     divisionId: 'div-1',
     divisionName: 'Lawncare',

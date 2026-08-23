@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest'
+
+import { completeVisitSchema, startVisitSchema } from '@/actions/visits.schema'
+
+import { buildCrewNote, laborHoursForCrew } from './visit-progress'
+
+// THE PAYLOAD THE CREW SCREEN BUILDS MUST SATISFY THE SCHEMA IT IS SENT TO (TURF-020).
+//
+// THE BUG THIS EXISTS TO CATCH, WHICH WAS SHIPPING. `completeVisitSchema` requires `crewSize` — the
+// denominator `visits_complete_requires_costing` demands and `visits_labor_hours_reconcile` checks —
+// and `VisitActionBar`'s payload did not carry it. So EVERY crew completion was rejected with
+// 'Crew size must be a number.': an error about a control that did not exist, on the one screen with
+// no way to fix it, after the crew had already left the address.
+//
+// WHY NO TEST CAUGHT IT, which is the part worth fixing rather than just the bug. The schema had its
+// own tests and they passed. The action bar had e2e coverage and it passed — Playwright drives the
+// UI, and the UI's Complete button enqueues to the outbox and reports "Saved on this device", which
+// is TRUE and is where the e2e assertion stops. The failure happens later, at flush, in a Server
+// Action. Both sides were internally consistent and disagreed with each other, and nothing in the
+// suite held them in the same hand.
+//
+// So this file does exactly that and nothing else: it builds the payload the way the component
+// builds it, and parses it with the schema the action parses it with. It is a CONTRACT test, and it
+// deliberately does not render anything — a component test would have needed a browser, an
+// IndexedDB and a provider tree to reach the same assertion.
+//
+// The duplication is real and intentional: if `buildPayload` changes shape, this file has to change
+// too. That is the cost of pinning a contract from the outside, and it is much cheaper than the
+// alternative, which was a demo where no crew could close out a stop.
+
+/** The fields the bar sends for a completion, assembled exactly as `buildPayload` assembles them. */
+function completionPayload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const arrivalAt = '2026-08-21T13:30:00.000Z'
+  const tapAt = '2026-08-21T14:28:00.000Z'
+  const crewSize = 2
+  return {
+    // The outbox adds these three; the component is refused if it supplies them itself.
+    visitId: '9f1d4c8e-3b2a-4f6d-8c1e-5a7b9d0e2f34',
+    idempotencyKey: 'b3f1c9a7-2d4e-4a8b-9c0d-1e2f3a4b5c6d',
+    workDate: '2026-08-21',
+
+    assignedCrew: 'Crew A',
+    arrivalAt,
+    departureAt: tapAt,
+    crewSize,
+    laborHours: laborHoursForCrew(arrivalAt, tapAt, crewSize),
+    crewNote: buildCrewNote({
+      presetLabels: ['Irrigation head broken'],
+      scopeSkippedLabels: [],
+      hasScopeSignal: true,
+    }),
+    ...overrides,
+  }
+}
+
+describe('the completion payload the crew screen builds', () => {
+  it('parses against completeVisitSchema', () => {
+    const parsed = completeVisitSchema.safeParse(completionPayload())
+    // Reported with the issues rather than as a bare boolean: a failure here means a crew cannot
+    // close out a stop, and the field name is the entire diagnosis.
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.')) ?? []).toEqual([])
+    expect(parsed.success).toBe(true)
+  })
+
+  it('is rejected WITHOUT crewSize — the exact bug that was shipping', () => {
+    // Pinned as a positive assertion so nobody "simplifies" `crewSize` back out of the payload on the
+    // grounds that the schema would surely catch it. It would, at flush, in production, silently.
+    const { crewSize: _omitted, ...withoutCrewSize } = completionPayload()
+    const parsed = completeVisitSchema.safeParse(withoutCrewSize)
+    expect(parsed.success).toBe(false)
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.'))).toContain('crewSize')
+  })
+
+  it('carries labor hours that reflect the whole crew, not the elapsed span', () => {
+    // The span is 58 minutes; two people make it 1.93 labor hours. Storing 0.97 would report the
+    // stop as half the work it was, which is TURF-020's opening sentence.
+    const payload = completionPayload()
+    expect(payload.laborHours).toBe('1.93')
+  })
+
+  it('parses when the crew never formally started the stop', () => {
+    // The bar falls back to the tap instant for `arrivalAt`, giving a zero-length span and '0' labor
+    // hours. Legal and honest — but it must still PARSE, or a crew who forgot to tap Start cannot
+    // record the work they did.
+    const tapAt = '2026-08-21T14:28:00.000Z'
+    const parsed = completeVisitSchema.safeParse(
+      completionPayload({
+        arrivalAt: tapAt,
+        departureAt: tapAt,
+        laborHours: laborHoursForCrew(tapAt, tapAt, 3),
+      }),
+    )
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.')) ?? []).toEqual([])
+  })
+
+  it('parses with no crew note, which is the common case', () => {
+    // `buildCrewNote` returns null when the crew ticked nothing, and most stops are exactly that.
+    const parsed = completeVisitSchema.safeParse(completionPayload({ crewNote: null }))
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.')) ?? []).toEqual([])
+  })
+
+  it.each([1, 20])('parses at the stepper’s bound of %i', (crewSize) => {
+    const arrivalAt = '2026-08-21T13:30:00.000Z'
+    const departureAt = '2026-08-21T14:28:00.000Z'
+    const parsed = completeVisitSchema.safeParse(
+      completionPayload({ crewSize, laborHours: laborHoursForCrew(arrivalAt, departureAt, crewSize) }),
+    )
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.')) ?? []).toEqual([])
+  })
+
+  it('carries no money field', () => {
+    // `revenueMicros` and friends need `visit:write:job_costing`, which a crew does not have, and the
+    // outbox refuses them at enqueue. Asserted on the payload too, because the outbox's refusal
+    // protects the queue while this protects the shape being queued.
+    const payload = completionPayload()
+    for (const field of ['revenueMicros', 'materialsCostMicros', 'materialsBilledMicros']) {
+      expect(Object.hasOwn(payload, field), field).toBe(false)
+    }
+  })
+})
+
+describe('the start payload the crew screen builds', () => {
+  it('parses against startVisitSchema', () => {
+    // Included so this file covers the whole crew write path rather than the one action that broke.
+    // A Start that fails validation is the same defect class with a different field name.
+    const parsed = startVisitSchema.safeParse({
+      visitId: '9f1d4c8e-3b2a-4f6d-8c1e-5a7b9d0e2f34',
+      idempotencyKey: 'b3f1c9a7-2d4e-4a8b-9c0d-1e2f3a4b5c6d',
+      workDate: '2026-08-21',
+      arrivalAt: '2026-08-21T13:30:00.000Z',
+    })
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.')) ?? []).toEqual([])
+  })
+})

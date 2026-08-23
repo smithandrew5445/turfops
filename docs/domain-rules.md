@@ -87,7 +87,15 @@ For job costing to work, every completed visit captures:
 
 ### Core revenue and cost data
 - **Revenue** — decimal, the amount this visit generates (nullable for seasonal flat snow contracts)
-- **Labor hours** — decimal, sum of all crew-member time on site
+- **Labor hours** — `visits.labor_hours`, `numeric(6,2)`. The sum of all crew-member time on site:
+  three people for one hour is **3.00**, not 1.00
+- **Crew size** — `visits.crew_size`, `smallint`, 1–20. **How many people were on this stop**, and
+  the reason `labor_hours` is auditable at all (TURF-020). Without it the one number every
+  profitability query divides by cannot be checked against the timestamps that supposedly produce
+  it: 6.0 hours on a 3-hour visit is correct for two people, wrong for one, and nothing said which.
+  Recorded per **visit**, never on the `crews` row — crew composition changes daily, and a nominal
+  size on a crew would be read as the real one by the first report needing a denominator
+  (TURF-031). Captured in the field as a **stepper**, never a text field
 - **Labor cost** — calculated field if you have per-worker pay rates in the system; otherwise office-only entry
 - **Equipment used** — which mower/trimmer/truck, for equipment right-sizing analysis later
 - **Materials used** — nullable, structured as line items (material FK, quantity, cost) — critical for snow (salt) and treatments (fertilizer)
@@ -102,7 +110,20 @@ For job costing to work, every completed visit captures:
 Crews do NOT run individual stopwatches. Real-world capture:
 1. Foreman notes arrival time when the truck parks (often to the nearest 5 minutes)
 2. Foreman notes departure time when they're packed and pulling away
-3. Labor hours = (departure - arrival) × crew size, with manual override for breaks or cross-crew help
+3. Labor hours = (departure − arrival) × `crew_size`, with manual override for breaks or cross-crew
+   help
+
+**The tolerance, and why it is asymmetric.** `visits_labor_hours_reconcile` allows
+`labor_hours ≤ (span + 5 min per worker) × crew_size + 0.01` and imposes **no floor at all**. Below
+the product is normal and must stay expressible: a break, a hand who left at noon, one person
+loading the trailer while two finish. Above it is not a correction, it is impossible — nobody works
+more hours than the crew was on site. The 5-minute per-worker grace exists for the office's manual
+corrections and for rounding on very short visits, not for the field path, which stores exactly
+`span × crew_size`.
+
+**A crew size of 1 with no override is the default state, not a signal.** The field app defaults the
+stepper to the day's own established count (the most recent completed stop), which is why the number
+is usually right with zero taps. A crew of three does not become a crew of one between addresses.
 
 Do NOT design for per-worker punch-in/punch-out at each property — that is enterprise construction software ceremony, not small lawncare reality. The foreman is responsible for the time entry, typically at the end of the route or day, referencing notes on paper or a phone photo of the truck odometer.
 

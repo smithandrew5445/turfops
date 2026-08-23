@@ -173,14 +173,53 @@ export function unsentWorkCount(queuedCount: number, blockedCount: number): numb
  *
  * '0' is therefore a legal, expected answer.
  */
-export function laborHoursBetween(arrivalAtIso: string, departureAtIso: string): string {
+/**
+ * LABOR HOURS FOR A WHOLE CREW: the elapsed span times the headcount (TURF-020).
+ *
+ * This is the number `visits.labor_hours` is DEFINED as — `(departure − arrival) × crew size`
+ * (docs/domain-rules.md § 2) — and until this function existed the field app stored the span alone.
+ * That is the unauditable number the ticket was filed about, seen from the other end: a three-person
+ * hour recorded as 1.0 makes the crew look three times less productive than a one-person hour on the
+ * same work, and every figure derived from it inherits the error.
+ *
+ * Rounded ONCE, after the multiplication, rather than multiplying a rounded span. Rounding first
+ * then scaling multiplies the rounding error by the headcount — at 20 people that is up to 0.1
+ * hours of pure artefact, which is more than a whole salt pass.
+ *
+ * Stays inside `visits_labor_hours_reconcile`, which allows up to
+ * `(span + 5min) × crew_size + 0.01`. This produces exactly `span × crew_size` before rounding, so
+ * the per-worker grace in the constraint is entirely headroom for the OFFICE's manual corrections
+ * (breaks, a hand leaving early) rather than something the field path relies on.
+ */
+export function laborHoursForCrew(
+  arrivalAtIso: string,
+  departureAtIso: string,
+  crewSize: number,
+): string {
   const ms = Date.parse(departureAtIso) - Date.parse(arrivalAtIso)
   if (!Number.isFinite(ms) || ms <= 0) return '0'
-  // Two decimals to match numeric(6,2). Rounded, not floored: 0.005 of an hour is 18 seconds and
-  // the column cannot hold more precision, so rounding is the honest representation of the
-  // measurement rather than a systematic under-count across a night of short passes.
-  const hours = Math.round((ms / 3_600_000) * 100) / 100
+  // Guarded rather than trusted: a non-finite or absent headcount here would silently store NaN,
+  // and the column would reject it with a constraint error the crew cannot act on. One person is the
+  // honest floor — somebody was at the address.
+  const people = Number.isInteger(crewSize) && crewSize >= 1 ? crewSize : 1
+  const hours = Math.round((ms / 3_600_000) * people * 100) / 100
   return String(hours)
+}
+
+/**
+ * The ELAPSED SPAN in hours, for ONE person.
+ *
+ * KEPT, BUT NO LONGER THE COMPLETION PAYLOAD'S NUMBER, and the distinction is the ticket. This is
+ * the wall-clock length of the visit; `labor_hours` is that times the headcount. They coincide only
+ * for a crew of one, which is why storing this in the column went unnoticed — the seed's single-hand
+ * treatment visits reconciled perfectly and the three-person snow pushes did not.
+ *
+ * It stays exported because `laborHoursForCrew` is defined as this times the crew size, and a test
+ * that asserts the relationship needs both halves independently readable — which is criterion 7 of
+ * TURF-020, stated as "the two remain independently readable".
+ */
+export function laborHoursBetween(arrivalAtIso: string, departureAtIso: string): string {
+  return laborHoursForCrew(arrivalAtIso, departureAtIso, 1)
 }
 
 /**
