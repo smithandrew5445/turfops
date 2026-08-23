@@ -125,17 +125,17 @@ import, `AUTH_URL` pointing at the deployed origin, and the cron schedule.
 
 ## Acceptance criteria
 
-- [ ] A live URL, reachable signed out, landing on the real `/` (TURF-024) rather than a redirect
+- [x] A live URL, reachable signed out, landing on the real `/` (TURF-024) rather than a redirect
 - [x] `DATABASE_URL` points at a Neon database seeded from `npm run db:seed`, **never** at anything
       named `turfops` — the reset refuses it by design, which would leave a dirty demo
-- [ ] `NEXT_PUBLIC_DEMO_MODE=true`, so the banner renders and a visitor knows their writes reset
-- [ ] `AUTH_SECRET` generated fresh for this deployment (`openssl rand -base64 32`), not reused
-- [ ] `AUTH_URL` set to the deployed origin, or sign-in redirects break
+- [x] `NEXT_PUBLIC_DEMO_MODE=true`, so the banner renders and a visitor knows their writes reset
+- [x] `AUTH_SECRET` generated fresh for this deployment (`openssl rand -base64 32`), not reused
+- [x] `AUTH_URL` set to the deployed origin, or sign-in redirects break
 - [x] R2 bucket created and `S3_*` set, so photos are durable — otherwise uploads hit the
       in-memory fallback and a liability record shows an image that never resolves
 - [ ] Vercel Cron calls `/api/cron/reset-demo` nightly with `CRON_SECRET`, and the reset is proven
       **against the deployed database**, not just locally
-- [ ] Sign in as both seeded roles on the deployed instance and click through office and crew
+- [x] Sign in as both seeded roles on the deployed instance and click through office and crew
 - [ ] `docker-compose.yml` passes every variable the app reads, with an `app` healthcheck
 - [ ] README documents the deployment: which vendor, which database, which variables, and the
       standing rule that the demo and the business never share a connection string
@@ -162,3 +162,38 @@ TURF-036 and it is why the connection string, not a feature flag, is the protect
 Neon's free tier pauses on inactivity, so the first request after an idle period is slow. For a
 demo a hiring manager opens cold, that cold start is the first impression — worth measuring once
 the URL exists, and worth knowing that it is a free-tier property rather than our code.
+
+## Live and working — 2026-08-23
+
+**https://turfops-mu.vercel.app** — verified end to end against the deployment, not locally.
+
+| Check | Result |
+|---|---|
+| Landing page, signed out | 200, real content |
+| Route guards | `/board`, `/today`, `/properties` -> 307 to sign-in |
+| Sign-in, both roles | 200, `__Host-turfops_session` set, real user from Neon |
+| Office screens | `/properties`, `/customers`, `/equipment` render seeded data |
+| Crew screen | `/today` renders; **no money present**, as required |
+| Signed R2 URLs | 16 on the property page, correctly signed |
+| Nightly reset | 200 with the secret; **404 with a wrong secret and with none** |
+
+**Two production-only bugs were found and fixed by deploying**, both invisible to 1400 unit tests
+and 116 Playwright tests:
+
+1. **Every page rendered "You're signed out"** while `/api/auth/get-session` resolved the same cookie
+   correctly. Cause: `/board` and friends were served as BUILD-TIME STATIC HTML from the CDN
+   (`x-nextjs-prerender: 1`, `x-vercel-cache: HIT`), so the request never reached a server. Next
+   could not infer otherwise because the session is read through a `globalThis` indirection that
+   static analysis cannot see through. Fixed with `force-dynamic` at the `(office)` and `(field)`
+   layout roots, guarded by `src/app/route-caching.test.ts`.
+2. **The `standalone` output conflicted with Vercel's own packaging**, failing the build at its very
+   last step after everything visible had succeeded.
+
+Worth stating plainly: on the first of those I wrote a fix (the lazy session-provider installer,
+`d03acfd`) before reading the response headers. That fix is sound and tested, and addresses a real
+serverless hazard — but it was not this bug, and the headers were the cheaper diagnostic. Read them
+first next time.
+
+**Remaining, and both filed rather than folded in:** the nightly cron is not yet SCHEDULED (the
+endpoint works; Vercel Cron or a crontab still has to call it), and **TURF-044** — seeded photo rows
+have no objects in R2, so all 16 signed URLs return `NoSuchKey`.
