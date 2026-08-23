@@ -361,6 +361,20 @@ directory: Next otherwise walks up looking for a workspace root, and a stray
 `package-lock.json` in a parent directory silently nests the output under the inferred path,
 producing an image that cannot boot.
 
+**`output: 'standalone'` and `outputFileTracingRoot` are applied everywhere EXCEPT on Vercel's own
+builder**, gated on `process.env.VERCEL === '1'`. Vercel injects its own configuration during
+`vercel build` ("Applying modifyConfig from Vercel" in the log) and packages for its serverless
+runtime; our two settings then describe a different output layout than its packaging step looks for,
+and the build dies at the very last step with `ENOENT: .next/next-server.js.nft.json` — after
+compiling, typechecking and prerendering every page successfully, which makes it read like a Next bug
+rather than a config conflict.
+
+This does not weaken portability rule 2. The Docker image is built from this same config by
+`npm run docker:build`, where `VERCEL` is unset, so the standalone bundle is still produced and still
+the artifact phase 2 deploys. What is skipped is asking Vercel to emit an artifact Vercel does not
+use. Verified both ways: a plain `next build` still writes `.next/standalone/server.js`, and
+`VERCEL=1 next build` succeeds without it.
+
 The `Dockerfile` is a three-stage build on `node:22-alpine` — `deps` (`npm ci`, cached on the
 lockfile), `builder` (`npm run build`), `runner` (non-root `nextjs:nodejs`, port 3000,
 `CMD ["node", "server.js"]`). **The build must not need a live database.** If it ever fails
