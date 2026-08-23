@@ -42,6 +42,16 @@ import { PURGE_ORDER } from './seeded-ids'
 // contains; only about how it is written. That is the narrower duplication of the two available,
 // and it is the cost of leaving the seed untouched.
 
+/**
+ * Columns on `photos` the restore INSERTS but must never UPDATE (TURF-044).
+ *
+ * Named and exported so a test can assert it without a database. The reasoning is at the call site;
+ * the short version is that `byte_size` in ./data.ts is a plausible-looking literal while the seed
+ * writes the byte count of the object it actually uploaded, and a nightly restore of the literal
+ * would replace a measured number with a fabricated one on a timer.
+ */
+export const PHOTO_PRESERVED_COLUMNS = ['byteSize'] as const
+
 /** How much moved, for the operator-facing log and for the cron response body. */
 export type ResetReport = {
   readonly purged: readonly { table: string; rows: number }[]
@@ -81,15 +91,43 @@ export async function resetDemoDatabase(writer: Writer): Promise<ResetReport> {
   // dangling crew_id that the composite FK rejects.
   const crewIds = await crewIdsByName(writer)
 
-  const restoreOrder: [string, PgTable, readonly Record<string, unknown>[]][] = [
-    ['customers', customers, customerRows],
-    ['properties', properties, propertyRows],
-    ['visits', visits, withCrewIds(visitRows, crewIds, (row) => row.assignedCrew)],
-    ['visit_crew_assists', visitCrewAssists, withCrewIds(assistRows, crewIds, (row) => row.assistingCrew)],
-    ['visit_status_events', visitStatusEvents, statusEventRows],
-    ['photos', photos, photoRows],
-    ['equipment', equipment, equipmentRows],
-    ['crew_equipment_assignments', crewEquipmentAssignments, withCrewIds(assignmentRows, crewIds, (row) => row.crew)],
+  // Objects rather than tuples, and only because `preserve` is optional: a 4-tuple with an optional
+  // last element does not survive the round trip through this project's toolchain — tsc reads it as
+  // required and rejects all nine three-element entries.
+  const restoreOrder: {
+    name: string
+    table: PgTable
+    rows: readonly Record<string, unknown>[]
+    /** Columns to INSERT but never UPDATE. See the `photos` entry. */
+    preserve?: readonly string[]
+  }[] = [
+    { name: 'customers', table: customers, rows: customerRows },
+    { name: 'properties', table: properties, rows: propertyRows },
+    { name: 'visits', table: visits, rows: withCrewIds(visitRows, crewIds, (row) => row.assignedCrew) },
+    {
+      name: 'visit_crew_assists',
+      table: visitCrewAssists,
+      rows: withCrewIds(assistRows, crewIds, (row) => row.assistingCrew),
+    },
+    { name: 'visit_status_events', table: visitStatusEvents, rows: statusEventRows },
+    // `byte_size` IS DEDUCTED FROM THE RESTORE'S UPDATE SET (TURF-044). The seed uploads a rendered
+    // placeholder object and writes back the byte count it actually stored, because the value in
+    // ./data.ts is a hand-written ~240KB chosen to look like a transcoded phone photo. This reset
+    // runs nightly on the deployment and does NOT upload anything, so restoring the literal would
+    // overwrite a measured number with a fabricated one every night — putting a demonstrably false
+    // size in a column the office UI may display, and un-fixing the ticket on a timer.
+    //
+    // A row this reset has to INSERT (a visitor somehow deleted a seeded photo) still lands with the
+    // literal, which is the honest limit of a path that cannot reach object storage: the object is
+    // already in the bucket, so the URL resolves and only the size is approximate. Re-running
+    // `npm run db:seed` corrects it.
+    { name: 'photos', table: photos, rows: photoRows, preserve: PHOTO_PRESERVED_COLUMNS },
+    { name: 'equipment', table: equipment, rows: equipmentRows },
+    {
+      name: 'crew_equipment_assignments',
+      table: crewEquipmentAssignments,
+      rows: withCrewIds(assignmentRows, crewIds, (row) => row.crew),
+    },
     // Slice 3, parents before children — the reverse of the purge order, because a restore INSERTS and
     // an article's `category_id` FK is `restrict`.
     //
@@ -97,12 +135,12 @@ export async function resetDemoDatabase(writer: Writer): Promise<ResetReport> {
     // removed a visitor's invented category but left a DEFACED ARTICLE TITLE in place. That is exactly
     // the asymmetry this two-phase reset exists for — a delete cannot repair a row the seed owns and a
     // visitor edited, and the shop binder is now one of the most editable surfaces on the demo.
-    ['info_categories', infoCategories, infoCategoryRows],
-    ['info_articles', infoArticles, infoArticleRows],
+    { name: 'info_categories', table: infoCategories, rows: infoCategoryRows },
+    { name: 'info_articles', table: infoArticles, rows: infoArticleRows },
   ]
 
-  for (const [name, table, rows] of restoreOrder) {
-    restored.push({ table: name, rows: await upsertSeeded(writer, table, rows) })
+  for (const { name, table, rows, preserve } of restoreOrder) {
+    restored.push({ table: name, rows: await upsertSeeded(writer, table, rows, preserve) })
   }
 
   return { purged, restored }
@@ -165,12 +203,16 @@ async function upsertSeeded(
   writer: Writer,
   table: PgTable,
   rows: readonly Record<string, unknown>[],
+  /** Columns to INSERT but never UPDATE — a value the seed writes from something this path cannot
+   *  see. `photos.byte_size` is the only one; see the call site. */
+  preserve: readonly string[] = [],
 ): Promise<number> {
   if (rows.length === 0) return 0
 
   const managed = new Set<string>()
   for (const row of rows) for (const key of Object.keys(row)) managed.add(key)
   managed.delete('id')
+  for (const key of preserve) managed.delete(key)
 
   const columns = table as unknown as Record<string, unknown>
   const set = Object.fromEntries(

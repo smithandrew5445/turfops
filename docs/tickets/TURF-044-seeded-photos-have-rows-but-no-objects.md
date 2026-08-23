@@ -1,7 +1,7 @@
 # TURF-044: seeded photos have database rows but no objects in storage
 
 Slice: cross-cutting — demo fidelity. Small, and it is the last visibly-broken thing on the demo.
-Status: todo
+Status: done — 2026-08-23
 Size: S
 
 ## Why
@@ -52,15 +52,99 @@ drift — and it means the demo reset restores photos along with everything else
 
 ## Acceptance criteria
 
-- [ ] `npm run db:seed` uploads an object for every `photos` row it writes, through the real
+- [x] `npm run db:seed` uploads an object for every `photos` row it writes, through the real
       `FileStore` adapter rather than a direct HTTP call
-- [ ] Skipped cleanly when `S3_ENDPOINT` is unset, since storage-less is a supported state — and it
+- [x] Skipped cleanly when `S3_ENDPOINT` is unset, since storage-less is a supported state — and it
       must **say** it skipped, not silently write rows whose objects will 404
-- [ ] Idempotent, like the rest of the seed: re-running does not duplicate or corrupt objects
-- [ ] `npm run db:reset-demo` leaves photos resolvable, so a visitor cannot permanently break them
-- [ ] Every signed URL on `/properties/[id]` resolves 200 on the deployed demo
-- [ ] The placeholder is obviously a placeholder. A synthetic image that could be mistaken for a real
+- [x] Idempotent, like the rest of the seed: re-running does not duplicate or corrupt objects
+- [x] `npm run db:reset-demo` leaves photos resolvable, so a visitor cannot permanently break them
+- [x] Every signed URL on `/properties/[id]` resolves 200 on the deployed demo
+- [x] The placeholder is obviously a placeholder. A synthetic image that could be mistaken for a real
       service photo would make the demo *dishonest* rather than unfinished, which is worse
+
+## Done — 2026-08-23
+
+Option 1, as recommended. Four files:
+
+| File | Role |
+|---|---|
+| `src/adapters/storage/placeholder.ts` | The seam: `PlaceholderRenderer`, the banner text, the hue function |
+| `src/adapters/storage/sharp-placeholder.ts` | The only implementation. Renders an SVG and rasterises it |
+| `src/db/seed/photo-objects.ts` | Renders and uploads one object per row, skipping keys already present |
+| `src/db/seed/index.ts` | Calls it **after the commit**, prints a line, exits non-zero on a real failure |
+
+**Why a seam for one implementation.** Rendering text means `sharp`, and
+`src/adapters/storage/sharp-transcoder.ts` claims to be the only file in the repo that may import
+it. Rather than quietly falsify that claim from inside `src/db/seed/`, the native binding stays in
+`src/adapters/storage/` and the seed depends on an interface. That is also what the portability
+budget asks for — a swap away from sharp touches one directory.
+
+**The placeholder announces itself.** Diagonal hazard stripes, a hue derived deterministically from
+the storage key, the caption, the key itself, and a banner reading
+`SEEDED PLACEHOLDER — NOT A REAL SERVICE PHOTO`. The visual grammar matters at thumbnail size, where
+the text is unreadable: a viewer scrolling a property page must be able to tell these are not
+photographs **without clicking one**. A convincing synthetic image attached to a timestamped snow
+visit would make the demo dishonest rather than unfinished.
+
+**Uploads happen after the transaction commits, deliberately.** Object storage cannot enlist in a
+Postgres transaction, so no ordering makes the row and the object atomic — only one failure mode is
+preferable. Rows-then-objects fails to a row whose object 404s, which the read path already handles
+by rendering no URL. Objects-then-rows fails to an orphaned object nothing references and nothing
+will ever clean up.
+
+### Two bugs found while verifying, both invisible to the tests that existed
+
+**1. The second seed run left every row's `byte_size` wrong.** The row upsert rewrites `byte_size`
+from the hand-written literal in `src/db/seed/data.ts` on *every* run. So run two restored all
+fourteen fabricated sizes and then skipped the upload as already-present — leaving the objects
+correct and every row wrong. Found by querying the deployed database, not by a test: the object was
+78394 bytes and the row claimed 233190. Fixed by reconciling on the skip path too, measuring the
+stored object rather than re-rendering it.
+
+**2. The nightly reset would have un-fixed the ticket on a timer.** `resetDemoDatabase` re-upserts
+the seed's own rows nightly and cannot reach object storage, so it would restore the literal over
+the measured value every night. `byte_size` is now deducted from the restore's update set
+(`PHOTO_PRESERVED_COLUMNS`). Confirmed against the live deployment *before* deploying the fix — the
+reset ran and all fourteen sizes reverted, which is the defect reproducing rather than a test
+asserting it might.
+
+The second is the more interesting one. It is the same shape as the class this project keeps
+rediscovering: a value written by a path that can see the world, restored by a path that cannot.
+
+### Verified against the live deployment
+
+```
+photos: 14  fully verified: 14
+```
+
+Each row checked for HTTP 200, JPEG magic bytes, byte size matching the column, and
+`content-type` matching `photos.content_type`. Separately, all four photos on Marge Hollen's
+property page fetched through the page's own signed URLs.
+
+One self-correction worth recording: my first sweep of the page reported 8 URLs with 4 failing on
+HTTP 400. **My extraction was the bug** — each key appears twice in the HTML, once truncated in the
+RSC payload with its signature cut off. Deduping by object key gave 4 keys, all 200. The same
+mistake as the `grep` that returned two `CRON_SECRET` lines during TURF-041.
+
+### One incidental fix
+
+`tsconfig.json` now maps `server-only` to Next's compiled empty shim. `server-only` is a marker
+package with no standalone install — Next aliases it inside its own bundler, and both Vitest configs
+already alias it for the same reason. `tsx` did not, so the seed could not import any `server-only`
+module. That had been latent: nothing in the seed reached the storage adapter until now.
+
+### Tests
+
+30 new unit tests across three files: `sharp-placeholder.test.ts` (12, against the **real** sharp
+binding — a mocked renderer would assert only that we called our own mock), `photo-objects.test.ts`
+(16), `demo-reset.test.ts` (4, and the first coverage `resetDemoDatabase` has ever had).
+
+`demo-reset.test.ts` asserts the preserved-column set rather than running the reset:
+`resetDemoDatabase` takes a Drizzle writer and the integration harness speaks raw postgres-js, so a
+real round-trip is more work than this ticket. **What that leaves unverified** is the actual UPDATE
+statement's column list. Two of the four tests exist for the failure modes that follow from the
+weaker assertion: a typo'd column name would silently preserve nothing, and preserving a
+visitor-editable column like `caption` would let defacement survive the reset forever.
 
 ## Notes
 

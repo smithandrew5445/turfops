@@ -24,6 +24,7 @@ import {
 } from './data'
 import { assignmentRows, equipmentRows } from './equipment'
 import { infoArticleRows, infoCategoryRows } from './info'
+import { describePhotoObjectReport, uploadSeededPhotoObjects } from './photo-objects'
 
 // TURF-012 — demo seed. Run with `npm run db:seed` against an already-migrated database.
 //
@@ -257,6 +258,27 @@ async function seed(writer: Pick<typeof db, 'insert'>): Promise<void> {
 db.transaction(async (tx) => {
   await seed(tx)
 })
+  // AFTER THE COMMIT, DELIBERATELY. See src/db/seed/photo-objects.ts for the argument: object
+  // storage cannot enlist in a Postgres transaction, so there is no ordering that makes the row and
+  // the object atomic. The row is the record; the object is best-effort and re-runnable.
+  //
+  // `db` rather than `tx` here for once, and legitimately — the transaction is closed by this
+  // point, so the max:1 self-deadlock that `upsert` documents cannot apply.
+  .then(async () => {
+    const report = await uploadSeededPhotoObjects(db, photoRows.map((row) => ({
+      id: row.id as string,
+      storageKey: row.storageKey,
+      caption: row.caption ?? null,
+    })))
+    process.stdout.write(`  ${describePhotoObjectReport(report)}\n`)
+    // Non-zero on a real failure. A missing OBJECT is not cosmetic on this project: a photo that
+    // does not resolve reads as lost liability evidence (CLAUDE.md § photos), so a seed that could
+    // not upload must fail loudly rather than print a count nobody reads. An unconfigured bucket is
+    // NOT a failure — storage-less is a supported state, and the message above says what it means.
+    if (report.failed > 0) {
+      throw new Error(`${report.failed} photo object(s) failed to upload.`)
+    }
+  })
   .then(() => {
     process.stdout.write('Seed complete.\n')
     // The postgres-js pool is process-global and keeps the event loop alive.
