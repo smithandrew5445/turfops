@@ -74,13 +74,88 @@ export function setSessionProvider(provider: SessionProvider): void {
   providerGlobal[PROVIDER_KEY] = provider
 }
 
-// Fails closed on the read, not just at initialisation: an instance of this module that was
-// never injected returns the deny-all provider rather than `undefined`, so a missing wiring step
-// denies instead of throwing.
+/**
+ * A LAZY INSTALLER, SET BY THE WIRING LAYER, USED ONLY IF `register()` NEVER RAN HERE.
+ *
+ * `src/instrumentation.ts` cannot be relied on to have run in the isolate serving a given
+ * request. Next's own docs promise `register()` runs "once when a new Next.js server instance is
+ * initiated" — true and sufficient under `next start` and in Docker, where there IS one long-lived
+ * process. On Vercel every route is a separate serverless function with its own module registry and
+ * its own `globalThis`, so a provider installed while rendering one route is simply absent in the
+ * next.
+ *
+ * FOUND IN PRODUCTION, NOT IN TESTING, and the symptom was precisely the one the block above
+ * describes: sign-in returned 200 and set a valid cookie, `/api/auth/get-session` resolved that
+ * same cookie correctly, and every PAGE rendered "You're signed out". A route handler and a page
+ * are different functions on Vercel; only the page's isolate was uninjected.
+ *
+ * That this is the second appearance of one bug is the useful part. The `globalThis` key fixed
+ * per-MODULE duplication; it cannot fix per-ISOLATE duplication, because there is no shared process
+ * to hold the value. So the read path stops depending on a prior write having happened at all.
+ */
+type LazyInstaller = () => SessionProvider
+const INSTALLER_KEY = Symbol.for('turfops.auth.sessionProviderInstaller')
+type InstallerGlobal = typeof globalThis & { [INSTALLER_KEY]?: LazyInstaller }
+const installerGlobal = globalThis as InstallerGlobal
+
+/**
+ * Register how to BUILD the real provider, without building it yet.
+ *
+ * Called from `src/instrumentation.ts` alongside `setSessionProvider`, so the production wiring is
+ * still declared in exactly one place. It is a factory rather than an instance because this module
+ * must not import `better-auth-session-provider` — that file is `server-only` and reaches Postgres,
+ * and a static import would drag the driver into every runtime that evaluates this module,
+ * including edge.
+ */
+export function setSessionProviderInstaller(installer: LazyInstaller): void {
+  installerGlobal[INSTALLER_KEY] = installer
+}
+
+/**
+ * STILL FAILS CLOSED, and that property is unchanged — which is the whole reason this is safe.
+ *
+ * Order of preference:
+ *   1. An explicitly injected provider. Tests and the seed depend on this winning, always.
+ *   2. The lazy installer, if the wiring layer registered one. This is the serverless path.
+ *   3. `denyAllSessionProvider`. No wiring, no session — a missing step denies rather than throws.
+ *
+ * The installer result is CACHED via `setSessionProvider`, so the cost is one construction per
+ * isolate rather than one per request.
+ *
+ * An installer that throws is swallowed to deny: a broken wiring step must not turn every page into
+ * a 500, and the alternative — surfacing the throw — would make an unauthenticated visitor's first
+ * page load an error screen rather than a sign-in prompt.
+ */
 export function getSessionProvider(): SessionProvider {
-  return providerGlobal[PROVIDER_KEY] ?? denyAllSessionProvider
+  const injected = providerGlobal[PROVIDER_KEY]
+  if (injected !== undefined) return injected
+
+  const installer = installerGlobal[INSTALLER_KEY]
+  if (installer !== undefined) {
+    try {
+      const built = installer()
+      providerGlobal[PROVIDER_KEY] = built
+      return built
+    } catch {
+      return denyAllSessionProvider
+    }
+  }
+
+  return denyAllSessionProvider
 }
 
 export function resetSessionProvider(): void {
   providerGlobal[PROVIDER_KEY] = denyAllSessionProvider
+}
+
+/**
+ * Clear BOTH the provider and the lazy installer, for tests that assert the uninjected default.
+ *
+ * `resetSessionProvider` deliberately still pins deny-all rather than clearing the key, because a
+ * test that resets and then expects denial must not fall through to a real installer left behind by
+ * another test file in the same process.
+ */
+export function clearSessionProviderWiring(): void {
+  delete providerGlobal[PROVIDER_KEY]
+  delete installerGlobal[INSTALLER_KEY]
 }
