@@ -10,6 +10,23 @@ import { DemoBanner } from '@/components/shared/demo-banner'
 //
 // TODO(TURF-011): requireRole('crew', 'office') here. A working owner runs a route, so office
 // is allowed in (src/lib/auth/route-policy.ts).
+
+/**
+ * NEVER PRERENDER OR CACHE A CREW SCREEN. See the long note on the office layout for the production
+ * failure this prevents (TURF-041) — pages were served from the CDN as build-time HTML that read
+ * "You're signed out", because static analysis cannot see the `headers()` call behind
+ * `getSessionProvider()`.
+ *
+ * IT MATTERS MORE HERE THAN ON THE OFFICE SIDE. `/today` is scoped to ONE crew's assigned work for
+ * ONE day: a cached copy is not merely stale, it is another crew's route, or yesterday's. And the
+ * money-redaction guarantees listed below are applied per VIEWER at query time — a response cached
+ * for one viewer and replayed to another is exactly the path that would defeat all three of them at
+ * once.
+ *
+ * The offline story is unaffected: the service worker caches deliberately and on its own terms
+ * (public/sw.js, TURF-027). What must not happen is a SHARED CDN cache of a per-crew page.
+ */
+export const dynamic = 'force-dynamic'
 //
 // WHAT KEEPS MONEY OFF THIS SCREEN — three mechanisms, none of them this layout:
 //   1. src/db/queries/todays-route.ts omits the money COLUMN from the SELECT for a viewer

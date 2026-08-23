@@ -13,6 +13,28 @@ import { brand } from '@/config/brand'
 // (src/proxy.ts) shapes navigation only and is explicitly not the boundary — each page
 // authorizes its own reads and each Server Action its own writes (ADR-0002).
 
+/**
+ * NEVER PRERENDER OR CACHE AN OFFICE SCREEN. Every page under this layout renders data scoped to
+ * the signed-in user, so a build-time snapshot is wrong by construction.
+ *
+ * FOUND IN PRODUCTION (TURF-041). The first deployment served /board, /properties, /customers and
+ * /equipment as STATIC prerenders — `x-nextjs-prerender: 1`, `x-vercel-cache: HIT` — so a request
+ * carrying a valid session cookie never reached a server at all and got the HTML generated at build
+ * time, which said "You're signed out". The build output marked them `○` (static) and nothing
+ * contradicted it.
+ *
+ * Next could not infer otherwise, and that is the important part rather than a Next complaint. The
+ * session is read through `getSessionProvider()`, a `globalThis` indirection that exists to survive
+ * module duplication (see src/auth/session-provider.ts). Static analysis cannot see through it to
+ * the `headers()` call inside, so these pages looked to the compiler like pure functions of nothing.
+ *
+ * THE SIGNED-OUT SHELL WAS THE HARMLESS VERSION. The same mechanism, with a page prerendered while
+ * a session happened to resolve, would put one user's data in a CDN cache served to everyone —
+ * which docs/security-baseline.md forbids outright. Declared at the LAYOUT so a new office page
+ * inherits it rather than depending on its author remembering.
+ */
+export const dynamic = 'force-dynamic'
+
 // 'Board' leads because it is the office HOME (ROLE_HOME.office, TURF-023) — the nav's first item
 // should be the screen a sign-in lands on. 'Today' stays and still points at /today, the crew
 // screen: a working owner runs a route, and route-policy.ts allows office there deliberately.
