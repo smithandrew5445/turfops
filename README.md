@@ -371,7 +371,7 @@ counts) into gitignored `.backups/`. `db:restore-check` restores the newest arch
 constraint count. It exits non-zero on any mismatch.
 
 A backup that has never been restored is not a backup, it is a file. See
-`docs/backup-and-restore.md` for the retention reasoning, the R2-versioning decision, the crontab,
+`docs/backup-and-restore.md` for the retention reasoning, the R2 bucket-lock decision, the crontab,
 and the log of restores that were actually performed.
 
 ## Docker and the standalone build

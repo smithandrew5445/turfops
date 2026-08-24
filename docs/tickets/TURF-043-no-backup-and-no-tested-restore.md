@@ -1,8 +1,9 @@
 # TURF-043: there is no backup, and no tested restore
 
 Slice: cross-cutting — reliability. **Blocks the business instance going live.**
-Status: in progress — scripts done and a restore verified 2026-08-23. **Two criteria remain, and
-both need an action on the owner's accounts rather than code.** See § Where this stands.
+Status: in progress — scripts done and a restore verified 2026-08-23. **The remaining items all need
+an action on the owner's accounts rather than code**, and one answer was CORRECTED on 2026-08-24: R2
+has no object versioning, so a bucket lock is the control. See § Where this stands.
 Size: M
 
 ## Why
@@ -39,7 +40,8 @@ What makes it worth doing properly rather than with a cron one-liner:
       `pg_dump`/server version recorded — a dump is not portable across arbitrary version skew
 - [x] R2 objects included in the backup story, or their absence explicitly justified in writing
       (versioning on the bucket may be the right answer — if so, say so and say how it is verified)
-      — **decision written; the console setting itself is not done, see below**
+      — **decision written, then CORRECTED: R2 has no object versioning. A bucket lock is the real
+      control. The dashboard action itself is not done, see below**
 - [x] A **restore script** that targets a scratch database and refuses `turfops` and `turfops_demo`
       by name, reusing the TURF-034 guard rather than a new one
 - [x] The restore is **actually run and verified**: row counts per table match, and at least one
@@ -105,15 +107,35 @@ and prints the remedy, because pg_dump's own message names two version numbers a
 
 ### Still open, and why `sentinel` does not sign off yet
 
-1. **R2 versioning is not enabled.** The decision is written and argued (versioning + a 120-day
-   noncurrent lifecycle rule, rather than pulling every object to the same laptop as the dump), but
-   enabling it is a Cloudflare dashboard action on the owner's account. Until then **the
-   photographic half of the liability record has no deletion protection** — and a restored database
-   whose photos are gone looks complete, which is worse than obviously broken.
+1. **No deletion protection on the photo bucket**, and the original recommendation here was wrong.
+
+   I specified "R2 object versioning plus a noncurrent-version lifecycle rule". **R2 has no object
+   versioning.** I wrote it from assumption rather than the documentation, and because it was the one
+   criterion code could not test, nothing caught it — the ticket asked for the answer to be written
+   down *and how it is verified*, and I supplied the first without the second.
+
+   Verified before correcting: the R2 bucket-features docs list no versioning page, and a signed
+   `GET /turfops-photos?versioning=` returns `403 AccessDenied` (the `cfat` token is scoped to object
+   operations only, which is correct least-privilege and also why this cannot be scripted).
+
+   **The real control is an R2 bucket lock** — 120-day retention, no prefix, added at
+   dashboard → R2 → `turfops-photos` → Settings → Bucket lock rules. It prevents deletion AND
+   overwriting, which is a better fit than versioning would have been: `buildVisitPhotoKey` generates
+   a random key component per upload, so nothing overwrites anything and there were never any previous
+   versions to recover. The realistic loss was always deletion.
+
+   Two caveats now recorded in the doc: a locked bucket cannot be emptied while rules exist, and lock
+   rules override lifecycle deletion rules.
+
+   Until it is enabled, **the photographic half of the liability record has no deletion protection** —
+   and a restored database whose photos are gone looks complete, which is worse than obviously broken.
 2. **Nothing is scheduled.** The crontab for both the nightly dump and the *weekly restore check* is
    written in the doc. There is no VPS to install it on, and the phase-1 demo database is disposable
    by construction (TURF-036), so there is nothing on the deployment worth backing up yet.
 3. **No restore has been verified against the business database**, only against the demo.
+4. **No Cloudflare management API token exists**, so the bucket lock can be confirmed only by looking
+   at the dashboard. `npx wrangler r2 bucket lock list turfops-photos` is the check; the `cfat` bucket
+   token cannot read bucket configuration.
 
 These are listed as open rather than folded into a "done" because a backup document that overstates
 its coverage is the specific failure this ticket exists to prevent.

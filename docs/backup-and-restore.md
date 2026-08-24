@@ -101,31 +101,73 @@ database alone gives back a liability record whose photographic evidence is gone
 complete.** On a slip-and-fall claim that is arguably worse than losing both, because a record with
 a broken image is trusted until someone clicks it.
 
-**The decision: Cloudflare R2 object versioning plus a lifecycle rule, not a second copy pulled down
-by this script.** The reasoning:
+### CORRECTION, 2026-08-24: R2 has no object versioning
+
+This section previously specified **R2 object versioning plus a noncurrent-version lifecycle rule**.
+**That feature does not exist.** I wrote it from assumption rather than from the documentation, and it
+was the one acceptance criterion of TURF-043 that code could not test — so nothing caught it.
+
+Verified two ways before correcting: the R2 bucket-features documentation lists no versioning page,
+and a signed `GET /turfops-photos?versioning=` returns `403 AccessDenied` because the deployment's
+`cfat` token is scoped to object operations only (which is correct least-privilege, and is also why
+this is a dashboard action rather than something the backup script can do).
+
+**The decision: an R2 BUCKET LOCK, not versioning and not a second copy pulled down by this script.**
+
+Bucket locks are R2's retention mechanism: they prevent **deletion and overwriting** of matching
+objects for a retention period. Configure at
+**dashboard → R2 → `turfops-photos` → Settings → Bucket lock rules → Add rule**:
+
+| Field | Value |
+|---|---|
+| Rule name | `liability-photos-retention` |
+| Prefix | *(blank — every object; they are all service photos)* |
+| Retention | **Specific duration: 120 days** |
+
+**Why a lock is the right control here, and how it differs from what I originally wrote.** Versioning
+recovers a *previous* copy of an overwritten object; a lock *refuses* the overwrite. For these photos
+the lock is the better fit and the original recommendation was solving a problem this system does not
+have:
 
 - Photos are **write-once**. `uploadVisitPhoto` generates a server-side key with a random component
-  (`buildVisitPhotoKey`), so nothing overwrites anything. The realistic loss is *deletion*, not
-  corruption — and versioning is the control for deletion.
+  (`buildVisitPhotoKey`), so nothing overwrites anything and there are **no previous versions to
+  recover**. The realistic loss is *deletion* — a stray `delete` from a script, a mis-scoped cleanup,
+  an accidental empty-bucket — and refusing the delete is a stronger answer than keeping a copy of it.
 - Pulling every object to local disk each night would grow without bound (~1GB/season at 12 photos a
   day after transcoding) and put the only copy of the evidence on the same laptop as the dump, which
   is one spilled coffee away from being no copy at all.
 - The bucket is `turfops-photos` on a personal Cloudflare account, independent of any employer
   infrastructure.
 
-**How it is verified, since "versioning is on" is a claim and not a check:**
-`integration/object-storage.test.ts` already performs a real round-trip against this bucket
+**120 days, not indefinite**, matching the dump retention and for the same reason: a slip-and-fall
+claim about a January storm surfaces in March. Indefinite retention would mean a customer's photo
+could never be deleted, which collides with a future deletion request and cannot be undone.
+
+**Two caveats to know before enabling it.** A locked bucket **cannot be emptied while rules exist** —
+remove the rule first — and **lock rules override lifecycle deletion rules**. `turfops-photos`
+currently also holds the 14 seeded placeholder objects, so the lock makes the demo bucket less
+convenient to reset. Worth accepting: the placeholders are regenerable and the protection is not.
+
+**How it is verified, since "the lock is on" is a claim and not a check:**
+`integration/object-storage.test.ts` performs a real round-trip against this bucket
 (`put` → `getSignedUrl` → `fetch` → byte-compare → `delete`), and `npm run db:seed` uploads and then
 verifies a placeholder object for all 14 seeded photo rows (TURF-044). Both prove the credentials,
-signing and bucket are live. **What neither proves is that versioning is enabled** — that is a
-console setting on the bucket.
+signing and bucket are live. **Neither proves a lock exists.** That check is:
 
-> **OPEN, and deliberately not marked done:** enabling R2 versioning + a 120-day noncurrent-version
-> lifecycle rule is a Cloudflare dashboard action on the owner's account. It is the one acceptance
-> criterion of TURF-043 that code cannot satisfy. Until it is done and recorded below, the
-> photographic half of the liability record has **no** deletion protection. This is called out here
-> rather than quietly deferred, because a backup document that overstates its coverage is the
-> specific thing this ticket exists to prevent.
+```bash
+CLOUDFLARE_API_TOKEN=<a token with R2 admin scope> \
+  npx wrangler r2 bucket lock list turfops-photos
+```
+
+which needs a **management** token — the `cfat` bucket token cannot read bucket configuration. Until
+such a token exists, the lock is verifiable only in the dashboard.
+
+> **OPEN, and deliberately not marked done:** adding the bucket lock is a Cloudflare dashboard action
+> on the owner's account. It is the one acceptance criterion of TURF-043 that code cannot satisfy.
+> Until it is done and recorded below, the photographic half of the liability record has **no**
+> deletion protection. Called out here rather than quietly deferred, because a backup document that
+> overstates its coverage is the specific thing this ticket exists to prevent — and this section
+> having named a nonexistent feature for a day is exactly that failure in miniature.
 
 ## Retention: 120 days
 
@@ -158,7 +200,9 @@ goes in when the business instance does; see the checklist below.
 
 ## Before the business instance goes live
 
-- [ ] R2 versioning + 120-day noncurrent lifecycle enabled, and recorded below
+- [ ] R2 **bucket lock** on `turfops-photos` — 120-day retention, no prefix — enabled and recorded below
+- [ ] A Cloudflare **management** API token exists, so the lock is verifiable from the CLI rather than
+      only in the dashboard (`wrangler r2 bucket lock list`). The `cfat` bucket token cannot read it
 - [ ] Crontab installed for both the dump and the weekly restore check
 - [ ] One restore verified against the **business** database, not only the demo
 - [ ] Restore time measured on the VPS — 11s against a 402-row demo says nothing about a season of
