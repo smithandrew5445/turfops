@@ -1,7 +1,10 @@
 # TURF-046: the e2e suite corrupts the demo database, and hardcodes counts a clock-derived seed changes
 
 Slice: cross-cutting — test reliability, and **one data-loss defect**
-Status: todo — **the `restore-visits` overlap is the urgent part; the hardcoded counts are not**
+Status: in progress — **the data-loss defect is FIXED (2026-08-24): `restore-visits.ts` now restores
+from `src/db/seed/data.ts` instead of a snapshot, and the full suite passes 123/123 twice running with
+the seeded `in_progress` row intact.** What remains is the hardcoded-count audit and the
+`next build && next start` decision — neither urgent.
 Size: M (was S, before the restore defect was found)
 
 > **Retitled and re-prioritised 2026-08-24.** This ticket was filed about hardcoded counts. An
