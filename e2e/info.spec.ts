@@ -307,14 +307,45 @@ test.describe('the binder in a dead zone (Slice 3 — offline pinning)', () => {
     expect(await page.locator('body').innerText()).not.toMatch(/No connection/)
   })
 
-  test('the badge tells the crew which articles they can still read', async ({ page }) => {
-    // Pinning with no visible marker is a setting whose effect only appears at the moment it matters —
-    // and a crew who does not know which procedures survive a dead zone has to find out by losing
-    // signal and trying. Both seeded articles are pinned, so both carry it.
+  // THE BADGE TESTS WERE REWRITTEN BY TURF-047, and the old one is worth describing because it was
+  // asserting the bug. It loaded `/today/info` on a fresh context and expected two "Saved on this
+  // device" badges. It passed — and the articles were not on the device at all. The badge was rendering
+  // `is_offline_pinned`, a column the OFFICE sets on the SERVER, under wording that claims something
+  // about the crew's disk. The test agreed with the code and both were wrong about the same thing.
+  //
+  // So these two tests are deliberately a PAIR, and the first one is the one that matters: the same
+  // screen, the same pinned articles, and the badge must say different things depending on what is
+  // actually cached. A single test could not distinguish a correct badge from the old one.
+
+  test('the badge does NOT claim a pinned article is saved before it has been cached', async ({
+    page,
+  }) => {
+    // A FRESH CONTEXT: pinned in the database, never opened on this device, so nothing is in the route
+    // cache. This is the exact state the crew is in when they arrive at the shop in the morning, and the
+    // state the old badge lied about.
     await page.goto('/today/info')
 
-    const badges = page.getByText('Saved on this device')
-    await expect(badges.first()).toBeVisible()
-    expect(await badges.count()).toBeGreaterThanOrEqual(2)
+    // The pinned articles are present as links — the screen works, this is not an error state.
+    await expect(page.getByRole('link', { name: /End of day shop lockdown/ })).toBeVisible()
+
+    // And the badge tells the truth about them, naming the remedy while there is still signal.
+    await expect(page.getByText('Not saved yet').first()).toBeVisible()
+    await expect(page.getByText('Saved on this device')).toHaveCount(0)
+  })
+
+  test('the badge confirms an article once it really is on the device', async ({ page }) => {
+    // Same screen, same rows, after the worker has actually cached them. The badge flips only because
+    // the DEVICE changed, which is the property the whole ticket is about.
+    await waitForPinnedCache(page)
+
+    await page.goto('/today/info')
+
+    await expect(page.getByText('Saved on this device').first()).toBeVisible({ timeout: 10_000 })
+
+    // AND THE UNCACHED ONE STILL SAYS SO. `waitForPinnedCache` only opens LOCKDOWN, so the second
+    // pinned article is deliberately left uncached — proving the badge is per-article rather than a
+    // single flag flipped for the whole screen once anything lands. A badge that went green everywhere
+    // on the first cache hit would pass a test that only looked for the reassuring string.
+    await expect(page.getByText('Not saved yet').first()).toBeVisible()
   })
 })

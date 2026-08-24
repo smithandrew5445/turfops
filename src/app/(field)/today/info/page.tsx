@@ -1,11 +1,14 @@
-import { BookOpen, LockKeyhole, WifiOff } from 'lucide-react'
+import { BookOpen, LockKeyhole } from 'lucide-react'
 import type { Metadata } from 'next'
 
 import { requirePermission } from '@/auth/guard'
+import { FieldCacheRegistrar } from '@/components/field/field-cache-registrar'
+import { OfflineArticleBadge } from '@/components/field/offline-article-badge'
 import { EmptyState } from '@/components/ui/empty-state'
 import { LinkButton } from '@/components/ui/button'
 import { brand } from '@/config/brand'
-import { getInfoIndex } from '@/db/queries/info'
+import { getInfoIndex, getPinnedInfoPaths } from '@/db/queries/info'
+import { slugsFromPinnedPaths } from '@/offline/pinned-slugs'
 
 // THE CREW BINDER — the shop's procedures, on the tablet (Slice 3).
 //
@@ -57,10 +60,31 @@ export default async function FieldInfoIndexPage() {
     )
   }
 
-  const categories = await getInfoIndex({ role: auth.data.role })
+  // Both reads in parallel. The pinned list is not needed to RENDER anything here — it exists to be
+  // announced to the worker (TURF-047) — so serialising it would put a round trip in front of a screen
+  // a crew opens with a glove on.
+  const [categories, pinnedPaths] = await Promise.all([
+    getInfoIndex({ role: auth.data.role }),
+    getPinnedInfoPaths({ role: auth.data.role }),
+  ])
 
   return (
     <main id="field-main" className="px-4 py-5">
+      {/* ANNOUNCED FROM HERE TOO, NOT ONLY `/today` (TURF-047).
+          The worker refuses to cache an article until it has been told the slug is pinned, and that
+          list arrives over two `postMessage` hops to a worker the browser may have let go idle. A crew
+          who opens the app and taps straight through to an article can outrun it, and the worker has no
+          reason to fetch that article again — so it is simply not on the device, under a badge that says
+          it is.
+          Announcing here does not close that window; it narrows the realistic version of it, because by
+          the time someone is reading the LIST of articles the worker has been told twice. The honest fix
+          is the badge below, which reads the cache instead of the column.
+          Registration is idempotent and the worker compares against what it last heard, so a second
+          announcement from a second screen costs one message and cannot conflict. */}
+      <FieldCacheRegistrar
+        role={auth.data.role}
+        pinnedSlugs={slugsFromPinnedPaths(pinnedPaths)}
+      />
       <div className="flex items-baseline justify-between gap-3">
         <h1 className="font-display text-2xl font-bold tracking-tight text-ink">Shop info</h1>
         {/* Back to the route, because that is where a crew came from and where they are going. A
@@ -117,26 +141,25 @@ export default async function FieldInfoIndexPage() {
                       {article.summary === null ? null : (
                         <span className="mt-0.5 text-sm text-ink-muted">{article.summary}</span>
                       )}
-                      {/* WHICH ONES WORK IN A DEAD ZONE (Slice 3). Without this, pinning is a setting
-                          with no visible effect until the moment it matters — and a crew who does not
-                          know which procedures they can still read at the back of a property has to
-                          find out by losing signal and trying.
+                      {/* WHICH ONES WORK IN A DEAD ZONE (Slice 3, corrected by TURF-047). Without
+                          this, pinning is a setting with no visible effect until the moment it matters
+                          — and a crew who does not know which procedures they can still read at the
+                          back of a property has to find out by losing signal and trying.
 
-                          "Saved on this device" is the same wording the action bar uses for a queued
-                          write, and deliberately: it is a true claim about STORAGE, not a promise
-                          about the network, and the crew has already learned what it means.
+                          THIS USED TO RENDER `article.isOfflinePinned` DIRECTLY, and that was a
+                          reasonable-looking bug: the column is the OFFICE'S INTENT, and the badge
+                          claimed it as a fact about the crew's disk. A pinned article nobody has opened
+                          online is not cached, and the worker has no reason to fetch it — so the label
+                          said "Saved on this device" over an article that would fail to open. Reading
+                          CacheStorage makes the badge honest by construction rather than by comment.
 
-                          HONEST ABOUT ITS LIMIT. It says saved, not "always available" — the worker
-                          caches on first visit while online, so a pinned article the crew has never
-                          opened is not on disk yet. Claiming otherwise would be the "provably cached,
-                          functionally useless" failure this file's header note is about, one level up.
-                          The office-side copy in the author form carries the same caveat. */}
-                      {article.isOfflinePinned ? (
-                        <span className="mt-1.5 inline-flex items-center gap-1.5 self-start rounded-sm border border-accent/40 bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent-ink">
-                          <WifiOff aria-hidden="true" className="size-3.5" />
-                          Saved on this device
-                        </span>
-                      ) : null}
+                          A client island on an otherwise pure server-rendered screen is the cost, and
+                          it is the right trade: the fact being displayed only exists in the browser, so
+                          no amount of server rendering can know it. */}
+                      <OfflineArticleBadge
+                        slug={article.slug}
+                        isPinned={article.isOfflinePinned}
+                      />
                     </a>
                   </li>
                 ))}

@@ -18,6 +18,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { LinkButton } from '@/components/ui/button'
 import { requirePermission } from '@/auth/guard'
 import { getPinnedInfoPaths, hasVisibleInfoArticles } from '@/db/queries/info'
+import { slugsFromPinnedPaths } from '@/offline/pinned-slugs'
 import { getTodayForCrew } from '@/db/queries/visits'
 
 // TODAY — the crew screen (TURF-007).
@@ -128,11 +129,10 @@ export default async function TodayPage() {
           registration; see the component for why it is not in the root layout. */}
       <FieldCacheRegistrar
         role={auth.data.role}
-        // SLUGS, not paths. `getPinnedInfoPaths` returns `/today/info/<slug>` because the worker
-        // caches by URL, but the worker rebuilds the path from its own prefix constant — so what
-        // crosses the wire is the identifier, and the worker owns the path shape. That is the same
-        // reason the query's own comment gives for not trusting a page-supplied path.
-        pinnedSlugs={pinnedPaths.map((path) => path.split('/').at(-1) ?? '').filter((slug) => slug !== '')}
+        // SLUGS, not paths — the worker owns the path shape and rebuilds it from its own prefix
+        // constant. Shared with `/today/info`, which announces the same list (TURF-047); see
+        // `pinned-slugs.ts` for why that conversion is one function rather than two inline copies.
+        pinnedSlugs={slugsFromPinnedPaths(pinnedPaths)}
       />
 
       {/* The depth comes from the device outbox (TURF-013), which only a client island can read —

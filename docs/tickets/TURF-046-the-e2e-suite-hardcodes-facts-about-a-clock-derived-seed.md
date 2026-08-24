@@ -73,11 +73,36 @@ is a confusing e2e failure rather than an obvious one. Options, none chosen yet:
 Option 2 is cheapest and makes the state visible at the moment it is created rather than two days
 later inside a Playwright error.
 
+## A second, sharper symptom found 2026-08-24: the failures MOVE
+
+While shipping TURF-047 the full suite failed two office scheduling tests. Stashing every change and
+re-running the same two specs on a clean tree also failed two — **but not the same two**:
+
+| Run | Failing |
+|---|---|
+| With TURF-047's changes | `board.spec.ts:595` (billability), `visit-scheduling.spec.ts:290` (cancel reason) |
+| Clean tree | `board.spec.ts:112` (stop links), `visit-scheduling.spec.ts:213` (one-off booking) |
+
+**A failure that moves between runs is not a hardcoded count — it is shared mutable state.** These
+specs book, cancel and reschedule visits against the same demo database, so the test that fails is
+whichever one ran after a sibling mutated the row it was about to assert on.
+
+That distinction changes the fix. Deriving counts from the page — what this ticket originally proposed
+— would **not** have fixed either pair. Test isolation would; `e2e/restore-visits.ts` already exists
+and is the obvious hook. The hardcoded counts remain a real problem, just a different one.
+
+**Why this needs a ticket rather than a retry:** two failures that move are indistinguishable from two
+real bugs until someone does the stash-and-compare, and the next moving failure may be sitting on top
+of a genuine regression. It also means the suite currently cannot answer "did I break anything",
+which is the only question it exists to answer.
+
 ## Acceptance criteria
 
 - [ ] No e2e assertion depends on the seeded day's shape where the behaviour can be asserted instead
 - [ ] Where a count is genuinely the point, it is derived from the page or the database, not typed in
 - [ ] A decision recorded on the accumulating-routes trap above, even if the decision is "leave it"
+- [ ] **The mutating office specs are isolated**, so a green run means green and a failure names its
+      own cause rather than a sibling's side effect
 
 ## Notes
 

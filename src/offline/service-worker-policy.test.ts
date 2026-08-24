@@ -3,6 +3,8 @@ import { join } from 'node:path'
 
 import { beforeEach, describe, expect, it } from 'vitest'
 
+import { INFO_PATH_PREFIX, ROUTE_CACHE_NAME } from './field-cache'
+
 // THE SERVICE WORKER'S CACHING POLICY, EXERCISED AGAINST THE REAL FILE (Slice 3, TURF-027).
 //
 // WHY THIS EXISTS AT ALL. `public/sw.js` is the one file in this project where a mistake is BOTH
@@ -383,5 +385,46 @@ describe('the cache version', () => {
     // set. WITHOUT A BUMP, a device already carrying v1 keeps its old entries and the corrected policy
     // is shadowed by the one it was meant to replace — a fix that silently does not ship.
     expect(SOURCE).toMatch(/const VERSION = 'v[2-9]\d*'/)
+  })
+})
+
+describe('the constants the page duplicates (TURF-047)', () => {
+  // WHY THIS BLOCK EXISTS. `readCachedInfoSlugs` in `src/offline/field-cache.ts` reads the worker's
+  // route cache DIRECTLY from the page, so the badge on the binder index can state what is actually on
+  // the device instead of what the office intended. To open that cache it needs its NAME, and a service
+  // worker is a separate script with its own global scope — there is no module boundary to import
+  // across, so the name is duplicated by necessity.
+  //
+  // A duplicated constant is only safe if something notices when it drifts. Nothing else would: a
+  // version bump in `sw.js` alone would make `caches.open` create a fresh, empty cache, so every read
+  // returns nothing, every badge says "Not saved yet", and the screen looks like a working feature with
+  // an empty device. That is a lie in the safe direction, which is precisely why it would survive
+  // review — the previous bug was the same shape pointing the other way.
+  it('the route cache name in field-cache.ts matches the worker', () => {
+    expect(SOURCE).toContain(`const ROUTE_CACHE = \`turfops-route-\${VERSION}\``)
+    // Rebuilt from the source's own VERSION rather than hardcoded here, so this assertion follows a
+    // legitimate bump instead of failing on one.
+    const version = /const VERSION = '([^']+)'/.exec(SOURCE)?.[1]
+    expect(version).toBeDefined()
+    expect(ROUTE_CACHE_NAME).toBe(`turfops-route-${version}`)
+  })
+
+  it('the info path prefix in field-cache.ts matches the worker', () => {
+    expect(SOURCE).toContain(`const INFO_PATH_PREFIX = '${INFO_PATH_PREFIX}'`)
+  })
+
+  it('the worker keys cached articles under exactly the paths the page will look for', async () => {
+    // THE END-TO-END SHAPE OF THE DUPLICATION, not just the two literals. The worker stores an article
+    // and the page's own parser has to recover the slug from what was stored — if either side changed
+    // its path shape the badge would go permanently dark while both files still read correctly on their
+    // own.
+    await announceCrew(['shop-lockdown', 'salt-rates'])
+    await worker.navigate('/today/info/shop-lockdown')
+    await worker.navigate('/today/info/salt-rates')
+
+    const stored = worker.routeEntries().filter((path) => path.startsWith(INFO_PATH_PREFIX))
+    const recovered = stored.map((path) => path.slice(INFO_PATH_PREFIX.length))
+
+    expect(recovered.sort()).toEqual(['salt-rates', 'shop-lockdown'])
   })
 })

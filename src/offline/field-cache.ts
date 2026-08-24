@@ -24,6 +24,13 @@ const VIEWER_MESSAGE = 'turfops:viewer'
 const PINNED_MESSAGE = 'turfops:pinned'
 const PURGE_MESSAGE = 'turfops:purge'
 
+// MIRRORS `public/sw.js`, WHICH CANNOT BE IMPORTED. A service worker is a separate script with its own
+// global scope; there is no module boundary between it and this file. So these two constants are
+// duplicated by necessity rather than by choice, and `service-worker-policy.test.ts` asserts they still
+// agree with the shipped worker source — see `readCachedInfoSlugs` for what breaks if they drift.
+export const ROUTE_CACHE_NAME = 'turfops-route-v2'
+export const INFO_PATH_PREFIX = '/today/info/'
+
 export const SERVICE_WORKER_URL = '/sw.js'
 export const SERVICE_WORKER_SCOPE = '/'
 
@@ -112,6 +119,43 @@ export async function announcePinnedArticles(slugs: readonly string[]): Promise<
     registration?.active?.postMessage({ type: PINNED_MESSAGE, slugs: [...slugs] })
   } catch {
     // Best effort. A dropped list means nothing new is pinned — the fail-closed direction.
+  }
+}
+
+/**
+ * WHICH BINDER ARTICLES ARE ACTUALLY ON THIS DEVICE (TURF-047).
+ *
+ * Returns the slugs the worker is currently holding a cached document for. Reads CacheStorage
+ * DIRECTLY from the page rather than asking the worker, and that is the point: the whole reason this
+ * function exists is that `is_offline_pinned` is a statement of INTENT and the badge was presenting it
+ * as a statement of FACT. Routing the question through a `postMessage` would reintroduce the same gap
+ * — the worker may be idle, the reply may not come, and the badge would be guessing again.
+ *
+ * The cache name is reconstructed from the worker's own version constant, which is duplicated here and
+ * has to be: `public/sw.js` is a separate script with no module boundary to import across. The
+ * duplication is covered by `src/offline/service-worker-policy.test.ts`, which loads the REAL worker
+ * source and asserts the names agree — a version bump in one file and not the other would otherwise
+ * make this silently return nothing, and "nothing is saved" is exactly the wrong lie for this badge to
+ * tell in the other direction.
+ *
+ * Returns an EMPTY SET on any failure, including no CacheStorage at all. The badge treats that as
+ * "cannot confirm" and says so, rather than claiming either state.
+ */
+export async function readCachedInfoSlugs(): Promise<ReadonlySet<string>> {
+  try {
+    if (typeof caches === 'undefined') return new Set()
+    const cache = await caches.open(ROUTE_CACHE_NAME)
+    const keys = await cache.keys()
+    const slugs = new Set<string>()
+    for (const request of keys) {
+      const path = new URL(request.url).pathname
+      if (!path.startsWith(INFO_PATH_PREFIX)) continue
+      const slug = path.slice(INFO_PATH_PREFIX.length)
+      if (slug !== '' && !slug.includes('/')) slugs.add(slug)
+    }
+    return slugs
+  } catch {
+    return new Set()
   }
 }
 

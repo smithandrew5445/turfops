@@ -1,7 +1,7 @@
 # TURF-047: a crew who taps straight through can miss the offline pin
 
 Slice: 3 — a gap in increment 2 (offline pinning), not a regression
-Status: todo
+Status: DONE 2026-08-24 — options 3 and 2 both shipped. See § What shipped.
 Size: S
 
 ## Why
@@ -74,11 +74,67 @@ the cost of the property that makes the file trustworthy.
 
 ## Acceptance criteria
 
-- [ ] The realistic race is closed or narrowed to the point where a crew arriving at a dead zone has
-      the pinned articles they were told they have
-- [ ] The "Saved on this device" badge does not claim more than the device actually holds
-- [ ] Whatever ships is covered by the `sw.js` policy tests (`src/offline/service-worker-policy.test.ts`),
-      which run against the real shipped source
+- [x] The realistic race is closed or narrowed to the point where a crew arriving at a dead zone has
+      the pinned articles they were told they have — **narrowed (option 3), and the residual case is
+      now VISIBLE rather than misreported, which is what actually protects the crew**
+- [x] The "Saved on this device" badge does not claim more than the device actually holds — **option 2:
+      it reads CacheStorage**
+- [x] Whatever ships is covered by the `sw.js` policy tests (`src/offline/service-worker-policy.test.ts`),
+      which run against the real shipped source — **three new cases there, plus a new pure module with an
+      exhaustive test and a rewritten e2e pair**
+
+## What shipped
+
+**Option 3 — the binder index announces the pinned list too.** `/today/info` now mounts
+`FieldCacheRegistrar`, so by the time a crew is looking at the LIST of articles the worker has been told
+twice. The path→slug conversion moved to `src/offline/pinned-slugs.ts` because there are now two callers
+and two inline copies of a parse whose failure mode is "nothing is cached and nobody finds out until a
+dead zone" is exactly the kind of duplication that drifts in one place only.
+
+**Option 2 — the badge reads the device.** `readCachedInfoSlugs` in `src/offline/field-cache.ts` opens
+the worker's route cache from the page and returns the slugs actually present.
+`OfflineArticleBadge` renders one of three states, and the decision itself lives in
+`offline-badge-state.ts` as a pure function — because the project's unit tests run in a `node`
+environment with no testing-library, so a rule inside a `useEffect` is reachable only from Playwright,
+and this rule is the one a comment cannot be trusted to hold.
+
+Pinning turned out to be **necessary but not sufficient**, and both halves needed stating. Not
+sufficient is the bug. Still necessary is less obvious: an unpinned article sitting in the cache is
+about to be dropped by `pruneUnpinned` — deliberately, because an article is usually unpinned because it
+is WRONG — so a cache hit there is a promise with a timer on it, and the honest answer is no badge.
+
+### A third state I had not planned for
+
+"Not saved yet — open once to keep it". The original four options all treated this as a binary, and it
+is not: a pinned-but-uncached article is the *common* morning state, and it is trivially fixable while
+there is still signal. Naming the remedy turns the residual race from a hidden defect into a visible,
+actionable one — which is why option 3 not fully closing the window stopped mattering.
+
+### Why the duplicated cache name is safe
+
+`readCachedInfoSlugs` needs the worker's cache NAME, and `public/sw.js` is a separate script with no
+module boundary to import across — so `turfops-route-v2` and `/today/info/` are duplicated by
+necessity. `service-worker-policy.test.ts` now asserts both against the real worker source, rebuilding
+the expected name from the source's own `VERSION` so a legitimate bump passes and a drift fails. Without
+that, a version bump in `sw.js` alone would make every read return nothing, every badge say "Not saved
+yet", and the screen would look like a working feature on an empty device — a lie in the *safe*
+direction, which is precisely why it would survive review.
+
+### Verified non-vacuously, four ways
+
+| Break | Result |
+|---|---|
+| Badge rule reverted to `isPinned ? 'cached' : 'none'` (the original bug) | 4 of 7 unit tests fail, including the exhaustive one |
+| The "unpinned but cached" rule dropped | 2 fail, including the exhaustive one |
+| `ROUTE_CACHE_NAME` drifted to `v1` | the drift guard fails, naming both values |
+| `INFO_PATH_PREFIX` drifted | 2 fail, including the round-trip through the real worker |
+
+**The e2e is a deliberate PAIR, and the old single test is why.** It loaded `/today/info` on a fresh
+context and expected two "Saved on this device" badges — it passed, and the articles were not on the
+device at all. Test and code agreed with each other and were wrong about the same thing. Now one test
+asserts the fresh-context state says "Not saved yet" and the other asserts it flips after the worker
+really caches. Run against the reintroduced bug, the first fails and **the second still passes** —
+which is the proof that one test could never have caught this.
 
 ## Notes
 
