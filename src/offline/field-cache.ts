@@ -37,6 +37,18 @@ function isSupported(): boolean {
  * `updateViaCache: 'none'` so the browser never serves a stale `sw.js` from its own HTTP cache — a
  * corrected caching POLICY has to be able to reach a device that is already carrying the old one,
  * and an HTTP-cached worker script is the classic way that fix silently does not ship.
+ *
+ * `/sw.js` SITS BEHIND THE PROXY, which is fine but worth knowing. `src/proxy.ts`'s matcher excludes
+ * `_next/static` and image extensions, not `.js`, so an UNAUTHENTICATED request for `/sw.js` gets a
+ * 307 to `/sign-in` — verified against the deployment. It never matters in practice because this
+ * function only ever runs from a rendered `/today`, so the request carries the session that just
+ * authorized that page, and the browser fetches a worker script with credentials by default.
+ *
+ * It WOULD matter if the worker were registered from a public page, or fetched without credentials:
+ * registration fails on an HTML redirect where a script was expected, and the catch below swallows
+ * that by design — so the symptom would be "offline simply does not work", with nothing logged.
+ * Registering only from the crew screen is what keeps that true (field-cache-registrar.tsx has a
+ * separate and stronger reason for the same placement).
  */
 export async function registerFieldCache(role: string): Promise<void> {
   if (!isSupported()) return
