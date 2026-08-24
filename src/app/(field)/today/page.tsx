@@ -17,7 +17,7 @@ import { StandingNotesPanel } from '@/components/shared/standing-notes-panel'
 import { EmptyState } from '@/components/ui/empty-state'
 import { LinkButton } from '@/components/ui/button'
 import { requirePermission } from '@/auth/guard'
-import { hasVisibleInfoArticles } from '@/db/queries/info'
+import { getPinnedInfoPaths, hasVisibleInfoArticles } from '@/db/queries/info'
 import { getTodayForCrew } from '@/db/queries/visits'
 
 // TODAY — the crew screen (TURF-007).
@@ -95,9 +95,14 @@ export default async function TodayPage() {
   // pictures; they cannot work one from an error page.
   // Both reads in parallel: the binder check is independent of the route, and serialising them would
   // add a round trip to the screen a crew opens fifteen times a day.
-  const [day, hasInfo] = await Promise.all([
+  const [day, hasInfo, pinnedPaths] = await Promise.all([
     getTodayForCrew({ role: auth.data.role, scope: auth.data.scope }),
     hasVisibleInfoArticles({ role: auth.data.role }),
+    // The binder articles the owner marked for a dead zone (Slice 3). Read here rather than on the
+    // binder page because THIS is the screen a crew has open at the shop with signal — the pinning has
+    // to happen before they lose it, and a crew who never opens the binder while online would
+    // otherwise arrive at a dead zone with nothing cached.
+    getPinnedInfoPaths({ role: auth.data.role }),
   ])
 
   const upcoming = day.route.filter((stop) => stop.sequence > day.sequence)
@@ -121,7 +126,14 @@ export default async function TodayPage() {
       {/* Installs the service worker so this screen can be reopened with the radio off, and tells it
           which viewer is on the device so a role change purges the route (TURF-027). Crew-only
           registration; see the component for why it is not in the root layout. */}
-      <FieldCacheRegistrar role={auth.data.role} />
+      <FieldCacheRegistrar
+        role={auth.data.role}
+        // SLUGS, not paths. `getPinnedInfoPaths` returns `/today/info/<slug>` because the worker
+        // caches by URL, but the worker rebuilds the path from its own prefix constant — so what
+        // crosses the wire is the identifier, and the worker owns the path shape. That is the same
+        // reason the query's own comment gives for not trusting a page-supplied path.
+        pinnedSlugs={pinnedPaths.map((path) => path.split('/').at(-1) ?? '').filter((slug) => slug !== '')}
+      />
 
       {/* The depth comes from the device outbox (TURF-013), which only a client island can read —
           this page renders on the server, where the queue is by definition invisible. */}

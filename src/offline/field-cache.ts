@@ -2,10 +2,13 @@
 //
 // Two messages, and the worker (`public/sw.js`) understands nothing else:
 //
-//   { type: 'turfops:viewer', role }  — who is signed in on this device now. Any CHANGE purges the
-//                                       route cache, including crew-A-to-crew-B.
-//   { type: 'turfops:purge' }         — delete everything cacheable that could hold data. Sent on
-//                                       sign-out.
+//   { type: 'turfops:viewer', role }   — who is signed in on this device now. Any CHANGE purges the
+//                                        route cache, including crew-A-to-crew-B.
+//   { type: 'turfops:pinned', slugs }  — which binder articles the crew may keep for a dead zone
+//                                        (Slice 3). The worker stores the list and prunes any cached
+//                                        article no longer on it.
+//   { type: 'turfops:purge' }          — delete everything cacheable that could hold data. Sent on
+//                                        sign-out.
 //
 // WHY THE ROLE IS PUSHED FROM THE PAGE RATHER THAN READ BY THE WORKER. A service worker cannot read
 // a session: it sees requests and responses, and inferring "this looks like an office user" from a
@@ -18,6 +21,7 @@
 // all, so the degraded state is "no offline boot", never "an office user's data on disk".
 
 const VIEWER_MESSAGE = 'turfops:viewer'
+const PINNED_MESSAGE = 'turfops:pinned'
 const PURGE_MESSAGE = 'turfops:purge'
 
 export const SERVICE_WORKER_URL = '/sw.js'
@@ -69,6 +73,33 @@ export async function announceViewer(role: string): Promise<void> {
     registration?.active?.postMessage({ type: VIEWER_MESSAGE, role })
   } catch {
     // Best effort. See the header note on failing closed.
+  }
+}
+
+/**
+ * Tells the worker which binder articles may be kept for offline reading (Slice 3).
+ *
+ * SENT AS SLUGS, AND THE WORKER STILL DECIDES. The server has already filtered to published,
+ * crew-visible, pinned rows (`getPinnedInfoPaths`), but the worker re-checks the viewer role and only
+ * stores documents whose slug is on this list — a page is not permitted to name a cacheable path. Two
+ * independent gates, same as the route document.
+ *
+ * SENT ON EVERY FIELD RENDER, not only when the list changes, for the reason `announceViewer` gives:
+ * the worker is the side that knows what it last heard, so the page's only job is to keep telling it
+ * the truth. That also means an UNPINNED article is dropped promptly — which matters, because an
+ * article is often unpinned precisely because it is wrong.
+ *
+ * The order matters and is the caller's responsibility: the viewer must be announced FIRST, because
+ * the worker refuses a pinned list from a non-crew viewer and a purge on viewer change would discard
+ * a list written before it.
+ */
+export async function announcePinnedArticles(slugs: readonly string[]): Promise<void> {
+  if (!isSupported()) return
+  try {
+    const registration = await navigator.serviceWorker.getRegistration(SERVICE_WORKER_SCOPE)
+    registration?.active?.postMessage({ type: PINNED_MESSAGE, slugs: [...slugs] })
+  } catch {
+    // Best effort. A dropped list means nothing new is pinned — the fail-closed direction.
   }
 }
 

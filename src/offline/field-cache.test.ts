@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { announceViewer, purgeFieldCache, registerFieldCache } from './field-cache'
+import {
+  announcePinnedArticles,
+  announceViewer,
+  purgeFieldCache,
+  registerFieldCache,
+} from './field-cache'
 
 // WHAT THESE PROVE, and it is deliberately not "a mock was called" (docs/standards.md § Testing).
 // The behaviour under test is the CONTRACT with the service worker plus the fail-closed rule, and
@@ -10,7 +15,7 @@ import { announceViewer, purgeFieldCache, registerFieldCache } from './field-cac
 // The worker itself (public/sw.js) is not exercised here — it needs a real CacheStorage and a real
 // registration, which is what the e2e spec provides. This file covers the page's side.
 
-type Message = { type: string; role?: string }
+type Message = { type: string; role?: string; slugs?: readonly string[] }
 
 function installServiceWorker(options: { active?: boolean } = {}) {
   const messages: Message[] = []
@@ -132,5 +137,60 @@ describe('purgeFieldCache', () => {
     installServiceWorker()
     vi.stubGlobal('caches', undefined)
     await expect(purgeFieldCache()).resolves.toBeUndefined()
+  })
+})
+
+describe('announcePinnedArticles (Slice 3)', () => {
+  it('sends the slugs the crew may keep for a dead zone', async () => {
+    const { messages } = installServiceWorker()
+    installCacheStorage([])
+
+    await announcePinnedArticles(['shop-lockdown', 'string-the-weed-eater'])
+
+    expect(messages).toEqual([
+      { type: 'turfops:pinned', slugs: ['shop-lockdown', 'string-the-weed-eater'] },
+    ])
+  })
+
+  it('sends an empty list rather than skipping the message', async () => {
+    // AN EMPTY LIST IS A REAL INSTRUCTION, not the absence of one: it tells the worker to prune
+    // everything it is holding. Skipping the message when nothing is pinned would leave a previously
+    // pinned article cached forever — and an article is often unpinned precisely because it is wrong.
+    const { messages } = installServiceWorker()
+    installCacheStorage([])
+
+    await announcePinnedArticles([])
+
+    expect(messages).toEqual([{ type: 'turfops:pinned', slugs: [] }])
+  })
+
+  it('copies the array, so the worker cannot be handed a live reference', async () => {
+    // `postMessage` structured-clones in a real browser, but the test double does not — and neither
+    // would a same-realm mock in any future test. Sending a copy means a caller mutating its own array
+    // afterwards cannot retroactively change what was announced.
+    const { messages } = installServiceWorker()
+    installCacheStorage([])
+    const slugs = ['a']
+
+    await announcePinnedArticles(slugs)
+    slugs.push('b')
+
+    expect(messages[0]?.slugs).toEqual(['a'])
+  })
+
+  it('does nothing on a browser without service workers', async () => {
+    // FAIL CLOSED, and here that means "nothing is pinned" rather than a thrown error taking the crew
+    // screen down. A tablet in private mode must still run the app.
+    vi.stubGlobal('navigator', {})
+    await expect(announcePinnedArticles(['shop-lockdown'])).resolves.toBeUndefined()
+  })
+
+  it('does nothing when there is no active worker to receive it', async () => {
+    const { messages } = installServiceWorker({ active: false })
+    installCacheStorage([])
+
+    await announcePinnedArticles(['shop-lockdown'])
+
+    expect(messages).toEqual([])
   })
 })

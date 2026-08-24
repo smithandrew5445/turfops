@@ -139,10 +139,30 @@ test.describe('the office board (populated)', () => {
     // page exists to carry. So the trigger is present on actionable rows and its contents are NOT
     // rendered open: the reason selects that live inside it must be hidden until asked for.
     const triggers = page.getByText('Reschedule or cancel')
-    // The seeded day has 5 scheduled stops plus 1 in_progress = 6 actionable rows. Completed and
-    // skipped stops are terminal and get no control at all, which is the same rule the property
-    // thread follows — an affordance whose only outcome is an error message is not an affordance.
-    await expect(triggers).toHaveCount(6)
+
+    // ONE CONTROL PER ACTIONABLE ROW, DERIVED FROM THE PAGE rather than hardcoded. Completed and
+    // skipped stops are terminal and get no control at all, which is the same rule the property thread
+    // follows — an affordance whose only outcome is an error message is not an affordance.
+    //
+    // This asserted a literal 6 and broke on a Monday. `TODAY` in the seed is clock-derived
+    // (`businessLocalDate()`), so the shape of the day's route legitimately changes with the weekday —
+    // on the day this was written 6 stops were actionable, and there are now 7. A literal here tests
+    // the calendar, not the board: the invariant that matters is that every non-terminal row has
+    // exactly one control and no terminal row has any.
+    // THE LABELS THE BOARD ACTUALLY RENDERS, from STATUS_LABEL in day-board-crews.tsx: an
+    // in_progress stop reads "On site", not "In progress". My first attempt at deriving this used the
+    // status NAMES and silently under-counted by exactly the one in-progress row — a derived count is
+    // only better than a literal if it derives the right thing.
+    const rows = page.getByRole('listitem')
+    const actionable = await rows.filter({ hasText: /Scheduled|On site/ }).count()
+    expect(actionable).toBeGreaterThan(0)
+    await expect(triggers).toHaveCount(actionable)
+
+    // The other half of the invariant, which the literal never checked: no terminal row carries one.
+    const terminal = rows.filter({ hasText: /Done|Skipped/ })
+    for (const row of await terminal.all()) {
+      await expect(row.getByText('Reschedule or cancel')).toHaveCount(0)
+    }
 
     // Closed. `toBeHidden` on the form inside, not on the summary, which is always visible.
     const anyReasonSelect = page.locator('select[name="reason"]').first()

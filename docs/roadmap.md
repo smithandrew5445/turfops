@@ -229,9 +229,53 @@ read receipts are the same unattributable consent-shaped record **ADR-0016** dec
 flags (we do not know who is holding the tablet, TURF-038), and comments belong to Slice 5, which owns
 read state and delivery.
 
-**Still to come:** offline pinning and the service-worker change (the `is_offline_pinned` column and
-the query exist; the worker does not know about them yet), images through the existing photo pipeline,
-and video with its own ADR. `info_article_images` ships as a table with no upload path.
+### Status as of 2026-08-24: increment 2 shipped — offline pinning
+
+**Built:** the service worker now caches pinned binder articles and the binder index for a crew
+viewer, prunes an article the moment it is unpinned, and the crew reader carries a "Saved on this
+device" badge so pinning has a visible effect before the dead zone rather than only in it.
+
+**Three decisions worth knowing:**
+
+1. **An allowlist of SLUGS, not a path pattern.** `/today/info/*` would have matched every article,
+   including an `audience: 'office'` draft about pricing. `getPinnedInfoPaths` already filters to
+   published, crew-visible, pinned rows — but the worker must not TRUST that, because a page is not
+   permitted to name a cacheable path. The app sends slugs; the worker holds the list, re-checks the
+   viewer role, and rebuilds the path from its own prefix constant. Same reasoning as the
+   single-literal `/today` rule, and the same fail-closed default: an unknown list caches nothing.
+2. **The binder INDEX is cached too, and it is load-bearing.** Without it the pinned articles are
+   provably on disk and functionally unreachable — a crew taps "Shop info", gets the offline
+   fallback, and never arrives at the document. That is the same trap the plain-`<a>` decision avoids
+   one layer up.
+3. **Unpinning DROPS the cached copy.** Not housekeeping: an article is usually unpinned because it is
+   *wrong* — a superseded lockout procedure, a torque spec that changed — so continuing to serve it
+   from disk means the tablet hands out instructions the shop has retracted. Same hazard as a stale
+   route, so the list is reconciled on every announcement rather than only added to.
+
+**Two honest limits, both stated rather than smoothed over.**
+
+The worker caches on first visit while online, so a pinned article the crew has never opened is not on
+disk yet. The badge says "Saved on this device", never "always available".
+
+And three asynchronous things must line up before an article can be cached: the worker controlling the
+page, the viewer role announced, and the slug list announced. Each is a `postMessage` to a worker the
+browser may have let go idle, so a crew who opens the app and taps straight through can have that one
+fetch refused — the worker will not cache a slug it has not been told about, and it has no reason to
+fetch the document again. Found as an e2e failure that appeared only under full-suite load, and I
+misdiagnosed it twice before instrumenting it. The practical exposure is small — the crew opens the app
+at the shop and the list lands long before they reach a dead zone — but the badge currently promises
+more than the device holds, which is the part that matters. Filed as **TURF-047**.
+
+**Testing note worth keeping.** `public/sw.js` had no test at all before this — the one file where a
+mistake is both invisible and durable, and whose own header says the caching policy *is* business
+logic. It now has 23, run against the real shipped source in a sandbox. The e2e also needed
+correcting: `page.route().abort()` does not work for these assertions because the worker intercepts a
+navigation *before* Playwright's network layer, so the first version passed with pinning entirely
+disabled. `context.setOffline` alone is the honest switch, verified by disabling the pinning branch
+and watching the article return 503.
+
+**Still to come:** images through the existing photo pipeline, and video with its own ADR.
+`info_article_images` ships as a table with no upload path.
 
 ## Slice 4 — Manual trip and arrival logging
 

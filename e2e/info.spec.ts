@@ -183,3 +183,138 @@ test.describe('crew binder', () => {
     }
   })
 })
+
+test.describe('the binder in a dead zone (Slice 3 — offline pinning)', () => {
+  // Crew-only: pinning exists for the tablet, and the mobile project carries the crew session.
+  test.skip(
+    ({ viewport }) => (viewport?.width ?? 0) >= 1000,
+    'offline pinning is a crew-tablet behaviour; field-mobile holds the crew session',
+  )
+
+  // Serial: these share a service-worker registration and a CacheStorage, both per-context.
+  test.describe.configure({ mode: 'serial' })
+
+  // ---------------------------------------------------------------------------------------------
+  // HOW THE RADIO IS KILLED HERE, AND WHY IT DIFFERS FROM offline-queue.spec.ts
+  //
+  // That spec uses `page.route(...).abort()` because it needs the HMR websocket alive to hydrate an
+  // INTERACTIVE screen. This spec asserts on DOCUMENTS, which need no hydration, and for documents
+  // `page.route` is the wrong tool: the service worker intercepts a navigation BEFORE it reaches
+  // Playwright's network layer, so the abort route never fires at all.
+  //
+  // I got this wrong first and the tests passed for it. Instrumented, `route aborts: 0` — every
+  // navigation was answered by the worker from cache while the network was, as far as Playwright was
+  // concerned, untouched. Combined with an assertion that only checked for a level-1 heading, the
+  // suite passed with pinning entirely disabled, because the worker's own offline fallback is an h1
+  // saying "No connection".
+  //
+  // `context.setOffline(true)` alone is the honest switch for this spec: verified by disabling the
+  // pinning branch and watching the article return 503 with the fallback body, which is exactly the
+  // failure these tests must be able to see.
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Waits until the worker controls the page AND has been told which articles are pinned.
+   *
+   * The second wait is the one specific to this increment: the pinned list is announced from
+   * `/today`, after the viewer role, so a test that went offline before the message landed would
+   * fail for a race rather than for the behaviour.
+   */
+  async function waitForPinnedCache(page: import('@playwright/test').Page): Promise<void> {
+    // THE PRECONDITION IS A LOOP, NOT A SEQUENCE, and that is the correction worth recording.
+    //
+    // My first version was: load /today, reload once, visit the article, wait for the cache entry.
+    // It passed in isolation and on a single-file run, and failed inside the full 226-test suite —
+    // twice, including after a fix aimed at the wrong cause. What is actually going on is that THREE
+    // asynchronous things have to line up before an article can be cached: the worker has to be
+    // controlling the page, it has to have been told the viewer is crew, and it has to have been told
+    // the slug list. Each is a postMessage to a worker the browser may have let go idle, and a fixed
+    // number of reloads is a bet on how long that takes on a machine that is also running 225 other
+    // tests.
+    //
+    // So this drives the app the way a crew does — open the route, open the binder, open the article —
+    // and repeats until the worker actually holds what it needs, checking the worker's OWN state
+    // rather than a proxy for it. Bounded, so a genuine failure still fails rather than hanging.
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await page.goto('/today')
+      await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, {
+        timeout: 20_000,
+      })
+
+      // Visiting these ONLINE first is not a test convenience — it is the feature's real limit. The
+      // worker caches on first fetch and cannot conjure a document it has never seen, which is why the
+      // badge says "Saved on this device" rather than "always available".
+      await page.goto('/today/info')
+      await page.goto(`/today/info/${LOCKDOWN}`)
+
+      const ready = await page.evaluate(async (slug) => {
+        const names = await caches.keys()
+        const route = names.find((name) => name.startsWith('turfops-route-'))
+        if (!route) return false
+        const cache = await caches.open(route)
+        const index = await cache.match('/today/info')
+        const article = await cache.match(`/today/info/${slug}`)
+        return index !== undefined && article !== undefined
+      }, LOCKDOWN)
+
+      if (ready) return
+    }
+
+    throw new Error(
+      'The worker never cached the binder index and the pinned article after five passes. That is a ' +
+        'real failure of the pinning path, not a slow machine.',
+    )
+  }
+
+  test('a PINNED article is readable with the radio off', async ({ page, context }) => {
+    // THE POINT OF THE INCREMENT. A crew at the back of a property with no signal can still read the
+    // shop's own procedure — which is exactly where the binder is least reachable and most needed.
+    await waitForPinnedCache(page)
+
+    await context.setOffline(true)
+
+    await page.goto(`/today/info/${LOCKDOWN}`)
+
+    // THE ARTICLE'S OWN TITLE, not merely "an h1 rendered". My first version asserted a level-1
+    // heading and the absence of a string that does not appear anywhere — and it PASSED with pinning
+    // disabled, because the worker's offline fallback is itself an h1 saying "No connection". A test
+    // that cannot fail proves nothing, so this asserts the content that only the real document has.
+    await expect(page.getByRole('heading', { name: /End of day shop lockdown/i })).toBeVisible({
+      timeout: 10_000,
+    })
+    const visible = await page.locator('body').innerText()
+    expect(visible).not.toMatch(/No connection/)
+    // And the body text, so a cached shell with no article in it would still fail.
+    expect(visible.length).toBeGreaterThan(200)
+  })
+
+  test('the binder INDEX is readable offline, so a pinned article can be reached', async ({
+    page,
+    context,
+  }) => {
+    // Without the index the articles are provably cached and functionally unreachable: a crew taps
+    // "Shop info", gets the fallback, and never arrives at the document sitting on disk.
+    await waitForPinnedCache(page)
+
+    await context.setOffline(true)
+
+    await page.goto('/today/info')
+
+    await expect(page.getByRole('heading', { name: 'Shop info' })).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByRole('link', { name: /End of day shop lockdown/ })).toBeVisible()
+    // The fallback would satisfy neither of the above, but assert its absence explicitly so the
+    // failure message says which document was served rather than which element was missing.
+    expect(await page.locator('body').innerText()).not.toMatch(/No connection/)
+  })
+
+  test('the badge tells the crew which articles they can still read', async ({ page }) => {
+    // Pinning with no visible marker is a setting whose effect only appears at the moment it matters —
+    // and a crew who does not know which procedures survive a dead zone has to find out by losing
+    // signal and trying. Both seeded articles are pinned, so both carry it.
+    await page.goto('/today/info')
+
+    const badges = page.getByText('Saved on this device')
+    await expect(badges.first()).toBeVisible()
+    expect(await badges.count()).toBeGreaterThanOrEqual(2)
+  })
+})

@@ -1,4 +1,4 @@
-import { BookOpen, LockKeyhole } from 'lucide-react'
+import { BookOpen, LockKeyhole, WifiOff } from 'lucide-react'
 import type { Metadata } from 'next'
 
 import { requirePermission } from '@/auth/guard'
@@ -117,6 +117,26 @@ export default async function FieldInfoIndexPage() {
                       {article.summary === null ? null : (
                         <span className="mt-0.5 text-sm text-ink-muted">{article.summary}</span>
                       )}
+                      {/* WHICH ONES WORK IN A DEAD ZONE (Slice 3). Without this, pinning is a setting
+                          with no visible effect until the moment it matters — and a crew who does not
+                          know which procedures they can still read at the back of a property has to
+                          find out by losing signal and trying.
+
+                          "Saved on this device" is the same wording the action bar uses for a queued
+                          write, and deliberately: it is a true claim about STORAGE, not a promise
+                          about the network, and the crew has already learned what it means.
+
+                          HONEST ABOUT ITS LIMIT. It says saved, not "always available" — the worker
+                          caches on first visit while online, so a pinned article the crew has never
+                          opened is not on disk yet. Claiming otherwise would be the "provably cached,
+                          functionally useless" failure this file's header note is about, one level up.
+                          The office-side copy in the author form carries the same caveat. */}
+                      {article.isOfflinePinned ? (
+                        <span className="mt-1.5 inline-flex items-center gap-1.5 self-start rounded-sm border border-accent/40 bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent-ink">
+                          <WifiOff aria-hidden="true" className="size-3.5" />
+                          Saved on this device
+                        </span>
+                      ) : null}
                     </a>
                   </li>
                 ))}
