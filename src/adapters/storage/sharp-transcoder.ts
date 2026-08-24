@@ -2,9 +2,8 @@ import 'server-only'
 
 import { err, ok, type Result } from '@/lib/result'
 import {
-  JPEG_QUALITY,
+  EVIDENCE_PROFILE,
   MAX_INPUT_PIXELS,
-  MAX_LONG_EDGE_PX,
   OUTPUT_CONTENT_TYPE,
   TRANSCODE_ERROR_CODES,
   type ImageTranscoder,
@@ -90,6 +89,9 @@ export function createSharpTranscoder(): ImageTranscoder {
     },
 
     async transcode(input: TranscodeInput): Promise<Result<TranscodedImage>> {
+      // Defaulted here rather than at every call site, so an existing caller that never heard of
+      // profiles keeps the evidence envelope it was written against (TURF-049).
+      const profile = input.profile ?? EVIDENCE_PROFILE
       const loaded = await loadSharp()
       if (!loaded.ok) return loaded
       const sharp = loaded.data
@@ -127,7 +129,12 @@ export function createSharpTranscoder(): ImageTranscoder {
         const output = await pipeline
           // `withoutEnlargement`: a small photo is left at its own size rather than upscaled,
           // which would add bytes and no information.
-          .resize({ width: MAX_LONG_EDGE_PX, height: MAX_LONG_EDGE_PX, fit: 'inside', withoutEnlargement: true })
+          .resize({
+            width: profile.maxLongEdgePx,
+            height: profile.maxLongEdgePx,
+            fit: 'inside',
+            withoutEnlargement: true,
+          })
           // ROTATE BEFORE STRIPPING METADATA. A phone writes the photo in sensor orientation
           // and records "turn this 90°" in the EXIF Orientation tag. Strip the tag without
           // baking the rotation in and every portrait photo is stored sideways forever. Calling
@@ -135,7 +142,7 @@ export function createSharpTranscoder(): ImageTranscoder {
           // upright image survives the metadata we are required to discard.
           .rotate()
           .jpeg({
-            quality: JPEG_QUALITY,
+            quality: profile.quality,
             // Progressive: the first scan renders early over a truck's cell connection.
             progressive: true,
             mozjpeg: true,

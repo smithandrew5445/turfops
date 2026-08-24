@@ -253,6 +253,21 @@ export const infoArticleImages = pgTable(
     byteSize: integer('byte_size').notNull(),
 
     /**
+     * INTRINSIC PIXEL DIMENSIONS, and they are not decoration (TURF-049).
+     *
+     * Without them the renderer cannot reserve space, so every image pops the text down as it arrives.
+     * On a truck's connection that means a crew reading step 2 has it yanked out from under their thumb
+     * when the step-1 diagram loads — mis-taps on a screen whose whole design brief is gloves and
+     * sunlight. `next/image` and a bare `<img width height>` both need these to avoid it.
+     *
+     * NOT NULLABLE, because the transcoder already returns them on every successful upload — there is
+     * no path that legitimately produces an image without knowing its size, so a nullable column would
+     * only ever hold a bug. `photos` lacks these and should probably grow them too; out of scope here.
+     */
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+
+    /**
      * NOT NULLABLE, unlike `photos.caption`.
      *
      * An instructional diagram is the one case where the image IS the content, so a missing
@@ -274,6 +289,9 @@ export const infoArticleImages = pgTable(
     // invariants, and a divergence would mean one path accepts bytes the other rejects.
     check('info_article_images_storage_key_not_blank', sql`length(btrim(${t.storageKey})) > 0`),
     check('info_article_images_byte_size_positive', sql`${t.byteSize} > 0`),
+    // A zero or negative dimension is not a small image, it is a failed decode that got stored.
+    check('info_article_images_width_positive', sql`${t.width} > 0`),
+    check('info_article_images_height_positive', sql`${t.height} > 0`),
     check('info_article_images_content_type_is_image', sql`${t.contentType} like 'image/%'`),
 
     // `not null` alone permits '', which is exactly what a form posts when the author skips the

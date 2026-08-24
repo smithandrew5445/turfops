@@ -113,3 +113,41 @@ export function buildVisitPhotoKey(input: {
   const day = input.takenAt.toISOString().slice(0, 10)
   return { ok: true, data: `visits/${day}/${input.visitId}/${input.randomId}.${extension}` }
 }
+
+/**
+ * Build a server-generated object key for a binder article image (TURF-049).
+ *
+ * A SIBLING RATHER THAN A PARAMETER ON `buildVisitPhotoKey`, because the two layouts differ on
+ * purpose and the difference is the interesting part:
+ *
+ * **No date prefix.** A visit photo is keyed `visits/<day>/...` specifically so a season's photos can
+ * be lifecycle-expired as one prefix. An article image has no season — it lives exactly as long as the
+ * article does, and `info_article_images.article_id` cascades on delete, so the row and the object share
+ * a lifetime already. A date here would imply a retention story that does not exist and would scatter
+ * one article's images across as many prefixes as the days someone happened to edit it.
+ *
+ * **Keyed by article**, so every image for one procedure sits under one prefix. That is what makes
+ * cleanup on article delete a prefix operation rather than a row-by-row walk.
+ *
+ * The uploaded filename is discarded entirely, same rule as the photo path (docs/standards.md
+ * § Security: server-generated filenames only) — it is attacker-controlled text carrying nothing we
+ * need. `randomId` is injected so key generation is deterministic in a test.
+ */
+export function buildInfoImageKey(input: {
+  articleId: string
+  contentType: string
+  randomId: string
+}): Result<string> {
+  const extension = SAFE_EXTENSIONS[input.contentType]
+  if (extension === undefined) {
+    return {
+      ok: false,
+      error: {
+        code: STORAGE_ERROR_CODES.invalidObject,
+        message: 'That file type is not a supported image.',
+      },
+    }
+  }
+
+  return { ok: true, data: `info/${input.articleId}/${input.randomId}.${extension}` }
+}

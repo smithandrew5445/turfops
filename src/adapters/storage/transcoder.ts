@@ -52,6 +52,27 @@ export type TranscodeInput = {
   /** The SNIFFED type, never the declared one. Passed in so the transcoder does not repeat
    *  the security decision that was already made — and cannot disagree with it. */
   sourceType: SniffedImageType
+  /**
+   * The output envelope. Defaults to `EVIDENCE_PROFILE` when omitted, so every existing caller keeps
+   * the behaviour it was written against.
+   *
+   * A PARAMETER RATHER THAN A SECOND TRANSCODER (TURF-049). The security properties — decode to a
+   * pixel buffer, write new bytes, no metadata copied, bomb cap before decode — are identical for
+   * every caller and must never fork. Only the size and quality differ, so only the size and quality
+   * are configurable. A second implementation would be a second place for § 4.4 to be got wrong.
+   */
+  profile?: TranscodeProfile
+}
+
+/**
+ * How large and how compressed the output should be.
+ *
+ * `maxInputPixels` is deliberately NOT here: the decompression-bomb cap is a security control, not an
+ * output preference, and letting a caller raise it would make it a suggestion.
+ */
+export type TranscodeProfile = {
+  readonly maxLongEdgePx: number
+  readonly quality: number
 }
 
 export type TranscodedImage = {
@@ -117,3 +138,35 @@ export const OUTPUT_CONTENT_TYPE = 'image/jpeg' as const
  * bomb.
  */
 export const MAX_INPUT_PIXELS = 40_000_000
+
+/**
+ * The default envelope: a visit photo, which is evidence. `MAX_LONG_EDGE_PX` and `JPEG_QUALITY` above
+ * are its values, and the reasoning for each is theirs.
+ */
+export const EVIDENCE_PROFILE: TranscodeProfile = {
+  maxLongEdgePx: MAX_LONG_EDGE_PX,
+  quality: JPEG_QUALITY,
+}
+
+/**
+ * The envelope for a binder article image (TURF-049). Smaller, because the job is different.
+ *
+ * 1280px, not 2048. The evidence profile is sized so a dispute can be settled by zooming in on
+ * granules of salt on concrete. A binder image answers "which of these two similar-looking bolts",
+ * renders at content width on a tablet, and is explicitly NOT zoomable — `field-scout`'s rule is that
+ * an image a gloved crew must pinch to read is a failed image, so the fix is better authoring, not
+ * more pixels. 1280px is still two to three times the width it is displayed at.
+ *
+ * WHY THIS MATTERS BEYOND STORAGE COST: article images are separate requests from the article
+ * document. Four evidence-sized images is ~2MB on one procedure; at this profile it is ~600KB. On a
+ * truck's connection that is the difference between a procedure that loads and one a crew gives up on.
+ *
+ * Quality 82, slightly HIGHER than evidence's 78, which looks backwards and is not. Much of this
+ * corpus is a photo of a printed diagram or a screenshot — high-contrast edges and small text, where
+ * JPEG ringing is most visible. Spending the quality here costs little at 1280px and buys legibility
+ * on exactly the content that needs it.
+ */
+export const BINDER_PROFILE: TranscodeProfile = {
+  maxLongEdgePx: 1280,
+  quality: 82,
+}
