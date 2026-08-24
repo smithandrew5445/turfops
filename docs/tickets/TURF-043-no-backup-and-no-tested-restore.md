@@ -1,9 +1,9 @@
 # TURF-043: there is no backup, and no tested restore
 
 Slice: cross-cutting — reliability. **Blocks the business instance going live.**
-Status: in progress — scripts done and a restore verified 2026-08-23. **The remaining items all need
-an action on the owner's accounts rather than code**, and one answer was CORRECTED on 2026-08-24: R2
-has no object versioning, so a bucket lock is the control. See § Where this stands.
+Status: in progress — scripts done, a restore verified 2026-08-23, photo deletion protection enabled
+and CLI-verified 2026-08-24. **What remains needs a VPS that does not exist yet**: nothing is
+scheduled, and no restore has run against the business database. See § Where this stands.
 Size: M
 
 ## Why
@@ -41,7 +41,7 @@ What makes it worth doing properly rather than with a cron one-liner:
 - [x] R2 objects included in the backup story, or their absence explicitly justified in writing
       (versioning on the bucket may be the right answer — if so, say so and say how it is verified)
       — **decision written, then CORRECTED: R2 has no object versioning. A bucket lock is the real
-      control. The dashboard action itself is not done, see below**
+      control, and it is now enabled and CLI-verified**
 - [x] A **restore script** that targets a scratch database and refuses `turfops` and `turfops_demo`
       by name, reusing the TURF-034 guard rather than a new one
 - [x] The restore is **actually run and verified**: row counts per table match, and at least one
@@ -127,15 +127,20 @@ and prints the remedy, because pg_dump's own message names two version numbers a
    Two caveats now recorded in the doc: a locked bucket cannot be emptied while rules exist, and lock
    rules override lifecycle deletion rules.
 
-   Until it is enabled, **the photographic half of the liability record has no deletion protection** —
-   and a restored database whose photos are gone looks complete, which is worse than obviously broken.
+   **CLOSED 2026-08-24.** The lock is enabled and verified from the CLI — `liability-photos-retention`,
+   all prefixes, after 120 days — using a second, Read-scope Cloudflare management token kept out of
+   the app's environment entirely. Output recorded in `docs/backup-and-restore.md`. So this criterion
+   is now satisfied *with* the verification the ticket asked for, which is what the first attempt
+   lacked.
 2. **Nothing is scheduled.** The crontab for both the nightly dump and the *weekly restore check* is
    written in the doc. There is no VPS to install it on, and the phase-1 demo database is disposable
    by construction (TURF-036), so there is nothing on the deployment worth backing up yet.
 3. **No restore has been verified against the business database**, only against the demo.
-4. **No Cloudflare management API token exists**, so the bucket lock can be confirmed only by looking
-   at the dashboard. `npx wrangler r2 bucket lock list turfops-photos` is the check; the `cfat` bucket
-   token cannot read bucket configuration.
+4. ~~No Cloudflare management API token exists.~~ **CLOSED 2026-08-24** — a Read-scope token exists in
+   `.env.admin` and `npx wrangler r2 bucket lock list turfops-photos` now runs. Read, not Edit,
+   deliberately: the credential that verifies the deletion protection should not be able to remove it.
+   One follow-up remains — the token value was disclosed in a working transcript on creation day and
+   needs rolling.
 
 These are listed as open rather than folded into a "done" because a backup document that overstates
 its coverage is the specific failure this ticket exists to prevent.

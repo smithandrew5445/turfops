@@ -159,15 +159,34 @@ CLOUDFLARE_API_TOKEN=<a token with R2 admin scope> \
   npx wrangler r2 bucket lock list turfops-photos
 ```
 
-which needs a **management** token — the `cfat` bucket token cannot read bucket configuration. Until
-such a token exists, the lock is verifiable only in the dashboard.
+which needs a **management** token — the `cfat` bucket token cannot read bucket configuration.
 
-> **OPEN, and deliberately not marked done:** adding the bucket lock is a Cloudflare dashboard action
-> on the owner's account. It is the one acceptance criterion of TURF-043 that code cannot satisfy.
-> Until it is done and recorded below, the photographic half of the liability record has **no**
-> deletion protection. Called out here rather than quietly deferred, because a backup document that
-> overstates its coverage is the specific thing this ticket exists to prevent — and this section
-> having named a nonexistent feature for a day is exactly that failure in miniature.
+### DONE and verified, 2026-08-24
+
+The lock is enabled, and this is the command's own output rather than a report of it:
+
+```
+Listing lock rules for bucket 'turfops-photos'...
+name:       liability-photos-retention
+enabled:    Yes
+prefix:     (all prefixes)
+condition:  after 120 days
+```
+
+**The management token is a SECOND, separate credential and must stay that way.** It lives in
+`.env.admin` (gitignored via `.env.*`, mode 600) as `CLOUDFLARE_API_TOKEN`, with **Read** on Workers
+R2 Storage and nothing else — Read is sufficient to list lock rules, so the verification path needs no
+authority to change them. It is **never loaded into the Next process**: the app's `cfat` token is
+object-scoped on one bucket, and an account-scoped credential in a web server's environment is a much
+larger blast radius than anything the app needs.
+
+Read scope has a real consequence worth stating: this token can *confirm* the lock and cannot
+*restore* it. If the rule is ever removed, re-adding it is a dashboard action again. That is the
+correct trade — the credential that runs in automation should not be able to remove the deletion
+protection it exists to check.
+
+The value was disclosed in a working transcript on the day it was created and should be rolled
+(API Tokens → ⋯ → Roll, which reissues without rebuilding the permissions).
 
 ## Retention: 120 days
 
@@ -200,9 +219,12 @@ goes in when the business instance does; see the checklist below.
 
 ## Before the business instance goes live
 
-- [ ] R2 **bucket lock** on `turfops-photos` — 120-day retention, no prefix — enabled and recorded below
-- [ ] A Cloudflare **management** API token exists, so the lock is verifiable from the CLI rather than
-      only in the dashboard (`wrangler r2 bucket lock list`). The `cfat` bucket token cannot read it
+- [x] R2 **bucket lock** on `turfops-photos` — 120-day retention, no prefix — **enabled and verified
+      2026-08-24**, output recorded above
+- [x] A Cloudflare **management** API token exists, so the lock is verifiable from the CLI rather than
+      only in the dashboard (`wrangler r2 bucket lock list`). The `cfat` bucket token cannot read it —
+      **done: Read-scope token in `.env.admin`, never loaded by the app**
+- [ ] The disclosed management token is **rolled** (it appeared in a working transcript on creation day)
 - [ ] Crontab installed for both the dump and the weekly restore check
 - [ ] One restore verified against the **business** database, not only the demo
 - [ ] Restore time measured on the VPS — 11s against a 402-row demo says nothing about a season of
