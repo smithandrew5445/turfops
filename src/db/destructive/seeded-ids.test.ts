@@ -26,12 +26,18 @@ const NOT_PURGEABLE: Readonly<Record<string, string>> = {
   sessions: 'pruned by expiry, not by seeded id',
   verifications: 'swept by Better Auth itself',
   rate_limits: 'transient counters; deleting them would reset the sign-in throttle',
-  // Slice 3. The seed writes no article images yet, and `purgeStrangers` refuses an empty seeded-id
-  // list because `not in ()` deletes every row — so listing this in PURGE_ORDER would throw and take
-  // the whole reset with it. It cascades from `info_articles`, so a visitor's image on a visitor's
-  // article is already removed. **Move it to PURGE_ORDER when the upload path ships and the seed owns
-  // at least one image**; until then an image attached to a SEEDED article would survive a reset.
-  info_article_images: 'cascades from info_articles; seed owns none, and an empty id list is refused',
+  // Slice 3, and RESOLVED as of TURF-049 — but still exempt from PURGE_ORDER, for a reason that has
+  // changed. The upload path now ships, and the gap this note used to warn about (an image on a SEEDED
+  // article surviving a reset) was real: testing the upload left four such rows behind while
+  // `db:reset-demo` reported success. It is now purged by `resetDemoDatabase` directly, with NO
+  // keep-list, because the seed still writes no images — so every row present is a visitor's.
+  //
+  // It stays out of PURGE_ORDER because `purgeStrangers` refuses an empty seeded-id list, correctly:
+  // there, an empty list means the seed module failed to load. Deleting everything is right here and
+  // wrong there, so it is a separate statement rather than a special case inside that guard.
+  // **Move it INTO PURGE_ORDER if the seed ever owns an image**, at which point a keep-list becomes
+  // meaningful again.
+  info_article_images: 'purged wholesale by resetDemoDatabase; seed owns none, so there is no keep-list',
 }
 
 /**

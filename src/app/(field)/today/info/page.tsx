@@ -159,6 +159,7 @@ export default async function FieldInfoIndexPage() {
                       <OfflineArticleBadge
                         slug={article.slug}
                         isPinned={article.isOfflinePinned}
+                        hasImages={article.hasImages}
                       />
                     </a>
                   </li>

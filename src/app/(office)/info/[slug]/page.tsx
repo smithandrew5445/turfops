@@ -4,13 +4,15 @@ import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 
 import { requirePermission } from '@/auth/guard'
+import { ArticleImagesEditor } from '@/components/office/article-images-editor'
+import { ArticleImage } from '@/components/shared/article-image'
 import { InfoBody } from '@/components/shared/info-body'
 import { InfoPublishControls } from '@/components/office/info-publish-controls'
 import { Badge } from '@/components/ui/badge'
 import { EmptyState } from '@/components/ui/empty-state'
 import { LinkButton } from '@/components/ui/button'
 import { brand } from '@/config/brand'
-import { getInfoArticle } from '@/db/queries/info'
+import { getArticleImages, getInfoArticle } from '@/db/queries/info'
 import { can } from '@/lib/auth'
 import { INFO_AUDIENCE_LABEL } from '@/actions/info.schema'
 
@@ -64,6 +66,11 @@ export default async function OfficeInfoArticlePage({
 
   const article = await getInfoArticle(slug, { role: auth.data.role })
   if (article === null) notFound()
+
+  // Keyed by the `sort_order` an `[image:N]` reference names. Read after the article because it needs
+  // the id, and a viewer who cannot see the article must not cause a second query about its contents.
+  const images = await getArticleImages(article.id, { role: auth.data.role })
+  const imageBySortOrder = new Map(images.map((image) => [image.sortOrder, image]))
 
   const canWrite = can(auth.data.role, 'info:write')
 
@@ -124,7 +131,29 @@ export default async function OfficeInfoArticlePage({
 
       {/* Office density. The SAME renderer the crew tablet uses, so a procedure cannot read one way
           here and another way in the truck — the argument StandingNotesPanel already won. */}
-      <InfoBody body={article.body} density="office" className="mt-2" />
+      <InfoBody
+        body={article.body}
+        density="office"
+        className="mt-2"
+        imageFor={(sortOrder) => {
+          const image = imageBySortOrder.get(sortOrder)
+          if (image === undefined) return null
+          return (
+            <ArticleImage
+              src={image.src}
+              altText={image.altText}
+              width={image.width}
+              height={image.height}
+              density="office"
+            />
+          )
+        }}
+      />
+
+      {/* AUTHORING, BEHIND `info:write` (TURF-049). Only the author sees the editor; a read-only office
+          viewer sees the images in the body above and no controls. A client island because it reads a
+          `File` off a file input, which has no server equivalent. */}
+      {canWrite ? <ArticleImagesEditor articleId={article.id} images={images} /> : null}
 
       {article.status === 'draft' ? (
         <p className="mt-8 max-w-prose rounded-md border border-hairline bg-sunken px-4 py-3 text-sm text-ink-muted">

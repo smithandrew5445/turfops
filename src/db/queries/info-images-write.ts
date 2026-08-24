@@ -146,8 +146,14 @@ export async function insertArticleImage(
       })
     }
 
+    // ONE-BASED, NOT ZERO-BASED, and this is a real bug avoided rather than a preference. The author
+    // references an image from the body as `[image:N]`, and `parse-body.ts` resolves N against
+    // `sort_order` directly — so a first image at 0 would mean the natural `[image:1]` silently
+    // rendered the SECOND image, and `[image:1]` on a single-image article rendered nothing at all.
+    // The parser's own tests use `[image:1]` and `[image:2]` as the obvious examples, which is the
+    // convention this has to agree with.
     const nextSortOrder =
-      existing.length === 0 ? 0 : Math.max(...existing.map((row) => row.sortOrder)) + 1
+      existing.length === 0 ? 1 : Math.max(...existing.map((row) => row.sortOrder)) + 1
 
     const inserted = await tx
       .insert(infoArticleImages)

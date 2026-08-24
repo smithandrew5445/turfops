@@ -45,6 +45,9 @@ export type InfoArticleSummary = {
   readonly status: InfoArticleStatus
   /** True when this article is saved to crew tablets — office-facing information. */
   readonly isOfflinePinned: boolean
+  /** Whether the article carries any images. The crew index's offline badge narrows its claim when it
+   *  does, because images are network-only for now (TURF-049). */
+  readonly hasImages: boolean
   readonly audience: 'all' | 'crew' | 'office'
 }
 
@@ -118,6 +121,14 @@ export async function getInfoIndex(viewer: Viewer): Promise<readonly InfoCategor
       isOfflinePinned: infoArticles.isOfflinePinned,
       audience: infoArticles.audience,
       articleSort: infoArticles.sortOrder,
+      // WHETHER THIS ARTICLE CARRIES IMAGES (TURF-049), so the crew index's offline badge can narrow
+      // its claim. A correlated EXISTS rather than a join or a second query: a join would multiply the
+      // article rows by their images and need de-duplicating, and the badge needs a boolean rather than
+      // a count.
+      hasImages: sql<boolean>`exists (
+        select 1 from ${infoArticleImages}
+        where ${infoArticleImages.articleId} = ${infoArticles.id}
+      )`,
     })
     .from(infoCategories)
     // LEFT JOIN so a category with no visible articles still comes back as a row with nulls. An inner
@@ -159,6 +170,7 @@ export async function getInfoIndex(viewer: Viewer): Promise<readonly InfoCategor
       summary: row.summary,
       status: row.status as InfoArticleStatus,
       isOfflinePinned: row.isOfflinePinned ?? false,
+      hasImages: row.hasImages ?? false,
       audience: row.audience as 'all' | 'crew' | 'office',
     })
   }
@@ -449,7 +461,18 @@ export async function getArticleImageForRead(
 export async function getArticleImages(
   articleId: string,
   viewer: Viewer,
-): Promise<readonly { id: string; src: string; altText: string; width: number; height: number }[]> {
+): Promise<
+  readonly {
+    id: string
+    src: string
+    altText: string
+    width: number
+    height: number
+    /** The number an `[image:N]` reference in the body names. See `insertArticleImage` for why it is
+     *  one-based. */
+    sortOrder: number
+  }[]
+> {
   if (!can(viewer.role, 'info:read')) return []
 
   const rows = await db
@@ -458,6 +481,7 @@ export async function getArticleImages(
       altText: infoArticleImages.altText,
       width: infoArticleImages.width,
       height: infoArticleImages.height,
+      sortOrder: infoArticleImages.sortOrder,
     })
     .from(infoArticleImages)
     .innerJoin(infoArticles, eq(infoArticles.id, infoArticleImages.articleId))
@@ -479,5 +503,6 @@ export async function getArticleImages(
     altText: row.altText,
     width: row.width,
     height: row.height,
+    sortOrder: row.sortOrder,
   }))
 }

@@ -5,7 +5,7 @@ import type { db } from '@/db/client'
 import { crews } from '@/db/schema/crews'
 import { customers } from '@/db/schema/customers'
 import { crewEquipmentAssignments, equipment } from '@/db/schema/equipment'
-import { infoArticles, infoCategories } from '@/db/schema/info'
+import { infoArticleImages, infoArticles, infoCategories } from '@/db/schema/info'
 import { photos } from '@/db/schema/photos'
 import { properties } from '@/db/schema/properties'
 import { visitCrewAssists, visitStatusEvents, visits } from '@/db/schema/visits'
@@ -84,6 +84,40 @@ export async function resetDemoDatabase(writer: Writer): Promise<ResetReport> {
     const rows = await purgeStrangers(writer, target.name, target.table, target.seededIds)
     purged.push({ table: target.name, rows })
   }
+
+  // ARTICLE IMAGES: EVERY ROW IS A VISITOR'S, so this is a purge with no keep-list (TURF-049).
+  //
+  // Deliberately NOT in `PURGE_ORDER`, and not a `purgeStrangers` call. That function's whole shape is
+  // "delete what is not in the seeded id list", and it REFUSES an empty list — correctly, because an
+  // empty list there means the seed module failed to load rather than that the table is legitimately
+  // seed-free. Passing one would either throw or, if that guard were ever relaxed, delete everything
+  // for the wrong reason.
+  //
+  // Here deleting everything IS the correct behaviour, and the difference is that it is stated rather
+  // than emergent: the seed writes no article images, so any row present was added through the demo's
+  // own upload UI by a visitor. Saying that in a separate function keeps the dangerous input away from
+  // the function that must keep refusing it.
+  //
+  // WHY THIS NOW EXISTS. `seeded-ids.ts` and its test both carried a note saying to revisit when the
+  // upload path shipped, naming the exact gap: an image attached to a SEEDED article survives a reset,
+  // because it does not cascade from anything the purge removes. That is no longer hypothetical — the
+  // upload path is this ticket, and testing it left four images on a seeded article that
+  // `db:reset-demo` reported cleaning while leaving them in place. Same shape as TURF-044's finding:
+  // the reset cannot fix what it does not know about.
+  //
+  // If the seed ever DOES own images, this must become a `PURGE_ORDER` entry instead. The test in
+  // `seeded-ids.test.ts` enforces that every table is in one list or explicitly exempt, so the
+  // exemption entry is where that decision stays visible.
+  // THE OBJECTS ARE NOT DELETED, and that is a stated limit rather than an oversight. This function
+  // takes a database writer and has no storage adapter — giving it one would mean the nightly cron
+  // route could delete R2 objects, which is a much larger blast radius for a convenience. So a reset
+  // leaves the image objects orphaned in the bucket: unreferenced, ~150KB each, and invisible.
+  // Acceptable because the demo bucket is small and the objects are regenerable, but it does mean
+  // storage grows slowly with demo traffic. Filed rather than hidden — see TURF-049's notes.
+  const purgedImages = await writer
+    .delete(infoArticleImages)
+    .returning({ id: infoArticleImages.id })
+  purged.push({ table: 'info_article_images', rows: purgedImages.length })
 
   // Crew ids on a migrated database are the MIGRATION's random uuids, not the seed's derived ones
   // (see `upsertCrews` in src/db/seed/index.ts), so every crew-bearing row the restore writes has to

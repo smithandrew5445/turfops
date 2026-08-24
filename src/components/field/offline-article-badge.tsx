@@ -35,9 +35,23 @@ export type OfflineArticleBadgeProps = {
    * to be pruned on the next announcement, so promising it would be a promise with a timer on it.
    */
   isPinned: boolean
+  /**
+   * Whether this article carries images (TURF-049).
+   *
+   * NARROWS THE CLAIM RATHER THAN CHANGING IT, and the distinction matters. Increment 3 ships images
+   * as network-only on the crew reader: the worker caches the article DOCUMENT, and an image is a
+   * separate request it has not been told about. So for an article WITH images, "Saved on this device"
+   * over-promises — the text is there and the pictures are not.
+   *
+   * But an article with NO images is genuinely, completely saved, and saying "Text saved" about it
+   * would understate the truth for no reason. Two thirds of the seeded binder has no images at all.
+   * So the wording follows the fact rather than the feature flag — which is the same rule this whole
+   * component exists to enforce, applied one level down.
+   */
+  hasImages: boolean
 }
 
-export function OfflineArticleBadge({ slug, isPinned }: OfflineArticleBadgeProps) {
+export function OfflineArticleBadge({ slug, isPinned, hasImages }: OfflineArticleBadgeProps) {
   // TWO FACTS, NOT A STATE MACHINE. `checked` is whether the CacheStorage read has come back and
   // `isCached` is what it said; the badge's state is DERIVED from them by `resolveOfflineBadgeState`.
   // Kept that way so the rule about which inputs may claim "saved" lives in a pure module with an
@@ -71,7 +85,11 @@ export function OfflineArticleBadge({ slug, isPinned }: OfflineArticleBadgeProps
     return (
       <span className="mt-1.5 inline-flex items-center gap-1.5 self-start rounded-sm border border-accent/40 bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent-ink">
         <WifiOff aria-hidden="true" className="size-3.5" />
-        Saved on this device
+        {/* See `hasImages`: the wording follows what is actually on the device. An article with images
+            has its text cached and its pictures not, and the alt text is what a crew reads in a dead
+            zone — so claiming the whole article is saved would be the same over-promise this component
+            was built to remove. */}
+        {hasImages ? 'Text saved on this device' : 'Saved on this device'}
       </span>
     )
   }

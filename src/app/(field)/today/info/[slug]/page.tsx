@@ -3,11 +3,12 @@ import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 
 import { requirePermission } from '@/auth/guard'
+import { ArticleImage } from '@/components/shared/article-image'
 import { InfoBody } from '@/components/shared/info-body'
 import { EmptyState } from '@/components/ui/empty-state'
 import { LinkButton } from '@/components/ui/button'
 import { brand } from '@/config/brand'
-import { getInfoArticle } from '@/db/queries/info'
+import { getArticleImages, getInfoArticle } from '@/db/queries/info'
 
 // ONE ARTICLE, ON THE TABLET (Slice 3).
 //
@@ -66,6 +67,12 @@ export default async function FieldInfoArticlePage({
   const article = await getInfoArticle(slug, { role: auth.data.role })
   if (article === null) notFound()
 
+  // The images, keyed by the `sort_order` an `[image:N]` reference names. Read AFTER the article rather
+  // than in parallel because it needs the id — and a crew who cannot see the article must not cause a
+  // second query about its contents.
+  const images = await getArticleImages(article.id, { role: auth.data.role })
+  const imageBySortOrder = new Map(images.map((image) => [image.sortOrder, image]))
+
   return (
     <main id="field-main" className="px-4 py-5">
       {/* Plain anchor, for the reason the index documents: a soft navigation fetches RSC, which the
@@ -90,7 +97,28 @@ export default async function FieldInfoArticlePage({
 
       {/* `field` density: type scaled up for arm's length in sunlight, and step spacing opened up —
           the failure mode on a tablet is a step read twice or skipped entirely. */}
-      <InfoBody body={article.body} density="field" className="mt-4" />
+      <InfoBody
+        body={article.body}
+        density="field"
+        className="mt-4"
+        // IMAGES ARE NETWORK-ONLY ON THIS SCREEN for now (TURF-049 ships as option B): the service
+        // worker caches the article DOCUMENT, and an image is a separate request it has not been told
+        // about. So in a dead zone this renders the `alt` text, which is why that column is required
+        // and not-blank. TURF-048 keeps the upgrade to cached images a worker change, not a rewrite.
+        imageFor={(sortOrder) => {
+          const image = imageBySortOrder.get(sortOrder)
+          if (image === undefined) return null
+          return (
+            <ArticleImage
+              src={image.src}
+              altText={image.altText}
+              width={image.width}
+              height={image.height}
+              density="field"
+            />
+          )
+        }}
+      />
 
       {/* THE ARTICLE'S OWN DATE, for the same reason the standing-notes panel carries one: a procedure
           is far less time-sensitive than a route, so this is quiet and informational rather than the
