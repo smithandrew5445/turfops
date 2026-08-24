@@ -259,6 +259,19 @@ function toActivityEntry(
     // then the crew note carries it.
     serviceArea: null,
     laborHoursLabel: visit.laborHours === null ? null : `${visit.laborHours} hr`,
+    assignedCrew: visit.assignedCrew,
+    assists: visit.assists.map((assist) => ({
+      crewId: assist.crewId,
+      crewName: assist.crewName,
+      hoursLabel: assist.laborHours === null ? null : `${assist.laborHours} hr`,
+      // Pluralised here rather than in the component: the renderer states facts, and "1 people" is
+      // the kind of thing that survives review because it only appears on the one row where a single
+      // hand came over to help.
+      peopleLabel:
+        assist.assistingCrewSize === null
+          ? null
+          : `${assist.assistingCrewSize} ${assist.assistingCrewSize === 1 ? 'person' : 'people'}`,
+    })),
     overageNote: deriveOverageNote(visit, estimatedMinutes),
     skip: deriveSkip(visit),
     // A snow visit's timestamps ARE the liability record — that is why arrival and

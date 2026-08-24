@@ -1,7 +1,7 @@
 # TURF-045: cross-crew help has a table, constraints and seed rows — and no way to record it
 
 Slice: 1 — same joint as TURF-020, one gap further along
-Status: todo
+Status: done — 2026-08-24
 Size: M
 
 ## Why
@@ -10,9 +10,15 @@ Size: M
 `assisting_crew_size smallint`, a `labor_hours` column, three check constraints, and three seeded
 rows that render on the office record.
 
-**Nothing writes to it.** Verified: no file in `src/actions`, `src/components` or `src/app`
-references `visitCrewAssists`. Cross-crew help is seed-only — the demo shows a capability the
-software does not have.
+**Nothing writes to it.** Verified when this was filed: nothing in `src/actions`, `src/components`
+or `src/app` inserted a row. Cross-crew help was seed-only — the demo showed a capability the
+software did not have.
+
+**One correction to the original filing, made while fixing it.** I wrote that assists had no readers
+at all. They had one: `/board` already rendered the assisting crew's NAME on the stop
+(`getAssistsByVisit`). What had no reader was the **hours and the headcount** — which is where the
+entire costing value sits, and which is why the misattribution described under § Done is the accurate
+statement of the defect rather than "nothing reads this".
 
 Found while closing TURF-020, whose criterion 3 was "`visit_crew_assists` records the assisting
 worker count too". The column and its constraints landed and are correct. The criterion is satisfied
@@ -66,20 +72,97 @@ later, because the office path is the one that keeps working when nobody taps an
 
 ## Acceptance criteria
 
-- [ ] A visit's completion can be reconciled when another crew helped: `labor_hours` covering both
+- [x] A visit's completion can be reconciled when another crew helped: `labor_hours` covering both
       crews does not violate `visits_labor_hours_reconcile`
-- [ ] An assist records the assisting crew, the worker count, and the hours — the three things
+- [x] An assist records the assisting crew, the worker count, and the hours — the three things
       `visit_crew_assists` already has columns for
-- [ ] The assisting crew's hours are attributable to **that** crew in a per-crew roll-up, not to the
+- [x] The assisting crew's hours are attributable to **that** crew in a per-crew roll-up, not to the
       crew whose visit it was. This is the whole point; a schema that stores it but a query that
       cannot separate it is the same bug one layer down
-- [ ] Recording an assist is impossible on a visit that is not complete, or with hours but no worker
+- [x] Recording an assist is impossible on a visit that is not complete, or with hours but no worker
       count (`visit_crew_assists_size_needs_hours` already refuses the latter — the UI should not
       let a crew reach it)
-- [ ] The office visit record shows assists, and says so when there are none rather than rendering
+- [x] The office visit record shows assists, and says so when there are none rather than rendering
       an empty section that reads as "no help happens here"
-- [ ] Integration test, not just unit: the reconcile constraint is a check constraint, and a mock
+- [x] Integration test, not just unit: the reconcile constraint is a check constraint, and a mock
       cannot see a check constraint (TURF-034's whole finding)
+
+## Done — 2026-08-24
+
+**Office-only capture, as the third option above.** The decision went the way the ticket's own weak
+preference pointed, and for the reason stated there: it is the path that keeps working when nobody
+taps anything. The table takes either shape, so a crew path can be added later with no migration.
+
+### The defect, measured rather than argued
+
+Before this, on the seeded route:
+
+```
+board shows    Crew A 4.07 hrs    Crew B 9.45 hrs
+actually       Crew A also worked 2.50 hrs on Crew B's stops — credited to NOBODY
+```
+
+Crew A's day understated by 38%. And because those hours inflated no one, the error cancelled out of
+every total — nothing on the screen looked wrong. `getLaborHoursByCrew` groups `visits.labor_hours`
+by the VISIT's crew, and is structurally unable to see an assist: the hours live on a different table
+under a different crew id.
+
+Verified live after the fix, reading the rendered payload rather than the code:
+
+```
+own hours rendered   : ['4.07', '9.45']
+assist hours rendered: ['2.50']
+```
+
+### What shipped
+
+| File | Role |
+|---|---|
+| `visits.schema.ts` | `recordVisitAssistSchema`, `removeVisitAssistSchema` |
+| `visits.ts` | `recordVisitAssist` (upsert), `removeVisitAssist`, two form adapters |
+| `visit-assist-actions.tsx` | The office control, behind a `<details>` on the completed visit's row |
+| `property-activity.ts` | `getAssistsForVisits` — a grouped query, like photos |
+| `day-board.ts` | `getAssistHoursByCrew`, and a column for a crew whose whole day was helping |
+
+### Decisions worth keeping
+
+**Assist hours are a SEPARATE figure, not folded into `laborHours`.** They answer a different
+question — "was this crew on their own route or bailing out another one?" — and `laborHours` is the
+denominator the revenue beside it divides by, so adding borrowed hours would make revenue-per-hour
+wrong in the other direction.
+
+**A crew whose whole day was helping gets a board column.** Grouping by stops alone meant a crew who
+finished early and spent the afternoon on another route appeared nowhere: their hours recorded, and
+the one screen reporting the day's work saying they did none.
+
+**Being mentioned on a stop does not create a column; recorded HOURS do.** An existing test asserted
+the first and I kept it, adding the distinction explicitly rather than quietly changing what it meant.
+
+**The booked crew is excluded from the picker, and refused server-side.** "Crew B helped Crew B"
+would add that crew's hours to their own total twice through two statements that cannot see each
+other — and the unique index cannot catch it, because that (visit, crew) pair is perfectly legal as
+far as the index is concerned.
+
+**Upsert, not refuse-duplicate.** An operator correcting "actually it was 2 hours" is the expected
+second submission. Refusing would mean deleting the row to fix a typo. The headcount is included in
+the update set so it can be CLEARED back to null — a write-once column would trap "3 people" when the
+honest answer became "we don't know".
+
+**Hours are required here even though the column is nullable.** The column allows null so the seed
+can express real partial knowledge; a form submitted today has an operator in front of it who is
+recording the help *because* they know about it. Accepting a blank would manufacture the partial
+state rather than record one.
+
+**Remove is a hard delete.** Unlike a visit or a photo, an assist is a costing annotation the office
+can simply be wrong about — no external claim depends on it, a soft-deleted one would need every
+costing query to remember to filter it, and it is retypeable in seconds.
+
+### Tests
+
+9 action tests, 3 board tests, and **9 integration tests against real Postgres** — the unique index,
+the composite FK, `size_needs_hours` in both directions, `hours_positive`, `size_plausible`, and the
+upsert-clearing-a-headcount path. Plus the sum-by-assisting-crew query asserted in SQL, which is the
+claim the whole ticket rests on. A mock cannot see a check constraint (TURF-034).
 
 ## Notes
 

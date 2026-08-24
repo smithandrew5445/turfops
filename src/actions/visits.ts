@@ -7,7 +7,7 @@ import { and, eq, isNull } from 'drizzle-orm'
 import { requirePermission } from '@/auth/guard'
 import { db } from '@/db/client'
 import { crews } from '@/db/schema/crews'
-import { visitStatusEvents, visits } from '@/db/schema/visits'
+import { visitCrewAssists, visitStatusEvents, visits } from '@/db/schema/visits'
 import {
   type CancelReason,
   type SkipReason,
@@ -21,6 +21,8 @@ import {
   completeVisitSchema,
   createVisitSchema,
   fieldErrorsFrom,
+  recordVisitAssistSchema,
+  removeVisitAssistSchema,
   rescheduleVisitSchema,
   skipVisitSchema,
   startVisitSchema,
@@ -966,6 +968,181 @@ export async function submitRescheduleVisitForm(
     reason: formData.get('reason'),
     isBillable: decodeBillable(formData.get('isBillable')),
     note: formData.get('note'),
+    crewId: formData.get('crewId'),
+  })
+  if (!result.ok) return { result, values: stringValues(formData) }
+
+  return { result }
+}
+
+// ---------------------------------------------------------------------------
+// Cross-crew help — office-only (TURF-045)
+// ---------------------------------------------------------------------------
+
+/**
+ * Record that another crew helped on this visit.
+ *
+ * THE DEFECT THIS CLOSES IS LIVE AND MEASURABLE. `/board` sums `visits.labor_hours` grouped by the
+ * VISIT's crew (`getLaborHoursByCrew` in src/db/queries/day-board.ts), so hours worked by an
+ * assisting crew are credited to nobody at all. On the seeded route for 2026-08-23 the board reads
+ * Crew A 4.07 hours while Crew A also worked 1.25 assist hours on Crew B's stop — their day
+ * understated by 23%, and because the hours inflate no one, the error cancels out of every total and
+ * is invisible unless you go looking for it.
+ *
+ * CLAUDE.md names this as one of two standing rules under "Job costing is the spine": cross-crew
+ * help is recorded per VISIT, not per property. The table has always been able to express it. Until
+ * now nothing could write one.
+ *
+ * `visit:write:job_costing`, not `visit:write:schedule`. This is a costing number and it is
+ * office-only — per-worker profitability is never crew-visible (CLAUDE.md), and the permission is
+ * the thing that keeps it that way rather than the UI happening not to render a form.
+ *
+ * IDEMPOTENT BY THE UNIQUE INDEX, deliberately upserting rather than refusing a duplicate.
+ * `visit_crew_assists_visit_crew_unique` allows one row per crew per visit — a second row would
+ * double-count that crew's hours in every profitability figure. An operator correcting "actually it
+ * was 2 hours, not 1.25" is the expected second submission, so the second write UPDATES. Refusing it
+ * would mean removing the row and re-adding it to fix a typo.
+ */
+export async function recordVisitAssist(input: unknown): Promise<Result<{ visitId: string }>> {
+  const auth = await requirePermission('visit:write:job_costing')
+  if (!auth.ok) return auth
+
+  const parsed = recordVisitAssistSchema.safeParse(input)
+  if (!parsed.success) {
+    return err({
+      code: 'VALIDATION_FAILED',
+      message: 'Check the highlighted fields and try again.',
+      fields: fieldErrorsFrom(parsed.error),
+    })
+  }
+  const data = parsed.data
+
+  const visit = await loadVisitState(data.visitId)
+  if (!visit) return err(VISIT_NOT_FOUND)
+
+  const rowAuth = authorizeVisitRow(auth.data, visit)
+  if (!rowAuth.ok) return rowAuth
+
+  // ONLY ON A COMPLETED VISIT. An assist is a record of work that happened, and on a scheduled stop
+  // there is nothing yet to have helped with. It is also the ordering the costing needs: the visit's
+  // own `labor_hours` is written at completion, so an assist recorded first would sit against a row
+  // whose denominator does not exist yet — and the office would be entering a number they cannot
+  // check against anything.
+  if (visit.status !== 'complete') {
+    return err({
+      code: 'VISIT_NOT_COMPLETE',
+      message: 'Record the help once this visit is completed — there are no hours to add to yet.',
+    })
+  }
+
+  // THE HELPING CREW MAY NOT BE THE CREW THAT WAS ALREADY ON IT. That row would mean "Crew B helped
+  // Crew B", and because `getLaborHoursByCrew` and the assist sum are separate statements, it would
+  // add the same crew's hours to their own total twice. The unique index cannot catch this — it is
+  // about (visit, crew) pairs, and this pair is legal as far as the index is concerned.
+  if (visit.crewId !== null && visit.crewId === data.crewId) {
+    return err({
+      code: 'CREW_ALREADY_ON_VISIT',
+      message: 'That crew was already booked on this visit. Choose the crew that came to help.',
+      fields: { crewId: 'Pick a different crew.' },
+    })
+  }
+
+  // Resolves the id to the (id, name) PAIR the composite FK requires, and refuses a retired crew
+  // with a field error rather than letting a stale form fail on a constraint. Both columns or
+  // neither — see `resolveCrew`.
+  const crew = await resolveCrew(data.crewId)
+  if (!crew.ok) return crew
+
+  await db
+    .insert(visitCrewAssists)
+    .values({
+      visitId: data.visitId,
+      crewId: crew.data.crewId,
+      assistingCrew: crew.data.assignedCrew,
+      laborHours: data.laborHours,
+      assistingCrewSize: data.assistingCrewSize,
+    })
+    .onConflictDoUpdate({
+      target: [visitCrewAssists.visitId, visitCrewAssists.crewId],
+      set: {
+        laborHours: data.laborHours,
+        // Set even when null: an operator correcting "3 people" to "we don't actually know" must be
+        // able to clear it, and `visit_crew_assists_size_needs_hours` permits hours without a
+        // headcount by design. Omitting it from the update set would make the field write-once.
+        assistingCrewSize: data.assistingCrewSize,
+      },
+    })
+
+  revalidateVisitSurfaces(visit.propertyId)
+  // The board is where the misattributed hours show, so it has to be revalidated too — the property
+  // record is not the only surface this changes.
+  revalidatePath('/board')
+  return ok({ visitId: data.visitId })
+}
+
+/**
+ * Remove an assist that was recorded in error.
+ *
+ * A HARD DELETE, and it is the right call for this row specifically — unlike a visit or a photo,
+ * which are soft-deleted because they are liability records. An assist is a costing annotation the
+ * office added and can be wrong about; there is no external claim it evidences, and a soft-deleted
+ * assist would need every costing query to remember to filter it. The row is also trivially
+ * re-creatable from the same form.
+ */
+export async function removeVisitAssist(input: unknown): Promise<Result<{ visitId: string }>> {
+  const auth = await requirePermission('visit:write:job_costing')
+  if (!auth.ok) return auth
+
+  const parsed = removeVisitAssistSchema.safeParse(input)
+  if (!parsed.success) {
+    return err({
+      code: 'VALIDATION_FAILED',
+      message: 'Check the highlighted fields and try again.',
+      fields: fieldErrorsFrom(parsed.error),
+    })
+  }
+  const data = parsed.data
+
+  const visit = await loadVisitState(data.visitId)
+  if (!visit) return err(VISIT_NOT_FOUND)
+
+  const rowAuth = authorizeVisitRow(auth.data, visit)
+  if (!rowAuth.ok) return rowAuth
+
+  await db
+    .delete(visitCrewAssists)
+    .where(
+      and(eq(visitCrewAssists.visitId, data.visitId), eq(visitCrewAssists.crewId, data.crewId)),
+    )
+
+  revalidateVisitSurfaces(visit.propertyId)
+  revalidatePath('/board')
+  return ok({ visitId: data.visitId })
+}
+
+/** Form wrapper for the inline assist control on the property record. */
+export async function submitRecordVisitAssistForm(
+  _previous: VisitFormState,
+  formData: FormData,
+): Promise<VisitFormState> {
+  const result = await recordVisitAssist({
+    visitId: formData.get('visitId'),
+    crewId: formData.get('crewId'),
+    laborHours: formData.get('laborHours'),
+    assistingCrewSize: formData.get('assistingCrewSize'),
+  })
+  if (!result.ok) return { result, values: stringValues(formData) }
+
+  return { result }
+}
+
+/** Form wrapper for the per-row remove button. */
+export async function submitRemoveVisitAssistForm(
+  _previous: VisitFormState,
+  formData: FormData,
+): Promise<VisitFormState> {
+  const result = await removeVisitAssist({
+    visitId: formData.get('visitId'),
     crewId: formData.get('crewId'),
   })
   if (!result.ok) return { result, values: stringValues(formData) }

@@ -268,3 +268,219 @@ describe('DEFECT 3: a customer can be created from a name alone', () => {
     })
   })
 })
+
+describe('cross-crew help: the constraints a mock cannot see (TURF-045)', () => {
+  // Every assertion here is against a REAL check constraint or a REAL unique index. The action layer
+  // duplicates each of these rules so a violation surfaces as a field error rather than a 500
+  // (ADR-0003) — but the database is the guarantee, and the whole finding of TURF-034 is that a mock
+  // agrees with whatever it was told.
+
+  async function seedCompletedVisit(tx: Sql): Promise<{
+    visitId: string
+    crewAId: string
+    crewBId: string
+    crewAName: string
+    crewBName: string
+  }> {
+    const [division] = await tx<{ id: string }[]>`
+      insert into divisions (name) values ('Lawncare') returning id
+    `
+    const [crewA] = await tx<{ id: string; name: string }[]>`
+      insert into crews (name, color_tone) values ('Crew A', 'complete') returning id, name
+    `
+    const [crewB] = await tx<{ id: string; name: string }[]>`
+      insert into crews (name, color_tone) values ('Crew B', 'snow') returning id, name
+    `
+    const [customer] = await tx<{ id: string }[]>`
+      insert into customers (name) values ('Assist Customer') returning id
+    `
+    const [property] = await tx<{ id: string }[]>`
+      insert into properties (customer_id, address_line1, city, state, postal_code)
+      values (${customer!.id}, '300 Ridgeline Commons Dr', 'Carmel', 'IN', '46033') returning id
+    `
+    // A COMPLETE visit, which means satisfying `visits_complete_requires_costing` AND
+    // `visits_labor_hours_reconcile` — 3 people across a 3-hour window is 9.00 labour hours exactly
+    // (TURF-020). Getting this wrong is how the fixture itself would fail, which is a useful check
+    // that the two constraints agree with the arithmetic the app performs.
+    const [visit] = await tx<{ id: string }[]>`
+      insert into visits (
+        property_id, division_id, service_type, scheduled_date, status,
+        crew_id, assigned_crew, arrival_at, arrival_source, departure_at, departure_source,
+        labor_hours, crew_size, completed_at
+      )
+      values (
+        ${property!.id}, ${division!.id}, 'mowing', '2026-08-23', 'complete',
+        ${crewB!.id}, ${crewB!.name},
+        '2026-08-23T13:00:00Z', 'manual', '2026-08-23T16:00:00Z', 'manual',
+        '9.00', 3, '2026-08-23T16:05:00Z'
+      )
+      returning id
+    `
+    return {
+      visitId: visit!.id,
+      crewAId: crewA!.id,
+      crewBId: crewB!.id,
+      crewAName: crewA!.name,
+      crewBName: crewB!.name,
+    }
+  }
+
+  it('accepts an assist with hours and a headcount', async () => {
+    await inRolledBackTransaction(sql, async (tx) => {
+      const seeded = await seedCompletedVisit(tx)
+      const rows = await tx`
+        insert into visit_crew_assists (visit_id, crew_id, assisting_crew, labor_hours, assisting_crew_size)
+        values (${seeded.visitId}, ${seeded.crewAId}, ${seeded.crewAName}, '1.25', 1)
+        returning id
+      `
+      expect(rows).toHaveLength(1)
+    })
+  })
+
+  it('accepts hours with NO headcount — the schema asymmetry, in the permitted direction', async () => {
+    // The office often knows a crew came for the afternoon without knowing whether two or three of
+    // them did. Hours alone still move the total, so partial knowledge is worth recording.
+    await inRolledBackTransaction(sql, async (tx) => {
+      const seeded = await seedCompletedVisit(tx)
+      const rows = await tx`
+        insert into visit_crew_assists (visit_id, crew_id, assisting_crew, labor_hours)
+        values (${seeded.visitId}, ${seeded.crewAId}, ${seeded.crewAName}, '1.25')
+        returning id
+      `
+      expect(rows).toHaveLength(1)
+    })
+  })
+
+  it('REJECTS a headcount with no hours', async () => {
+    // The other direction: 3 people for an unknown duration cannot be added to anyone's
+    // worker-hours, so it records nothing usable.
+    await inRolledBackTransaction(sql, async (tx) => {
+      const seeded = await seedCompletedVisit(tx)
+      await expectRejectedBy('visit_crew_assists_size_needs_hours', () =>
+        tx`
+          insert into visit_crew_assists (visit_id, crew_id, assisting_crew, assisting_crew_size)
+          values (${seeded.visitId}, ${seeded.crewAId}, ${seeded.crewAName}, 3)
+        `,
+      )
+    })
+  })
+
+  it('REJECTS a second row for the same crew on the same visit', async () => {
+    // THE DOUBLE-COUNT GUARD. Two rows for one crew on one visit would count that crew's hours twice
+    // in every profitability figure — and the action relies on this index existing, because it upserts
+    // onto it rather than checking first.
+    await inRolledBackTransaction(sql, async (tx) => {
+      const seeded = await seedCompletedVisit(tx)
+      await tx`
+        insert into visit_crew_assists (visit_id, crew_id, assisting_crew, labor_hours)
+        values (${seeded.visitId}, ${seeded.crewAId}, ${seeded.crewAName}, '1.25')
+      `
+      await expectRejectedBy('visit_crew_assists_visit_crew_unique', () =>
+        tx`
+          insert into visit_crew_assists (visit_id, crew_id, assisting_crew, labor_hours)
+          values (${seeded.visitId}, ${seeded.crewAId}, ${seeded.crewAName}, '2.00')
+        `,
+      )
+    })
+  })
+
+  it('UPSERTS onto that index, which is what the action does to fix a typo', async () => {
+    // `recordVisitAssist` uses `onConflictDoUpdate`, so this proves the exact statement the action
+    // issues — including that the headcount can be CLEARED back to null, which a write-once column
+    // would refuse and which the operator needs when correcting "3 people" to "we don't know".
+    await inRolledBackTransaction(sql, async (tx) => {
+      const seeded = await seedCompletedVisit(tx)
+      await tx`
+        insert into visit_crew_assists (visit_id, crew_id, assisting_crew, labor_hours, assisting_crew_size)
+        values (${seeded.visitId}, ${seeded.crewAId}, ${seeded.crewAName}, '1.25', 3)
+      `
+      await tx`
+        insert into visit_crew_assists (visit_id, crew_id, assisting_crew, labor_hours, assisting_crew_size)
+        values (${seeded.visitId}, ${seeded.crewAId}, ${seeded.crewAName}, '2.00', null)
+        on conflict (visit_id, crew_id) do update
+          set labor_hours = excluded.labor_hours,
+              assisting_crew_size = excluded.assisting_crew_size
+      `
+      const rows = await tx<{ labor_hours: string; assisting_crew_size: number | null }[]>`
+        select labor_hours, assisting_crew_size from visit_crew_assists
+        where visit_id = ${seeded.visitId} and crew_id = ${seeded.crewAId}
+      `
+      expect(rows).toHaveLength(1)
+      expect(rows[0]!.labor_hours).toBe('2.00')
+      expect(rows[0]!.assisting_crew_size).toBeNull()
+    })
+  })
+
+  it('REJECTS a crew label that does not match its id', async () => {
+    // The composite FK `visit_crew_assists_crew_fk`. This is why the action resolves the label from
+    // the `crews` row rather than accepting one from the caller — a caller-supplied label would either
+    // be redundant or a lie (TURF-031).
+    await inRolledBackTransaction(sql, async (tx) => {
+      const seeded = await seedCompletedVisit(tx)
+      await expectRejectedBy('visit_crew_assists_crew_fk', () =>
+        tx`
+          insert into visit_crew_assists (visit_id, crew_id, assisting_crew, labor_hours)
+          values (${seeded.visitId}, ${seeded.crewAId}, ${seeded.crewBName}, '1.25')
+        `,
+      )
+    })
+  })
+
+  it('REJECTS zero or negative hours', async () => {
+    await inRolledBackTransaction(sql, async (tx) => {
+      const seeded = await seedCompletedVisit(tx)
+      await expectRejectedBy('visit_crew_assists_hours_positive', () =>
+        tx`
+          insert into visit_crew_assists (visit_id, crew_id, assisting_crew, labor_hours)
+          values (${seeded.visitId}, ${seeded.crewAId}, ${seeded.crewAName}, '0')
+        `,
+      )
+    })
+  })
+
+  it('REJECTS an implausible headcount', async () => {
+    await inRolledBackTransaction(sql, async (tx) => {
+      const seeded = await seedCompletedVisit(tx)
+      await expectRejectedBy('visit_crew_assists_size_plausible', () =>
+        tx`
+          insert into visit_crew_assists (visit_id, crew_id, assisting_crew, labor_hours, assisting_crew_size)
+          values (${seeded.visitId}, ${seeded.crewAId}, ${seeded.crewAName}, '1.25', 25)
+        `,
+      )
+    })
+  })
+
+  it('sums assist hours to the ASSISTING crew — the query the board depends on', async () => {
+    // The whole point of the ticket, asserted against real SQL rather than against a mapped view
+    // model. Before this, `getLaborHoursByCrew` grouped `visits.labor_hours` by the VISIT's crew, so
+    // these hours were credited to nobody: the visit belongs to Crew B, the hours belong to Crew A,
+    // and no single query could see both.
+    await inRolledBackTransaction(sql, async (tx) => {
+      const seeded = await seedCompletedVisit(tx)
+      await tx`
+        insert into visit_crew_assists (visit_id, crew_id, assisting_crew, labor_hours, assisting_crew_size)
+        values (${seeded.visitId}, ${seeded.crewAId}, ${seeded.crewAName}, '1.25', 1)
+      `
+
+      const own = await tx<{ crew: string; hours: string }[]>`
+        select c.name as crew, sum(v.labor_hours)::text as hours
+        from visits v join crews c on c.id = v.crew_id
+        where v.scheduled_date = '2026-08-23' and v.status = 'complete' and v.deleted_at is null
+        group by c.id, c.name
+      `
+      const assisted = await tx<{ crew: string; hours: string }[]>`
+        select c.name as crew, sum(a.labor_hours)::text as hours
+        from visit_crew_assists a
+        join visits v on v.id = a.visit_id
+        join crews c on c.id = a.crew_id
+        where v.scheduled_date = '2026-08-23' and v.deleted_at is null
+        group by c.id, c.name
+      `
+
+      // Crew B worked the visit; Crew A helped. The two sums name DIFFERENT crews, which is exactly
+      // why one query could never have reported both.
+      expect(own).toEqual([{ crew: 'Crew B', hours: '9.00' }])
+      expect(assisted).toEqual([{ crew: 'Crew A', hours: '1.25' }])
+    })
+  })
+})

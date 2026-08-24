@@ -121,10 +121,12 @@ export function assembleDayBoard(input: {
   date: string
   stops: readonly BoardStop[]
   laborHoursByCrew: ReadonlyMap<string, string>
+  /** Hours each crew worked helping ANOTHER crew today, keyed by crew name (TURF-045). */
+  assistHoursByCrew: ReadonlyMap<string, string>
   unbilled: UnbilledQueue
   canReadMoney: boolean
 }): DayBoard {
-  const { date, stops, laborHoursByCrew, unbilled, canReadMoney } = input
+  const { date, stops, laborHoursByCrew, assistHoursByCrew, unbilled, canReadMoney } = input
 
   const byCrew = new Map<string, BoardStop[]>()
   const unassigned: BoardStop[] = []
@@ -141,6 +143,16 @@ export function assembleDayBoard(input: {
     const bucket = byCrew.get(label)
     if (bucket === undefined) byCrew.set(label, [stop])
     else bucket.push(stop)
+  }
+
+  // A CREW THAT ONLY HELPED TODAY STILL GETS A COLUMN (TURF-045). Grouping by the stops alone means
+  // a crew who finished early, drove over and spent the afternoon on someone else's route appears
+  // NOWHERE on the board — their hours are recorded, and the one screen that reports the day's work
+  // says they did none. So any crew with assist hours and no stops of its own is added with an empty
+  // stop list, which the renderer already handles (it is the same shape as a crew whose day has not
+  // started).
+  for (const crewName of assistHoursByCrew.keys()) {
+    if (!byCrew.has(crewName)) byCrew.set(crewName, [])
   }
 
   const crews: BoardCrew[] = [...byCrew.entries()]
@@ -165,6 +177,7 @@ export function assembleDayBoard(input: {
         ).length,
         isWorking: renumbered.some((stop) => stop.status === 'in_progress'),
         laborHours: laborHoursByCrew.get(name) ?? null,
+        assistHours: assistHoursByCrew.get(name) ?? null,
         ...(canReadMoney ? { completeRevenueMicros: sumRevenue(completeStops) } : {}),
       }
     })
@@ -245,9 +258,10 @@ export async function getDayBoard(
   const route = await getRouteForDate(scheduledDate, viewer)
   const visitIds = route.map((stop) => stop.visitId)
 
-  const [assistsByVisit, laborHoursByCrew, unbilled] = await Promise.all([
+  const [assistsByVisit, laborHoursByCrew, assistHoursByCrew, unbilled] = await Promise.all([
     getAssistsByVisit(visitIds),
     getLaborHoursByCrew(scheduledDate),
+    getAssistHoursByCrew(scheduledDate),
     getUnbilledQueue(canReadMoney),
   ])
 
@@ -256,7 +270,14 @@ export async function getDayBoard(
     return mapped === null ? [] : [mapped]
   })
 
-  return assembleDayBoard({ date: scheduledDate, stops, laborHoursByCrew, unbilled, canReadMoney })
+  return assembleDayBoard({
+    date: scheduledDate,
+    stops,
+    laborHoursByCrew,
+    assistHoursByCrew,
+    unbilled,
+    canReadMoney,
+  })
 }
 
 /**
@@ -320,6 +341,48 @@ async function getLaborHoursByCrew(
         isNull(visits.deletedAt),
       ),
     )
+    .groupBy(crews.id, crews.name)
+
+  const byCrew = new Map<string, string>()
+  for (const row of rows) {
+    if (row.crew === null || row.hours === null) continue
+    const label = row.crew.trim()
+    if (label === '') continue
+    byCrew.set(label, row.hours)
+  }
+  return byCrew
+}
+
+/**
+ * Hours each crew worked HELPING ANOTHER CREW on this date, summed IN POSTGRES (TURF-045).
+ *
+ * THE HOURS THIS RECOVERS WERE CREDITED TO NOBODY. `getLaborHoursByCrew` above groups
+ * `visits.labor_hours` by the VISIT's crew, which is correct for that number and structurally unable
+ * to see an assist — the assisting crew's hours live on `visit_crew_assists`, a different table with
+ * a different crew id. So a crew that spent an afternoon bailing out another route showed those hours
+ * nowhere, and because they inflated no one, the total was internally consistent and wrong.
+ *
+ * Summed by Postgres and passed through as a string, for the reason `getLaborHoursByCrew` states at
+ * length: a `numeric` added in JavaScript is the floating-point error this codebase keeps money in
+ * `bigint` to avoid, and hours are the denominator of every per-hour figure.
+ *
+ * NOT FILTERED ON VISIT STATUS, unlike the labor-hours sum, and deliberately: `recordVisitAssist`
+ * refuses to write an assist on a visit that is not complete, so the status filter would be
+ * redundant here — and if a visit were later moved out of `complete`, the hours the helping crew
+ * worked did not stop having happened. The assist is a record of labour, not of the visit's state.
+ */
+async function getAssistHoursByCrew(
+  scheduledDate: string,
+): Promise<ReadonlyMap<string, string>> {
+  const rows = await db
+    .select({ crew: crews.name, hours: sum(visitCrewAssists.laborHours) })
+    .from(visitCrewAssists)
+    .innerJoin(visits, eq(visitCrewAssists.visitId, visits.id))
+    // GROUPED BY THE ASSISTING crew_id, never the label (TURF-031) — and the name comes off the
+    // joined `crews` row so it is spelled identically to the crew's own column on this board. A
+    // mismatch here would put a crew's own hours and their assist hours in two different columns.
+    .innerJoin(crews, eq(visitCrewAssists.crewId, crews.id))
+    .where(and(eq(visits.scheduledDate, scheduledDate), isNull(visits.deletedAt)))
     .groupBy(crews.id, crews.name)
 
   const byCrew = new Map<string, string>()

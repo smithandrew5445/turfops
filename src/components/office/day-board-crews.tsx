@@ -101,12 +101,25 @@ export function CrewColumn({
           {crew.remainingCount > 0 ? (
             <span className="tabular text-ink-muted">{crew.remainingCount} to go</span>
           ) : null}
-          {/* HOURS, NOT REVENUE PER HOUR. The ratio is the number an owner actually wants, and it
-              is deliberately absent: it needs `visits.crew_size` (TURF-020, not landed) to be
-              honest, because dividing revenue by `labor_hours` alone reports a two-person crew as
-              twice as productive as it is. The inputs are shown; the quotient is not invented. */}
+          {/* HOURS, NOT REVENUE PER HOUR — still. `visits.crew_size` HAS now landed (TURF-020), so
+              the honest ratio is finally computable, and it is still deliberately absent here for a
+              second reason the column did not fix: this crew's `labor_hours` is scoped to their own
+              completed stops, while an assist means hours they worked are on another crew's visit and
+              hours on THIS crew's stops were worked by someone else. Both figures are shown; the
+              quotient is not invented, because a per-hour number on a day with cross-crew help would
+              be wrong in a direction nobody could see. Slice 6 owns that screen. */}
           {crew.laborHours === null ? null : (
             <span className="tabular text-ink-muted">{crew.laborHours} hrs logged</span>
+          )}
+          {/* HELPING ANOTHER CREW (TURF-045). Its own figure rather than folded into the total: these
+              hours are real work by this crew and they belong to another crew's stop, so blending
+              them would make the count beside them ("3/5 done") disagree with the hours in a way
+              that reads as a data error. Before this the hours appeared NOWHERE — a crew's day could
+              be understated by a quarter with nothing on screen to suggest it. */}
+          {crew.assistHours === null ? null : (
+            <span className="tabular text-ink-muted">
+              + {crew.assistHours} hrs helping another crew
+            </span>
           )}
           {crew.completeRevenueMicros === undefined ? null : (
             <span className="tabular ml-auto font-medium text-ink">

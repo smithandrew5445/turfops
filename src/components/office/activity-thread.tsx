@@ -173,9 +173,11 @@ function PhotoStrip({ photos }: { photos: readonly ActivityEntry['photos'][numbe
 function ActivityRow({
   entry,
   scheduleActionsFor,
+  assistActionsFor,
 }: {
   entry: ActivityEntry
   scheduleActionsFor?: (entry: ActivityEntry) => React.ReactNode
+  assistActionsFor?: (entry: ActivityEntry) => React.ReactNode
 }) {
   const tone = toneFor(entry)
   const isSkipped = entry.status === 'skipped'
@@ -278,6 +280,12 @@ function ActivityRow({
             thread can render the same rows with no scheduling controls at all by simply not passing
             one. The callback returns null for a terminal visit. */}
         {scheduleActionsFor?.(entry)}
+
+        {/* CROSS-CREW HELP (TURF-045). Injected the same way and for the same reasons: this file
+            stays a Server Component, and a surface that may not record costing simply passes
+            nothing. The callback returns null on a visit that is not complete — there is nothing to
+            have helped with on a stop that has not happened. */}
+        {assistActionsFor?.(entry)}
       </div>
     </li>
   )
@@ -295,6 +303,12 @@ export type ActivityThreadProps = {
    * than an import is what lets this file stay a Server Component.
    */
   scheduleActionsFor?: (entry: ActivityEntry) => React.ReactNode
+  /**
+   * Per-row cross-crew help control (TURF-045). Optional for the same reason as
+   * `scheduleActionsFor`: recording an assist needs `visit:write:job_costing`, which is office-only,
+   * so a crew-facing thread omits it and nothing renders.
+   */
+  assistActionsFor?: (entry: ActivityEntry) => React.ReactNode
 }
 
 export function ActivityThread({
@@ -303,6 +317,7 @@ export function ActivityThread({
   earlierActivityRangeLabel,
   addVisitHref,
   scheduleActionsFor,
+  assistActionsFor,
 }: ActivityThreadProps) {
   const headingId = 'activity-thread-heading'
 
@@ -332,7 +347,12 @@ export function ActivityThread({
       ) : (
         <ol className="divide-y divide-hairline">
           {activity.map((entry) => (
-            <ActivityRow key={entry.id} entry={entry} scheduleActionsFor={scheduleActionsFor} />
+            <ActivityRow
+              key={entry.id}
+              entry={entry}
+              scheduleActionsFor={scheduleActionsFor}
+              assistActionsFor={assistActionsFor}
+            />
           ))}
         </ol>
       )}

@@ -1,13 +1,14 @@
 import 'server-only'
 
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm'
 
 import { db } from '@/db/client'
 import { customers } from '@/db/schema/customers'
 import { divisions } from '@/db/schema/divisions'
+import { crews } from '@/db/schema/crews'
 import { photos } from '@/db/schema/photos'
 import { properties } from '@/db/schema/properties'
-import { visits } from '@/db/schema/visits'
+import { visitCrewAssists, visits } from '@/db/schema/visits'
 import { can } from '@/lib/auth'
 
 import type { Viewer } from './viewer'
@@ -44,6 +45,25 @@ export type PropertyActivityPhoto = {
   source: 'crew' | 'customer'
 }
 
+/**
+ * Another crew that helped on this visit (TURF-045).
+ *
+ * `crewId` is carried alongside the name because the remove control needs it — the unique key on
+ * `visit_crew_assists` is (visit_id, crew_id), and nothing in this codebase addresses a crew by its
+ * label (TURF-031).
+ */
+export type PropertyActivityAssist = {
+  crewId: string
+  crewName: string
+  /** numeric(6,2) as a string, same reasoning as `laborHours`: the displayed value is exactly what
+   *  was stored, never a float round-trip. */
+  laborHours: string | null
+  /** Null is legitimate partial knowledge — the office may know a crew helped and for how long
+   *  without knowing how many came. `visit_crew_assists_size_needs_hours` allows precisely this
+   *  direction and refuses the other. */
+  assistingCrewSize: number | null
+}
+
 export type PropertyActivityVisit = {
   id: string
   scheduledDate: string
@@ -69,6 +89,8 @@ export type PropertyActivityVisit = {
   accumulationInches: string | null
   materialsUsed: string | null
   photos: readonly PropertyActivityPhoto[]
+  /** Crews that helped, beyond the one booked on the visit (TURF-045). */
+  assists: readonly PropertyActivityAssist[]
   /**
    * Office-only money, in microdollars (src/lib/money.ts). ABSENT, not null, for a crew
    * caller: the key is never added to the object, so it cannot reach the RSC payload.
@@ -238,16 +260,67 @@ export async function getPropertyActivityThread(
     .orderBy(desc(visits.scheduledDate), desc(visits.createdAt))
     .limit(limit)
 
-  const photosByVisit = await getPhotosForVisits(visitRows.map((visit) => visit.id))
+  // Both fan-outs in parallel: neither depends on the other, and serialising them would add a round
+  // trip to a screen the office opens all day.
+  const visitIds = visitRows.map((visit) => visit.id)
+  const [photosByVisit, assistsByVisit] = await Promise.all([
+    getPhotosForVisits(visitIds),
+    getAssistsForVisits(visitIds),
+  ])
 
   return {
     property,
     visits: visitRows.map((visit) => ({
       ...visit,
       photos: photosByVisit.get(visit.id) ?? [],
+      assists: assistsByVisit.get(visit.id) ?? [],
     })),
     limit,
   }
+}
+
+/**
+ * Assisting crews for a set of visits, grouped by visit id (TURF-045).
+ *
+ * A separate grouped query for the same reason as the photos above: joining would multiply every
+ * visit row by its assist count and re-transfer the visit's columns once per assist.
+ *
+ * NOT GATED ON `financials:read`. An assist is a headcount and a duration, not money — the same
+ * argument `visits.crew_size` makes. What IS office-only is the WRITE (`visit:write:job_costing`) and
+ * the per-crew hours roll-up it feeds; the fact that another crew helped at an address is
+ * operational, and this query is only ever called from the office property record anyway.
+ */
+export async function getAssistsForVisits(
+  visitIds: readonly string[],
+): Promise<Map<string, PropertyActivityAssist[]>> {
+  const grouped = new Map<string, PropertyActivityAssist[]>()
+  // `inArray` with an empty list generates `in ()`, a Postgres syntax error.
+  if (visitIds.length === 0) return grouped
+
+  const rows = await db
+    .select({
+      visitId: visitCrewAssists.visitId,
+      crewId: visitCrewAssists.crewId,
+      // THE NAME OFF THE JOINED `crews` ROW, not the denormalised `assisting_crew` column. The two
+      // are pinned together by `visit_crew_assists_crew_fk` so they cannot differ, and reading the
+      // canonical one means a crew is spelled identically everywhere it appears (TURF-031).
+      crewName: crews.name,
+      laborHours: visitCrewAssists.laborHours,
+      assistingCrewSize: visitCrewAssists.assistingCrewSize,
+    })
+    .from(visitCrewAssists)
+    .innerJoin(crews, eq(visitCrewAssists.crewId, crews.id))
+    .where(inArray(visitCrewAssists.visitId, [...visitIds]))
+    .orderBy(asc(crews.sortOrder), asc(crews.name))
+
+  for (const row of rows) {
+    const { visitId, ...assist } = row
+    const bucket = grouped.get(visitId)
+    if (bucket === undefined) grouped.set(visitId, [assist])
+    else bucket.push(assist)
+  }
+
+  return grouped
 }
 
 /**

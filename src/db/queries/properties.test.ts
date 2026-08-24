@@ -80,6 +80,7 @@ function visit(overrides: Partial<PropertyActivityVisit> = {}): PropertyActivity
     accumulationInches: null,
     materialsUsed: null,
     photos: [],
+    assists: [],
     ...overrides,
   }
 }

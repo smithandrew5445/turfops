@@ -341,6 +341,70 @@ export const rescheduleVisitSchema = z.object({
     .transform((value) => (value === '' || value === null || value === undefined ? null : value)),
 })
 
+// ---------------------------------------------------------------------------
+// Cross-crew help (TURF-045)
+// ---------------------------------------------------------------------------
+
+/**
+ * ANOTHER CREW HELPED ON THIS VISIT — office-only, recorded after the fact.
+ *
+ * WHY THE OFFICE AND NOT THE CREW. Three places could own this and each is defensible; the office
+ * won for phase 1 because it is the path that keeps working when nobody taps anything. The office
+ * reconciles the day anyway, and the alternative — a crew picking a visit that is NOT on their own
+ * route — needs a search surface on a gloved-hands screen that `green-thumb` and `field-scout` have
+ * not designed. Recorded in TURF-045; a crew path can be added later against this same table.
+ *
+ * WHAT IT FIXES, stated because the defect is live and measurable. `/board` sums `visits.labor_hours`
+ * grouped by the VISIT's crew, so an assisting crew's hours are credited to nobody. On the seeded
+ * route for 2026-08-23 the board reads Crew A 4.07 hours while Crew A also worked 1.25 assist hours —
+ * a 23% understatement of their day, and the same hours inflate nobody, so the error is invisible in
+ * any total.
+ */
+export const recordVisitAssistSchema = z.object({
+  visitId: uuidField('Visit'),
+  /**
+   * A CREW ID, never a label. TURF-031's rule: nothing string-matches a crew, because 'Crew A' and
+   * 'crew a' were two permitted rows for one crew — which is the double-count
+   * `visit_crew_assists_visit_crew_unique` exists to prevent, and it can only prevent it on the id.
+   */
+  crewId: uuidField('Crew'),
+  /**
+   * Hours the helping crew worked, summed across their people — the same definition as
+   * `visits.labor_hours`, so two people for an hour is 2.00.
+   *
+   * REQUIRED HERE even though the column is nullable. The column allows null so the seed can express
+   * partial knowledge ("we know Crew A helped, not for how long"), which is a real historical state.
+   * But a form submitted TODAY has an operator in front of it who is recording the help precisely
+   * because they know about it — accepting a blank would manufacture the partial state rather than
+   * record one, and an assist with no hours moves no number, so it is a row that looks like progress
+   * and does nothing.
+   */
+  laborHours: laborHours.refine(
+    (value) => Number(value) > 0,
+    'An assist of zero hours records nothing. Remove it instead.',
+  ),
+  /**
+   * How many of them came. OPTIONAL, and the asymmetry is deliberate and mirrors
+   * `visit_crew_assists_size_needs_hours` exactly: hours without a headcount is useful partial
+   * knowledge, a headcount without hours is not, since 3 people for an unknown duration cannot be
+   * added to anyone's worker-hours.
+   *
+   * So the form may omit the count — the office often knows a crew came for the afternoon without
+   * knowing whether two or three of them did.
+   */
+  assistingCrewSize: z
+    .union([z.literal(''), z.null(), crewSize])
+    // `.optional()` before the transform, as elsewhere in this file: a transform makes the whole
+    // schema non-optional in Zod 4, so applying it last rejects an absent key outright.
+    .optional()
+    .transform((value) => (value === '' || value === null || value === undefined ? null : value)),
+})
+
+export const removeVisitAssistSchema = z.object({
+  visitId: uuidField('Visit'),
+  crewId: uuidField('Crew'),
+})
+
 export const createVisitSchema = z.object({
   propertyId: uuidField('Property'),
   divisionId: uuidField('Division'),
@@ -378,6 +442,8 @@ export type SkipVisitInput = z.output<typeof skipVisitSchema>
 export type CancelVisitInput = z.output<typeof cancelVisitSchema>
 export type RescheduleVisitInput = z.output<typeof rescheduleVisitSchema>
 export type CreateVisitInput = z.output<typeof createVisitSchema>
+export type RecordVisitAssistInput = z.output<typeof recordVisitAssistSchema>
+export type RemoveVisitAssistInput = z.output<typeof removeVisitAssistSchema>
 
 // ---------------------------------------------------------------------------
 // Error translation

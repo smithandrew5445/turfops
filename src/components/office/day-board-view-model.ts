@@ -110,6 +110,25 @@ export type BoardCrew = {
    * and hours are what the eventual costing divides by. Null when nothing is complete yet.
    */
   laborHours: string | null
+  /**
+   * Hours this crew worked HELPING ANOTHER CREW today, as a decimal string (TURF-045).
+   *
+   * SEPARATE FROM `laborHours`, NOT FOLDED INTO IT, and that is the whole design decision. Before
+   * this field the board summed `visits.labor_hours` grouped by the visit's own crew, so assist
+   * hours were credited to NOBODY — on the seeded route for 2026-08-23 the board read Crew A 4.07
+   * hours while Crew A had also worked 1.25 hours on Crew B's stop, a 23% understatement of their
+   * day. Because those hours inflated no one, the error cancelled out of every total and was
+   * invisible unless you went looking.
+   *
+   * Kept as its own number rather than added into `laborHours` for two reasons. It answers a
+   * different question — "was this crew doing their own route or bailing out another one?" is the
+   * management question, and a single blended figure cannot express it. And `laborHours` is scoped to
+   * this crew's OWN completed stops, which is what the per-stop revenue beside it divides by; adding
+   * borrowed hours to that denominator would make revenue-per-hour wrong in the other direction.
+   *
+   * Null when this crew helped nobody today, which is the common case.
+   */
+  assistHours: string | null
   /** Revenue on this crew's COMPLETED stops. Absent without `financials:read`. */
   completeRevenueMicros?: Micros
 }

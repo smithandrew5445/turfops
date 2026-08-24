@@ -49,6 +49,7 @@ describe('assembleDayBoard — grouping', () => {
         stop({ visitId: 'a2', assignedCrewLabel: 'Crew A' }),
       ],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: true,
     })
@@ -72,6 +73,7 @@ describe('assembleDayBoard — grouping', () => {
         stop({ visitId: 'b2', assignedCrewLabel: 'Crew B', sequence: 4 }),
       ],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: false,
     })
@@ -88,6 +90,7 @@ describe('assembleDayBoard — grouping', () => {
         stop({ visitId: 'second', addressLine1: '2207 Birch Hollow Way' }),
       ],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: false,
     })
@@ -109,6 +112,7 @@ describe('assembleDayBoard — grouping', () => {
         stop({ visitId: 'orphan', assignedCrewLabel: null }),
       ],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: false,
     })
@@ -129,6 +133,7 @@ describe('assembleDayBoard — grouping', () => {
         stop({ visitId: 'spaces', assignedCrewLabel: '   ' }),
       ],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: false,
     })
@@ -145,6 +150,7 @@ describe('assembleDayBoard — grouping', () => {
         stop({ visitId: 'a2', assignedCrewLabel: ' Crew A ' }),
       ],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: false,
     })
@@ -164,6 +170,7 @@ describe('assembleDayBoard — progress', () => {
         stop({ visitId: 'ahead', status: 'scheduled' }),
       ],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: false,
     })
@@ -184,6 +191,7 @@ describe('assembleDayBoard — progress', () => {
         stop({ visitId: 'rained', status: 'skipped' }),
       ],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: false,
     })
@@ -197,6 +205,7 @@ describe('assembleDayBoard — progress', () => {
       date: '2026-08-21',
       stops: [stop({ visitId: 'live', status: 'in_progress' })],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: false,
     })
@@ -206,6 +215,7 @@ describe('assembleDayBoard — progress', () => {
       date: '2026-08-21',
       stops: [stop({ visitId: 'ahead', status: 'scheduled' })],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: false,
     })
@@ -226,6 +236,7 @@ describe('assembleDayBoard — progress', () => {
         ['Crew A', '4.07'],
         ['Crew B', '9.45'],
       ]),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: false,
     })
@@ -239,6 +250,7 @@ describe('assembleDayBoard — progress', () => {
       date: '2026-08-21',
       stops: [stop({ visitId: 'ahead', status: 'scheduled' })],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: false,
     })
@@ -262,6 +274,7 @@ describe('assembleDayBoard — the hold worklist', () => {
         }),
       ],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: true,
     })
@@ -276,6 +289,7 @@ describe('assembleDayBoard — the hold worklist', () => {
       date: '2026-08-21',
       stops: [stop({ visitId: 'worked', status: 'complete', isOnHold: true })],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: false,
     })
@@ -288,6 +302,7 @@ describe('assembleDayBoard — the hold worklist', () => {
       date: '2026-08-21',
       stops: [stop({ visitId: 'a1' })],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: false,
     })
@@ -303,6 +318,7 @@ describe('assembleDayBoard — the hold worklist', () => {
       date: '2026-08-21',
       stops: [stop({ visitId: 'kestrel', isOnHold: true })],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: false,
     })
@@ -324,6 +340,7 @@ describe('assembleDayBoard — money', () => {
         stop({ visitId: 'ahead', status: 'scheduled', revenueMicros: 999_000_000n }),
       ],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: true,
     })
@@ -342,6 +359,7 @@ describe('assembleDayBoard — money', () => {
         stop({ visitId: 'bexley', status: 'complete', revenueMicros: 245_000_000n }),
       ],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: true,
     })
@@ -360,6 +378,7 @@ describe('assembleDayBoard — money', () => {
         stop({ visitId: 'unpriced', status: 'complete', revenueMicros: null }),
       ],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: true,
     })
@@ -375,6 +394,7 @@ describe('assembleDayBoard — money', () => {
       date: '2026-08-21',
       stops: [stop({ visitId: 'done', status: 'complete' })],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: { visitCount: 0, oldestLabel: null, missingRevenueCount: 0 },
       canReadMoney: false,
     })
@@ -388,6 +408,7 @@ describe('assembleDayBoard — money', () => {
       date: '2026-08-23',
       stops: [],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: true,
     })
@@ -403,6 +424,7 @@ describe('assembleDayBoard — the empty day', () => {
       date: '2026-08-23',
       stops: [],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: true,
     })
@@ -421,6 +443,7 @@ describe('assembleDayBoard — the empty day', () => {
       date: '2026-08-23',
       stops: [],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: {
         visitCount: 53,
         oldestLabel: 'Friday, Oct 24',
@@ -442,6 +465,7 @@ describe('assembleDayBoard — the empty day', () => {
       date: '2026-08-21',
       stops: [],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: false,
     })
@@ -466,13 +490,77 @@ describe('assembleDayBoard — cross-crew help', () => {
         }),
       ],
       laborHoursByCrew: new Map(),
+      assistHoursByCrew: new Map(),
       unbilled: EMPTY_UNBILLED,
       canReadMoney: false,
     })
 
     expect(board.crews[0]?.stops[0]?.assistingCrews).toEqual(['Crew A'])
-    // The assist does NOT create a column for Crew A: the stop belongs to the crew booked on it,
-    // and an assisting crew with a column would double-count the stop.
+    // BEING MENTIONED ON A STOP DOES NOT CREATE A COLUMN. The stop belongs to the crew booked on it,
+    // and giving an assisting crew a column here would double-count the stop. Recorded HOURS are a
+    // different matter — see the next test, which is the one case that does earn a column.
     expect(board.crews.map((c) => c.name)).toEqual(['Crew B'])
+  })
+
+  it('credits assist hours to the crew that worked them, separately from their own', () => {
+    // THE DEFECT THIS FIXES WAS LIVE AND MEASURED (TURF-045). `getLaborHoursByCrew` groups
+    // `visits.labor_hours` by the VISIT's crew, so an assisting crew's hours were credited to nobody
+    // at all. On the seeded route for 2026-08-23 the board read Crew A 4.07 hours while Crew A had
+    // also worked 1.25 hours on Crew B's stop — their day understated by 23%. Because the hours
+    // inflated no one, the error cancelled out of every total and was invisible.
+    const board = assembleDayBoard({
+      date: '2026-08-23',
+      stops: [
+        stop({ visitId: 'a1', assignedCrewLabel: 'Crew A', status: 'complete' }),
+        stop({
+          visitId: 'ridgeline',
+          assignedCrewLabel: 'Crew B',
+          status: 'complete',
+          assistingCrews: ['Crew A'],
+        }),
+      ],
+      laborHoursByCrew: new Map([
+        ['Crew A', '4.07'],
+        ['Crew B', '9.45'],
+      ]),
+      assistHoursByCrew: new Map([['Crew A', '1.25']]),
+      unbilled: EMPTY_UNBILLED,
+      canReadMoney: false,
+    })
+
+    const crewA = board.crews.find((c) => c.name === 'Crew A')
+    // SEPARATE, not summed into laborHours. Those answer different questions, and `laborHours` is the
+    // denominator the revenue beside it divides by — adding borrowed hours to it would make
+    // revenue-per-hour wrong in the other direction.
+    expect(crewA?.laborHours).toBe('4.07')
+    expect(crewA?.assistHours).toBe('1.25')
+    // Crew B helped nobody, so they carry no assist figure rather than a '0.00' that reads as a
+    // measurement of nothing.
+    expect(board.crews.find((c) => c.name === 'Crew B')?.assistHours).toBeNull()
+  })
+
+  it('gives a column to a crew whose whole day was helping someone else', () => {
+    // A crew who finished early, drove over and spent the afternoon on another route has NO stops of
+    // their own. Grouping by stops alone means they appear nowhere — their hours are recorded and the
+    // one screen that reports the day's work says they did none.
+    const board = assembleDayBoard({
+      date: '2026-08-23',
+      stops: [stop({ visitId: 'b1', assignedCrewLabel: 'Crew B', status: 'complete' })],
+      laborHoursByCrew: new Map([['Crew B', '9.45']]),
+      assistHoursByCrew: new Map([['Crew C', '3.50']]),
+      unbilled: EMPTY_UNBILLED,
+      canReadMoney: false,
+    })
+
+    const crewC = board.crews.find((c) => c.name === 'Crew C')
+    expect(crewC).toBeDefined()
+    expect(crewC?.assistHours).toBe('3.50')
+    // No stops, no own hours — the same shape as a crew whose day has not started, which the
+    // renderer already handles.
+    expect(crewC?.stops).toEqual([])
+    expect(crewC?.laborHours).toBeNull()
+    expect(crewC?.completeCount).toBe(0)
+    // And it must not invent work: the day's stop count is unchanged by the extra column.
+    expect(board.crews.flatMap((c) => c.stops)).toHaveLength(1)
   })
 })

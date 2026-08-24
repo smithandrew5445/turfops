@@ -69,10 +69,24 @@ function makeDb() {
             returning: () => Promise.reject(toThrow),
           }
         }
-        return {
+        const inserted: Record<string, unknown> = {
           then: (resolve: (v: unknown) => unknown) => Promise.resolve(undefined).then(resolve),
           returning: () => Promise.resolve(nextReturning()),
         }
+        // TURF-045 upserts an assist rather than refusing a duplicate, so the chain has to continue
+        // past `values`. Recorded as its own kind: "did the action UPSERT or plain-insert" is exactly
+        // the claim the idempotency test rests on, and a mock that flattened them would hide it.
+        inserted.onConflictDoUpdate = (config: unknown) => {
+          recorded.push({ kind: 'onConflictDoUpdate', table: name, values: config })
+          return { then: (resolve: (v: unknown) => unknown) => Promise.resolve(undefined).then(resolve) }
+        }
+        return inserted
+      },
+    }),
+    delete: (table: { _: { name?: string } }) => ({
+      where: (condition: unknown) => {
+        recorded.push({ kind: 'delete', table: tableName(table), values: condition })
+        return { then: (resolve: (v: unknown) => unknown) => Promise.resolve(undefined).then(resolve) }
       },
     }),
     update: (table: { _: { name?: string } }) => ({
@@ -113,10 +127,13 @@ const {
   cancelVisit,
   completeVisit,
   createVisit,
+  recordVisitAssist,
+  removeVisitAssist,
   rescheduleVisit,
   skipVisit,
   startVisit,
   submitCreateVisitForm,
+  submitRecordVisitAssistForm,
   submitRescheduleVisitForm,
 } = await import('./visits')
 
@@ -223,6 +240,18 @@ const SKIP_INPUT = {
   reason: 'rain',
 }
 
+/** A second crew, so an assist fixture can name one that is NOT the crew on the visit. */
+// Deliberately NOT 5555… — that uuid is already the crew session's userId, and a fixture that
+// reused it would make an assist test that passed for the wrong reason unreadable.
+const OTHER_CREW_ID = '66666666-6666-4666-8666-666666666666'
+
+const ASSIST_INPUT = {
+  visitId: VISIT_ID,
+  crewId: OTHER_CREW_ID,
+  laborHours: '1.25',
+  assistingCrewSize: 1,
+}
+
 const CREATE_INPUT = {
   propertyId: PROPERTY_ID,
   divisionId: DIVISION_ID,
@@ -271,6 +300,8 @@ describe('every action denies an unauthenticated caller', () => {
       () => rescheduleVisit({ visitId: VISIT_ID, scheduledDate: '2026-08-28', reason: 'rain' }),
     ],
     ['createVisit', () => createVisit(CREATE_INPUT)],
+    ['recordVisitAssist', () => recordVisitAssist(ASSIST_INPUT)],
+    ['removeVisitAssist', () => removeVisitAssist({ visitId: VISIT_ID, crewId: OTHER_CREW_ID })],
   ]
 
   for (const [name, invoke] of calls) {
@@ -325,6 +356,8 @@ describe('crew cannot reach the office scheduling actions', () => {
       () => rescheduleVisit({ visitId: VISIT_ID, scheduledDate: '2026-08-28', reason: 'rain' }),
     ],
     ['createVisit', () => createVisit(CREATE_INPUT)],
+    ['recordVisitAssist', () => recordVisitAssist(ASSIST_INPUT)],
+    ['removeVisitAssist', () => removeVisitAssist({ visitId: VISIT_ID, crewId: OTHER_CREW_ID })],
   ]
 
   for (const [name, invoke] of officeOnly) {
@@ -1133,5 +1166,142 @@ describe('form adapters preserve what the operator typed', () => {
         }),
       ),
     ).rejects.toThrow(/NEXT_REDIRECT/)
+  })
+})
+
+describe('cross-crew help (TURF-045)', () => {
+  beforeEach(() => {
+    signIn(officeSession())
+  })
+
+  it('records an assist on a completed visit and upserts rather than duplicating', async () => {
+    // THE UPSERT IS THE DESIGN, not a convenience. `visit_crew_assists_visit_crew_unique` allows one
+    // row per crew per visit, because a second row would double-count that crew's hours in every
+    // profitability figure. An operator correcting "actually it was 2 hours" is the EXPECTED second
+    // submission, so it has to update — refusing would mean removing the row to fix a typo.
+    selectQueue = [[visitRow({ status: 'complete' })], [crewRow({ id: OTHER_CREW_ID, name: 'Crew 1' })]]
+
+    const result = await recordVisitAssist(ASSIST_INPUT)
+
+    expect(result.ok).toBe(true)
+    const insert = recorded.find((entry) => entry.kind === 'insert')
+    expect(insert?.table).toBe('visit_crew_assists')
+    // BOTH crew columns, as the composite FK requires — the label comes off the resolved `crews` row,
+    // never from the caller, so the pair cannot disagree (TURF-031).
+    expect(insert?.values).toMatchObject({
+      visitId: VISIT_ID,
+      crewId: OTHER_CREW_ID,
+      assistingCrew: 'Crew 1',
+      laborHours: '1.25',
+      assistingCrewSize: 1,
+    })
+    expect(recorded.some((entry) => entry.kind === 'onConflictDoUpdate')).toBe(true)
+  })
+
+  it('refuses an assist on a visit that is not complete', async () => {
+    // An assist records work that happened; on a scheduled stop there is nothing to have helped with.
+    // It is also the ordering the costing needs — the visit's own labor_hours is written at
+    // completion, so an assist recorded first would sit against a denominator that does not exist.
+    selectQueue = [[visitRow({ status: 'scheduled' })]]
+
+    const result = await recordVisitAssist(ASSIST_INPUT)
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('VISIT_NOT_COMPLETE')
+    // And it wrote nothing.
+    expect(recorded.some((entry) => entry.kind === 'insert')).toBe(false)
+  })
+
+  it('refuses to credit the crew already booked on the visit', async () => {
+    // "Crew 2 helped Crew 2" would add that crew's hours to their own total twice, through two
+    // separate statements that cannot see each other. THE UNIQUE INDEX CANNOT CATCH THIS — the
+    // (visit, crew) pair is perfectly legal as far as the index is concerned, which is why the check
+    // is here rather than left to the database.
+    selectQueue = [[visitRow({ status: 'complete', crewId: CREW_ID })]]
+
+    const result = await recordVisitAssist({ ...ASSIST_INPUT, crewId: CREW_ID })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('CREW_ALREADY_ON_VISIT')
+    expect(result.error.fields?.crewId).toBeDefined()
+    expect(recorded.some((entry) => entry.kind === 'insert')).toBe(false)
+  })
+
+  it('refuses a retired crew with a field error, not a constraint violation', async () => {
+    selectQueue = [[visitRow({ status: 'complete' })], [crewRow({ id: OTHER_CREW_ID, isActive: false })]]
+
+    const result = await recordVisitAssist(ASSIST_INPUT)
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('CREW_NOT_ASSIGNABLE')
+  })
+
+  it('accepts hours with no headcount, which is the schema asymmetry', async () => {
+    // `visit_crew_assists_size_needs_hours` permits hours without a headcount and refuses the
+    // reverse: 3 people for an unknown duration cannot be added to anyone's worker-hours, while
+    // hours alone still move the total. The office often knows a crew came for the afternoon
+    // without knowing whether two or three of them did.
+    selectQueue = [[visitRow({ status: 'complete' })], [crewRow({ id: OTHER_CREW_ID, name: 'Crew 1' })]]
+
+    const result = await recordVisitAssist({ ...ASSIST_INPUT, assistingCrewSize: '' })
+
+    expect(result.ok).toBe(true)
+    const insert = recorded.find((entry) => entry.kind === 'insert')
+    expect(insert?.values).toMatchObject({ assistingCrewSize: null })
+  })
+
+  it('refuses a headcount with no hours', async () => {
+    // The other direction, refused by the schema AND here — so the operator gets a field error
+    // rather than a 500 from a check constraint (ADR-0003).
+    const result = await recordVisitAssist({
+      visitId: VISIT_ID,
+      crewId: OTHER_CREW_ID,
+      laborHours: '',
+      assistingCrewSize: 3,
+    })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('VALIDATION_FAILED')
+    expect(result.error.fields?.laborHours).toBeDefined()
+  })
+
+  it('refuses a zero-hour assist, which would record nothing', async () => {
+    // Unlike `visits.labor_hours`, where '0' is legal and honest for a 90-second salt pass, an assist
+    // of zero hours moves no number at all. It is a row that looks like progress and does nothing.
+    const result = await recordVisitAssist({ ...ASSIST_INPUT, laborHours: '0' })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('VALIDATION_FAILED')
+    expect(result.error.fields?.laborHours).toContain('records nothing')
+  })
+
+  it('removes an assist by (visit, crew) and revalidates the board', async () => {
+    selectQueue = [[visitRow({ status: 'complete' })]]
+
+    const result = await removeVisitAssist({ visitId: VISIT_ID, crewId: OTHER_CREW_ID })
+
+    expect(result.ok).toBe(true)
+    const deleted = recorded.find((entry) => entry.kind === 'delete')
+    expect(deleted?.table).toBe('visit_crew_assists')
+  })
+
+  it('the form adapter preserves what the operator typed on a rejected attempt', async () => {
+    // Never lose user input on failure (docs/standards.md). A rejected assist must echo the hours
+    // back, or the operator retypes a number they already read off a paper log.
+    const form = new FormData()
+    form.set('visitId', VISIT_ID)
+    form.set('crewId', OTHER_CREW_ID)
+    form.set('laborHours', 'not a number')
+    form.set('assistingCrewSize', '2')
+
+    const state = await submitRecordVisitAssistForm({}, form)
+
+    expect(state.result?.ok).toBe(false)
+    expect(state.values).toMatchObject({ laborHours: 'not a number', assistingCrewSize: '2' })
   })
 })

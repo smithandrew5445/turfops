@@ -244,6 +244,26 @@ export type SkipDetails = {
  * `kind` exists with a single member today so quotes and invoices can be added as further
  * members without restructuring the feed (TURF-006 notes). The renderer switches on it.
  */
+/**
+ * Another crew that helped on this visit, ready to render (TURF-045).
+ *
+ * PRE-FORMATTED, like every other label on this type. `hoursLabel` is null when the office knows a
+ * crew helped but not for how long — legitimate partial knowledge that the schema permits and the
+ * renderer must state rather than fill in.
+ *
+ * NO MONEY, and there is no field here able to hold it. An assist feeds the per-crew hours roll-up,
+ * which is office-only; the assist itself is a crew name, a headcount and a duration.
+ */
+export type VisitAssist = {
+  /** Needed by the remove control: the unique key is (visit_id, crew_id), never the label. */
+  crewId: string
+  crewName: string
+  /** "1.25 hr", or null when the hours were never recorded. */
+  hoursLabel: string | null
+  /** "2 people" / "1 person", or null when the headcount is unknown. */
+  peopleLabel: string | null
+}
+
 export type ActivityEntry = {
   kind: 'visit'
   id: string
@@ -276,6 +296,24 @@ export type ActivityEntry = {
   /** "Driveway + walk" — snow only. */
   serviceArea: string | null
   laborHoursLabel: string | null
+  /**
+   * The crew booked on this visit, as recorded on `visits.assigned_crew`.
+   *
+   * Carried so the assist control can EXCLUDE it from the crew list — "Crew B helped Crew B" would
+   * add that crew's hours to their own total twice, through two statements that cannot see each
+   * other, and the unique index cannot catch it (TURF-045).
+   *
+   * Null on an unassigned visit, which is a real state: a stop nobody is booked on is exactly what an
+   * owner needs to see, so it is not defaulted to a placeholder crew name.
+   */
+  assignedCrew: string | null
+  /**
+   * Crews that helped on this visit, beyond the one booked on it (TURF-045).
+   *
+   * Empty is the common case and renders as nothing at all — an "no other crew helped" line on every
+   * row in a 25-entry thread would be noise about a non-event.
+   */
+  assists: readonly VisitAssist[]
   /** Set when actual labor exceeded the estimate; rendered as a warning, not an error. */
   overageNote: string | null
   skip: SkipDetails | null

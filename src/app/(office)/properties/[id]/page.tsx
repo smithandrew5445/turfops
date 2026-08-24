@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 import { ActivityThread } from '@/components/office/activity-thread'
+import { VisitAssistActions } from '@/components/office/visit-assist-actions'
 import { ContactPanel } from '@/components/office/contact-panel'
 import { PropertyCrewNotesEditor } from '@/components/office/property-crew-notes-editor'
 import { PropertyDetailsPanel } from '@/components/office/property-details-panel'
@@ -163,7 +164,12 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
   // actually schedule — `can`, not a second session read, because the guard above already resolved
   // the role and re-deriving it here would make that guard look optional (ADR-0002).
   const canSchedule = can(auth.data.role, 'visit:write:schedule')
-  const crewOptions = canSchedule ? await getCrewOptions({ role: auth.data.role }) : []
+  // Cross-crew help is a COSTING write, not a scheduling one (TURF-045), so it is gated separately.
+  // The two permissions travel together on the office role today, but conflating them here would
+  // make a future read-only-scheduler role able to edit job-costing numbers.
+  const canRecordCosting = can(auth.data.role, 'visit:write:job_costing')
+  const crewOptions =
+    canSchedule || canRecordCosting ? await getCrewOptions({ role: auth.data.role }) : []
 
   return (
     <>
@@ -265,6 +271,27 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
                       crews={crewOptions}
                     />
                   )
+                : undefined
+            }
+            // CROSS-CREW HELP, per visit (TURF-045). Only on a COMPLETED visit: an assist records
+            // work that happened, and `recordVisitAssist` refuses one on any other status — so
+            // offering the control on a scheduled stop would be an invitation to a refusal.
+            //
+            // `entry.assists` carries what is already recorded, so a correction reads as a
+            // correction rather than as a second row appearing from nowhere.
+            assistActionsFor={
+              canRecordCosting
+                ? (entry) =>
+                    entry.status === 'complete' ? (
+                      <VisitAssistActions
+                        visitId={entry.id}
+                        assists={entry.assists}
+                        crewOptions={crewOptions}
+                        // Excluded from the list: "Crew B helped Crew B" would double-count that
+                        // crew's hours through two statements that cannot see each other.
+                        bookedCrewName={entry.assignedCrew}
+                      />
+                    ) : null
                 : undefined
             }
           />
