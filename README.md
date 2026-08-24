@@ -136,7 +136,7 @@ Prerequisites: Node 22+, Docker (for Postgres), npm.
 git clone <repo> && cd <repo>
 npm install
 cp .env.example .env          # then read the comments in it
-npm run db:up                 # starts Postgres 17 in Docker on :5432
+npm run db:up                 # starts Postgres 17 in Docker on 127.0.0.1:5433 (see below)
 npm run db:migrate            # applies every migration in drizzle/
 npm run db:seed               # loads the demo dataset
 npm run dev                   # http://localhost:3000
@@ -144,6 +144,11 @@ npm run dev                   # http://localhost:3000
 
 `npm run db:up` brings up only the `db` service from `docker-compose.yml`, so `npm run dev`
 runs on the host against a containerized database — the normal development loop.
+
+**It publishes on `127.0.0.1:5433`, not 5432**, because a machine that already runs Postgres on the
+conventional port produces a collision that does *not* fail loudly — both servers bind and a
+connection string naming `localhost:5432` may address the wrong one. `POSTGRES_HOST_PORT=5432`
+overrides it. See the Docker section for the migration this actually misdirected.
 
 `.env` needs a real `AUTH_SECRET` — Better Auth signs the session cookie with it, so sign-in
 fails without one:
@@ -425,9 +430,45 @@ standalone runner image. Deliberately not a route that queries: this answers "is
 and `db` has its own check. Conflating them would restart the app for a database fault that
 restarting cannot fix.
 
-**Note that the image itself has not yet been built or booted** — see TURF-041. Portability rule 2
-says the Dockerfile is maintained from day one, and it is written and reviewed, but "it runs" is
-currently an unverified claim.
+### Verified, not just written — 2026-08-24 (TURF-042)
+
+The image has now been built and booted, and the container has served real requests. Portability
+rule 2 is a claim about an artifact rather than about a file.
+
+| Measurement | Value |
+|---|---|
+| Image size | **234 MB** (`node:22-alpine`, standalone output) |
+| Cold boot to first HTTP 200 | **1.1 s** |
+| Restore-relevant: `sharp` inside Alpine | works — 8583 B JPEG re-encoded to 4483 B |
+
+What was exercised inside the container, none of which the host dev server proves:
+
+- Both seeded roles **sign in**, get a session cookie, and reach their role home. That exercises
+  `AUTH_URL`, cookie handling behind the container hostname, and the session provider installed by
+  `src/instrumentation.ts` under `node server.js` — a genuinely different module-loading path from
+  Vercel's serverless isolates, which is where the same wiring failed before (TURF-041).
+- `/board`, `/properties`, `/customers`, `/equipment`, `/info` and `/today` all render **200 with
+  real seeded data** and no signed-out shell.
+- The crew screen carries **no currency**, and the TURF-020 crew-size stepper renders.
+- A photo upload with `S3_*` **unset** returns **201** through the in-memory fallback and logs
+  `object storage is not configured … will NOT persist` — degraded deliberately rather than 500ing.
+- Migrations apply and `db:seed` loads the demo dataset against the compose Postgres. The seed's
+  storage-less path reports that it **skipped** uploading objects rather than silently writing rows
+  whose URLs would 404 (TURF-044).
+- `docker compose ps` reports the `app` service **`healthy`**, not merely `running`.
+
+**One real defect was found by booting it, and it is the reason this ticket existed.** The `db`
+service published `5432:5432` on all interfaces. A developer machine very often already runs Postgres
+on 5432, and that collision does not fail loudly — both servers bind, and a connection string naming
+`localhost:5432` may reach the wrong one. It did: a `drizzle-kit migrate` intended for the container
+reached an unrelated local server and was stopped only by an authentication failure, which is luck
+rather than a control. A migration is exactly the command whose blast radius makes "it happened to be
+refused" unacceptable as the safety mechanism.
+
+Now `127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432` — a different default port, bound to loopback only.
+Verified after the change: `localhost:5433` reaches the container, the LAN address does not reach it
+at all, and 5432 is unambiguously not ours. Set `POSTGRES_HOST_PORT=5432` for the conventional port
+if nothing else holds it.
 
 ## Hosting
 

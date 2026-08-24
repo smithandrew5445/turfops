@@ -76,8 +76,29 @@ services:
   db:
     image: postgres:17-alpine
     ports:
-      # Exposed so drizzle-kit and `npm run dev` on the host can reach it.
-      - '5432:5432'
+      # BOUND TO LOOPBACK, AND ON 5433 BY DEFAULT. Both halves were found by actually booting this
+      # stack for the first time (TURF-042), and each fixes a distinct problem:
+      #
+      # 5433, not 5432 — THIS IS A COLLISION THAT ALREADY HAPPENED AND IT WAS DANGEROUS. A developer
+      # machine very often already runs Postgres on 5432 (Homebrew, Postgres.app, another project's
+      # compose file). Docker publishing 0.0.0.0:5432 while a local server holds 127.0.0.1:5432 does
+      # NOT fail — both bind successfully, and which one a client reaches depends on address
+      # resolution. So `DATABASE_URL=...@localhost:5432/turfops` silently addresses the WRONG server
+      # while `docker compose ps` shows a happy container.
+      #
+      # On this machine that other server held unrelated work databases, and a `drizzle-kit migrate`
+      # aimed at the container went to it instead. It failed closed on authentication (different
+      # superuser) and wrote nothing — luck, not a control. A migration is exactly the command whose
+      # blast radius makes "it happened to be refused" unacceptable as the safety mechanism.
+      #
+      # 127.0.0.1, not the implicit 0.0.0.0 — the previous form published this database to every
+      # interface, so on a coffee-shop network anyone could reach it with the default password. On a
+      # phase-2 VPS that is worse: the app talks to `db` over the compose network and never needs a
+      # published port at all. Loopback keeps host tooling working and exposes nothing.
+      #
+      # Override when you want the conventional port and know nothing else holds it:
+      #   POSTGRES_HOST_PORT=5432 docker compose up
+      - '127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432'
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
