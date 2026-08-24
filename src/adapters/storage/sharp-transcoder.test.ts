@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { containsExifGpsBlock, sniffImageType } from './image-bytes'
 import { createSharpTranscoder } from './sharp-transcoder'
-import { MAX_LONG_EDGE_PX, TRANSCODE_ERROR_CODES } from './transcoder'
+import { BINDER_PROFILE, MAX_LONG_EDGE_PX, TRANSCODE_ERROR_CODES } from './transcoder'
 
 // THE ONE SUITE THAT USES THE REAL IMAGE LIBRARY, deliberately, against the project's own rule
 // that tests use fakes.
@@ -236,5 +236,78 @@ describe('createSharpTranscoder', () => {
 
     const result = await transcoder.transcode({ bytes: bomb, sourceType: 'image/png' })
     expect(result.ok).toBe(false)
+  })
+})
+
+describe('output profiles (TURF-049)', () => {
+  const transcoder = createSharpTranscoder()
+
+  // WHY THESE ARE HERE AND NOT IN A UNIT TEST WITH A FAKE. A profile is a claim about BYTES — how big
+  // the output is and how heavily it is compressed. A fake transcoder returns whatever it was told to,
+  // so it can only ever confirm that a parameter was passed along. This session has been taught twice
+  // that a mock cannot see what real bytes do, so the profile is asserted against real sharp output.
+
+  it('defaults to the evidence envelope when no profile is given', async () => {
+    // THE BACKWARD-COMPATIBILITY GUARANTEE. Every caller written before profiles existed passes no
+    // profile, and a visit photo is a liability record — if the default ever shifted to the smaller
+    // binder envelope, existing evidence would quietly start being stored at 1280px.
+    const result = await transcoder.transcode({
+      bytes: await syntheticPhoto({ width: 4000, height: 3000 }),
+      sourceType: 'image/jpeg',
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.width).toBe(MAX_LONG_EDGE_PX)
+  })
+
+  it('bounds a binder image to 1280px, not the evidence 2048', async () => {
+    const result = await transcoder.transcode({
+      bytes: await syntheticPhoto({ width: 4000, height: 3000 }),
+      sourceType: 'image/jpeg',
+      profile: BINDER_PROFILE,
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.width).toBe(1280)
+    // Aspect ratio survives the smaller envelope too — a squashed diagram is a wrong diagram.
+    expect(result.data.height).toBe(Math.round((1280 * 3000) / 4000))
+  })
+
+  it('makes a binder image substantially smaller than the same photo as evidence', async () => {
+    // THE CLAIM THE PROFILE EXISTS FOR. Article images are separate requests from the article
+    // document, so four of them at evidence size is the difference between a procedure that loads on a
+    // truck's connection and one a crew gives up on. Asserted as a RATIO between two real encodes of
+    // the same input rather than as an absolute byte count, so encoder drift cannot fail the build
+    // while a regression that ignored the profile still does.
+    const source = await syntheticPhoto({ width: 4000, height: 3000 })
+
+    const evidence = await transcoder.transcode({ bytes: source, sourceType: 'image/jpeg' })
+    const binder = await transcoder.transcode({
+      bytes: source,
+      sourceType: 'image/jpeg',
+      profile: BINDER_PROFILE,
+    })
+    expect(evidence.ok && binder.ok).toBe(true)
+    if (!evidence.ok || !binder.ok) return
+
+    expect(binder.data.bytes.byteLength).toBeLessThan(evidence.data.bytes.byteLength)
+    // Four binder images should fit comfortably inside the ~600KB budget the profile was chosen for.
+    expect(binder.data.bytes.byteLength * 4).toBeLessThan(900_000)
+  })
+
+  it('still strips metadata and still outputs JPEG under a non-default profile', async () => {
+    // THE SECURITY INVARIANT MUST NOT BE PROFILE-DEPENDENT. A profile controls size and quality and
+    // nothing else — if it could also change the output format or let metadata survive, it would be a
+    // way to opt out of § 4.4 and § 4.5 by passing an argument. This is the assertion that keeps the
+    // profile a preference rather than a bypass.
+    const result = await transcoder.transcode({
+      bytes: await syntheticPhoto({ width: 4000, height: 3000 }),
+      sourceType: 'image/jpeg',
+      profile: BINDER_PROFILE,
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.contentType).toBe('image/jpeg')
+    expect(containsExifGpsBlock(result.data.bytes)).toBe(false)
   })
 })

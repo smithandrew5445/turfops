@@ -5,13 +5,8 @@ import { randomUUID } from 'node:crypto'
 
 import { requirePermission } from '@/auth/guard'
 import { buildVisitPhotoKey, type FileStore } from '@/adapters/storage/types'
-import {
-  containsExifGpsBlock,
-  instantFromWallClock,
-  readExifDateTimeOriginal,
-  sniffImageType,
-} from '@/adapters/storage/image-bytes'
-import { TRANSCODE_ERROR_CODES, type ImageTranscoder } from '@/adapters/storage/transcoder'
+import { prepareImageForStorage } from '@/adapters/storage/prepare-image'
+import { EVIDENCE_PROFILE, type ImageTranscoder } from '@/adapters/storage/transcoder'
 import {
   assertVisitWritable,
   findRecentDuplicate,
@@ -211,53 +206,26 @@ export async function uploadVisitPhoto(
   //    chunked request may not carry one at all — so the cap is enforced twice, once cheaply on
   //    the claim and once authoritatively on the buffer. The route handler ahead of this
   //    streams with a hard ceiling so this is a backstop rather than the only guard.
-  if (file.bytes.byteLength === 0) {
-    return err({
-      code: PHOTO_UPLOAD_ERROR_CODES.empty,
-      message: 'That file is empty. Please retake the photo.',
-    })
-  }
-  if (file.bytes.byteLength > MAX_UPLOAD_BYTES) return err(tooLarge())
+  // 5–8. THE SHARED BYTE PIPELINE (`src/adapters/storage/prepare-image.ts`, extracted for TURF-049):
+  //       real length, magic-byte sniff, EXIF timestamp off the ORIGINAL bytes, mandatory re-encode,
+  //       GPS re-assert on the output. Extracted rather than copied for the binder-image path because
+  //       two copies of this order would drift, and the copy that drifted would be the one accepting
+  //       bytes the other rejects. `EVIDENCE_PROFILE` is named explicitly here — a visit photo is
+  //       evidence and wants the 2048px envelope, and stating it means a future default change cannot
+  //       silently shrink a liability record.
+  const prepared = await prepareImageForStorage(
+    { bytes: file.bytes, maxBytes: MAX_UPLOAD_BYTES, profile: EVIDENCE_PROFILE },
+    deps.transcoder,
+  )
+  if (!prepared.ok) return prepared
 
-  // 6. SNIFF. THE CLIENT'S DECLARED CONTENT TYPE IS NOT CONSULTED ANYWHERE IN THIS FUNCTION —
-  //    it is not a parameter, so there is no variable holding it to accidentally trust.
-  //    `photo.jpg` that is really a shell script dies here, on its bytes.
-  const sniffed = sniffImageType(file.bytes)
-  if (sniffed === null) {
-    return err({
-      code: PHOTO_UPLOAD_ERROR_CODES.notAnImage,
-      // Does not say WHAT we think it is. An attacker probing which formats the sniffer
-      // recognises gets one answer for every rejection.
-      message: 'That file is not a supported image. Use a JPEG, PNG, WebP or HEIC photo.',
-    })
-  }
+  const transcoded = { ok: true as const, data: prepared.data.image }
 
-  // 7. EXIF TIMESTAMP, read from the ORIGINAL bytes — it is about to be destroyed by step 8, and
-  //    that ordering is the entire resolution of § 4.5's two opposing demands (strip the
-  //    metadata, keep the timestamp).
-  //
-  //    EXIF WINS OVER THE CLIENT-SUPPLIED VALUE when both are present, because one we read out of
-  //    the file ourselves and the other arrives in a request body. For a liability timestamp that
-  //    precedence is the whole point.
-  const exifWallClock = readExifDateTimeOriginal(file.bytes)
-  const exifInstant =
-    exifWallClock === null ? null : instantFromWallClock(exifWallClock, BUSINESS_TIME_ZONE)
-  const resolvedTakenAt = exifInstant ?? takenAt
-
-  // 8. RE-ENCODE. Mandatory (decision 2): a failure here returns and stores nothing.
-  const transcoded = await deps.transcoder.transcode({ bytes: file.bytes, sourceType: sniffed })
-  if (!transcoded.ok) return transcoded
-
-  // A belt-and-braces assertion of the § 4.5 property on the actual output. The transcoder is
-  // supposed to drop the metadata block; this checks the bytes rather than trusting the option,
-  // because the cost of being wrong is storing the coordinates of a customer's house.
-  if (containsExifGpsBlock(transcoded.data.bytes)) {
-    console.error('[photos] transcoder emitted a GPS block; refusing to store')
-    return err({
-      code: TRANSCODE_ERROR_CODES.unavailable,
-      message: 'Photo processing is unavailable right now. The photo was not saved.',
-    })
-  }
+  // EXIF WINS OVER THE CLIENT-SUPPLIED VALUE when both are present, because one we read out of the
+  // file ourselves and the other arrives in a request body. For a liability timestamp that precedence
+  // is the whole point — and it stays here, in the caller, because it is a domain rule about visit
+  // photos rather than a property of the bytes.
+  const resolvedTakenAt = prepared.data.exifTakenAt ?? takenAt
 
   // IDEMPOTENCY. Checked here, after the re-encode, because the output byte size is the
   // comparison key — see `findRecentDuplicate` for what this does and does not catch. Done
