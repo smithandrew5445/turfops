@@ -4,8 +4,20 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { and, eq, isNull } from 'drizzle-orm'
 
+import { randomUUID } from 'node:crypto'
+
 import { requirePermission } from '@/auth/guard'
+import { prepareImageForStorage } from '@/adapters/storage/prepare-image'
+import { BINDER_PROFILE, type ImageTranscoder } from '@/adapters/storage/transcoder'
+import { buildInfoImageKey, type FileStore } from '@/adapters/storage/types'
 import { db } from '@/db/client'
+import {
+  assertArticleWritable,
+  countArticleImages,
+  deleteArticleImage,
+  insertArticleImage,
+  type WrittenArticleImage,
+} from '@/db/queries/info-images-write'
 import { infoArticles, infoCategories } from '@/db/schema/info'
 // The SHARED helper in src/lib, not the copy re-exported from equipment.schema. Reaching into another
 // feature's schema module for a generic utility is how two features end up coupled by an import
@@ -14,9 +26,14 @@ import { fieldErrorsFrom } from '@/lib/field-errors'
 import { err, ok, type Result } from '@/lib/result'
 
 import {
+  INFO_IMAGE_ERROR_CODES,
+  MAX_ARTICLE_IMAGES,
+  MAX_ARTICLE_IMAGE_BYTES,
   createInfoArticleSchema,
   createInfoCategorySchema,
   infoArticleIdSchema,
+  infoArticleImageIdSchema,
+  uploadInfoArticleImageSchema,
   slugify,
   updateInfoArticleSchema,
   updateInfoCategorySchema,
@@ -512,4 +529,185 @@ export async function submitInfoCategoryRow(formData: FormData): Promise<void> {
 function revalidateInfoSurfaces(): void {
   revalidatePath('/info')
   revalidatePath('/today/info')
+}
+
+// ---------------------------------------------------------------------------
+// Article images (TURF-049)
+// ---------------------------------------------------------------------------
+
+export type UploadInfoArticleImageDeps = {
+  fileStore: FileStore
+  transcoder: ImageTranscoder
+  /** Injected so a test can pin the storage key. Production passes nothing and gets a UUID. */
+  randomId?: () => string
+}
+
+/**
+ * Attach one image to a binder article.
+ *
+ * THE STEP ORDER IS THE SECURITY DESIGN, same as `uploadVisitPhoto`, and the shared steps are the
+ * shared function rather than a second copy (`prepareImageForStorage`):
+ *
+ *   1. AUTHORIZE (`info:write`) — first statement, before anything is read (ADR-0002).
+ *   2. VALIDATE the metadata with Zod. `altText` is required and not-blank here, matching the check
+ *      constraint, because an instructional image with no description is missing content.
+ *   3. AUTHORIZE THE ARTICLE and check the cap — before any byte work, so a rejected request costs
+ *      one indexed lookup rather than a transcode.
+ *   4. THE SHARED BYTE PIPELINE: real length, magic-byte sniff, mandatory re-encode at
+ *      `BINDER_PROFILE`, GPS re-assert on the output.
+ *   5. SERVER-GENERATE the key from the OUTPUT content type.
+ *   6. PUT the object, then INSERT the row; delete the object if the insert fails.
+ *
+ * NO IDEMPOTENCY KEY, unlike the photo path, and that is a considered difference rather than an
+ * omission. The photo path needs retry-dedup because a crew taps Upload on one bar of signal and the
+ * request may complete invisibly; a duplicate then costs a duplicated liability record. This is an
+ * office desktop on shop wifi, the cap is four, and a duplicate is visible immediately and removable
+ * in one click. Adding a dedup window here would be machinery guarding a case that resolves itself.
+ *
+ * THE EXIF TIMESTAMP IS DELIBERATELY DISCARDED. `prepareImageForStorage` returns it because the photo
+ * path needs it, and a binder image has no meaningful capture time — a diagram photographed today
+ * documents a procedure that has no date. Storing it would invite a screen to display it as though it
+ * meant something.
+ */
+export async function uploadInfoArticleImage(
+  input: unknown,
+  file: { bytes: Uint8Array; declaredByteSize: number },
+  deps: UploadInfoArticleImageDeps,
+): Promise<Result<WrittenArticleImage>> {
+  // 1. AUTHORIZE. First statement.
+  const auth = await requirePermission('info:write')
+  if (!auth.ok) return auth
+
+  // 2. SIZE CAP on what the request CLAIMS, checked before memory is committed. The buffer is checked
+  //    again authoritatively inside the shared pipeline — a `Content-Length` is a claim.
+  if (file.declaredByteSize > MAX_ARTICLE_IMAGE_BYTES) {
+    return err({
+      code: INFO_IMAGE_ERROR_CODES.tooLarge,
+      message: 'That image is too large. Please choose one under 12MB.',
+    })
+  }
+
+  // 3. VALIDATE.
+  const parsed = uploadInfoArticleImageSchema.safeParse(input)
+  if (!parsed.success) {
+    return err({
+      code: INFO_IMAGE_ERROR_CODES.validationFailed,
+      message: 'That image could not be saved. Check the highlighted fields.',
+      fields: fieldErrorsFrom(parsed.error),
+    })
+  }
+
+  const { articleId, altText } = parsed.data
+  const viewer = { role: auth.data.role }
+
+  // 4. AUTHORIZE THE ARTICLE AND CHECK THE CAP BEFORE ANY WORK ON THE BYTES. `insertArticleImage`
+  //    re-runs both inside its transaction, which is what closes the TOCTOU window; this check is what
+  //    makes the transcode conditional.
+  const writable = await assertArticleWritable(articleId, viewer)
+  if (!writable.ok) return writable
+
+  const existingCount = await countArticleImages(articleId)
+  if (existingCount >= MAX_ARTICLE_IMAGES) {
+    return err({
+      code: INFO_IMAGE_ERROR_CODES.tooMany,
+      message: `An article may carry ${MAX_ARTICLE_IMAGES} images. Remove one before adding another.`,
+    })
+  }
+
+  // 5. THE SHARED BYTE PIPELINE, at the BINDER profile — 1280px rather than the evidence 2048.
+  const prepared = await prepareImageForStorage(
+    { bytes: file.bytes, maxBytes: MAX_ARTICLE_IMAGE_BYTES, profile: BINDER_PROFILE },
+    deps.transcoder,
+  )
+  if (!prepared.ok) return prepared
+
+  const image = prepared.data.image
+
+  // 6. THE KEY IS SERVER-GENERATED from the OUTPUT content type. The uploaded filename is never read,
+  //    never joined into a path, never logged — there is no variable in this function holding it.
+  const keyResult = buildInfoImageKey({
+    articleId,
+    contentType: image.contentType,
+    randomId: (deps.randomId ?? randomUUID)(),
+  })
+  if (!keyResult.ok) return keyResult
+
+  // 7. OBJECT FIRST, THEN ROW. An orphaned object is an invisible ~150KB; an orphaned row is a broken
+  //    image in a procedure a crew is trying to follow. So the row is only written once the bytes are
+  //    durable, and the object is removed if the row fails.
+  const put = await deps.fileStore.put({
+    key: keyResult.data,
+    body: image.bytes,
+    contentType: image.contentType,
+    cacheControl: 'private, max-age=31536000, immutable',
+  })
+  if (!put.ok) {
+    return err({
+      code: INFO_IMAGE_ERROR_CODES.storageUnavailable,
+      message: 'Image storage is unavailable right now. The image was not saved.',
+    })
+  }
+
+  const written = await insertArticleImage(
+    {
+      articleId,
+      storageKey: keyResult.data,
+      contentType: image.contentType,
+      byteSize: image.bytes.byteLength,
+      width: image.width,
+      height: image.height,
+      altText,
+      uploaderUserId: auth.data.session.userId,
+    },
+    viewer,
+    MAX_ARTICLE_IMAGES,
+  )
+
+  if (!written.ok) {
+    // Best effort: the row is the source of truth, so an object with no row must not linger. A failed
+    // delete here leaves an unreferenced object, which is why it is logged rather than swallowed.
+    const cleanup = await deps.fileStore.delete(keyResult.data)
+    if (!cleanup.ok) {
+      console.error('[info-images] orphaned object after failed insert:', keyResult.data)
+    }
+    return written
+  }
+
+  revalidateInfoSurfaces()
+  return written
+}
+
+/**
+ * Remove one image from an article.
+ *
+ * ROW FIRST, THEN OBJECT — the opposite order from the upload, and for the same underlying reason. If
+ * the object delete fails the article is still correct and the cost is one unreferenced object; the
+ * reverse would leave a row pointing at bytes that are gone.
+ */
+export async function removeInfoArticleImage(
+  input: unknown,
+  deps: { fileStore: FileStore },
+): Promise<Result<{ id: string }>> {
+  const auth = await requirePermission('info:write')
+  if (!auth.ok) return auth
+
+  const parsed = infoArticleImageIdSchema.safeParse(input)
+  if (!parsed.success) {
+    return err({
+      code: INFO_IMAGE_ERROR_CODES.validationFailed,
+      message: 'That image could not be removed.',
+      fields: fieldErrorsFrom(parsed.error),
+    })
+  }
+
+  const deleted = await deleteArticleImage(parsed.data.id, { role: auth.data.role })
+  if (!deleted.ok) return deleted
+
+  const removed = await deps.fileStore.delete(deleted.data.storageKey)
+  if (!removed.ok) {
+    console.error('[info-images] row deleted but object remains:', deleted.data.storageKey)
+  }
+
+  revalidateInfoSurfaces()
+  return ok({ id: parsed.data.id })
 }

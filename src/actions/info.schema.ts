@@ -224,3 +224,68 @@ export type CreateInfoArticleInput = z.output<typeof createInfoArticleSchema>
 export type UpdateInfoArticleInput = z.output<typeof updateInfoArticleSchema>
 export type CreateInfoCategoryInput = z.output<typeof createInfoCategorySchema>
 export type UpdateInfoCategoryInput = z.output<typeof updateInfoCategorySchema>
+
+// ---------------------------------------------------------------------------
+// Article images (TURF-049)
+// ---------------------------------------------------------------------------
+//
+// THESE CONSTANTS LIVE HERE, NOT BESIDE THE ACTION, and the reason is a build error worth knowing:
+// `src/actions/info.ts` is a `'use server'` module, where only async functions may be exported.
+// `export const MAX_ARTICLE_IMAGES = 4` there fails at request time with "Only async functions are
+// allowed to be exported in a 'use server' file" — and neither `tsc --noEmit` nor eslint catches it.
+// `photos.schema.ts` records the same discovery. Anything the route handler shares that is not an
+// async function belongs in this plain module.
+
+/**
+ * How many images one article may carry.
+ *
+ * FOUR, and it is a product decision rather than a technical ceiling. A shop procedure in this trade
+ * is text-primary with a confirming picture — the image answers "which of these two similar-looking
+ * bolts", never "what are the steps". Four is enough for a genuinely visual procedure (threading a
+ * trimmer head) and low enough that the article stays a document rather than becoming a gallery.
+ *
+ * It is also a load budget. Article images are SEPARATE REQUESTS from the article document, so four at
+ * the binder profile is ~600KB on top of the page. Uncapped, an enthusiastic afternoon of authoring
+ * would produce a procedure a crew on a truck gives up waiting for — and the crew screen's whole claim
+ * is that it works in bad conditions.
+ */
+export const MAX_ARTICLE_IMAGES = 4
+
+/**
+ * The byte ceiling for one uploaded image, before re-encoding.
+ *
+ * Same 12MB as a visit photo, deliberately: this is a cap on what a PHONE CAMERA produces, and the
+ * office is uploading from the same phones the crews carry. The output size is governed by
+ * `BINDER_PROFILE`, not by this — so a generous input cap costs nothing in storage and avoids
+ * rejecting a photo the author cannot easily shrink.
+ */
+export const MAX_ARTICLE_IMAGE_BYTES = 12 * 1024 * 1024
+
+export const INFO_IMAGE_ERROR_CODES = {
+  tooLarge: 'INFO_IMAGE_TOO_LARGE',
+  notAnImage: 'INFO_IMAGE_NOT_AN_IMAGE',
+  empty: 'INFO_IMAGE_EMPTY',
+  tooMany: 'INFO_IMAGE_TOO_MANY',
+  articleNotFound: 'INFO_ARTICLE_NOT_FOUND',
+  validationFailed: 'VALIDATION_FAILED',
+  storageUnavailable: 'INFO_IMAGE_STORAGE_UNAVAILABLE',
+} as const
+
+/**
+ * Uploading one image against one article.
+ *
+ * `altText` is REQUIRED and not-blank, matching `info_article_images_alt_text_not_blank` in the
+ * database. It is not an accessibility afterthought here: an instructional diagram is the one case
+ * where the image IS the content, so a missing description is missing content — and it doubles as the
+ * sunlight fallback and the offline fallback, since a crew whose image has not loaded still gets
+ * "Grease point, left spindle, behind the pulley" rather than a broken-image icon.
+ */
+export const uploadInfoArticleImageSchema = z.object({
+  articleId: uuidField('The article'),
+  altText: requiredText('A description of the image', 300),
+})
+
+/** Removing one image. Its own narrow schema: one id, no chance of editing anything else. */
+export const infoArticleImageIdSchema = z.object({ id: uuidField('The image') })
+
+export type UploadInfoArticleImageInput = z.output<typeof uploadInfoArticleImageSchema>

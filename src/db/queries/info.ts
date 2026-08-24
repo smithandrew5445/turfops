@@ -3,11 +3,23 @@ import 'server-only'
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 
 import { db } from '@/db/client'
-import { infoArticles, infoCategories } from '@/db/schema/info'
+import { infoArticleImages, infoArticles, infoCategories } from '@/db/schema/info'
 import { can } from '@/lib/auth'
 import { formatDate } from '@/lib/datetime'
 
 import type { Viewer } from './viewer'
+
+/**
+ * WHERE ARTICLE IMAGE BYTES ARE SERVED FROM — the one definition of this path (TURF-048).
+ *
+ * NO FILE EXTENSION, and that is a booby-trap defence rather than a style choice: `public/sw.js`'s
+ * `isShellAsset` matches on extension and serves matches CACHE-FIRST with no viewer-role check. An
+ * extension here would make "add jpe?g to that regex" the obvious wrong fix for offline images.
+ *
+ * Under `/today` so `route-policy.ts`'s `FIELD_PREFIXES` prefix-match already authorizes it for crew
+ * and office with no edit to the authorization surface. See the route handler for the full argument.
+ */
+export const ARTICLE_IMAGE_PATH_PREFIX = '/today/info/img/'
 
 // READS FOR THE INFORMATION SECTION (Slice 3).
 //
@@ -384,4 +396,88 @@ export async function hasVisibleInfoArticles(viewer: Viewer): Promise<boolean> {
     .limit(1)
 
   return rows.length > 0
+}
+
+/**
+ * One article image, for the byte-serving route (TURF-048).
+ *
+ * THE AUDIENCE FILTER IS THE ACCESS CONTROL, not the id's randomness. Joined to the article and passed
+ * through the SAME `visibilityFor` predicate the binder index and article reader use — so a crew cannot
+ * fetch the image attached to an `audience: 'office'` draft about pricing by guessing its id. A uuid is
+ * unguessable in practice and "unguessable" is not an access control; if the id ever leaks, or a future
+ * screen renders one for the wrong viewer, this predicate is what still holds.
+ *
+ * Reusing `visibilityFor` rather than restating the rule is the point. Two copies would drift, and the
+ * copy that drifted would be this one — the byte path, which no human looks at while clicking around.
+ *
+ * Returns null for every failure mode — no such image, deleted article, wrong audience, unpublished
+ * draft, no `info:read` — because the caller turns all of them into the same 404. Distinguishing them
+ * would tell an unauthorized caller which ids are real.
+ */
+export async function getArticleImageForRead(
+  imageId: string,
+  viewer: Viewer,
+): Promise<{ storageKey: string; contentType: string } | null> {
+  if (!can(viewer.role, 'info:read')) return null
+
+  const rows = await db
+    .select({
+      storageKey: infoArticleImages.storageKey,
+      contentType: infoArticleImages.contentType,
+    })
+    .from(infoArticleImages)
+    .innerJoin(infoArticles, eq(infoArticles.id, infoArticleImages.articleId))
+    .where(
+      and(
+        eq(infoArticleImages.id, imageId),
+        isNull(infoArticles.deletedAt),
+        visibilityFor(viewer),
+      ),
+    )
+    .limit(1)
+
+  return rows[0] ?? null
+}
+
+/**
+ * The images attached to one article, in author order, for rendering.
+ *
+ * Returns the ROUTE PATH rather than a storage key or a signed URL. The key is an internal identifier
+ * with no reason to reach a component, and a signed URL is the thing TURF-048 exists to avoid — so the
+ * only thing a renderer ever sees is a path on our own origin.
+ */
+export async function getArticleImages(
+  articleId: string,
+  viewer: Viewer,
+): Promise<readonly { id: string; src: string; altText: string; width: number; height: number }[]> {
+  if (!can(viewer.role, 'info:read')) return []
+
+  const rows = await db
+    .select({
+      id: infoArticleImages.id,
+      altText: infoArticleImages.altText,
+      width: infoArticleImages.width,
+      height: infoArticleImages.height,
+    })
+    .from(infoArticleImages)
+    .innerJoin(infoArticles, eq(infoArticles.id, infoArticleImages.articleId))
+    .where(
+      and(
+        eq(infoArticleImages.articleId, articleId),
+        isNull(infoArticles.deletedAt),
+        visibilityFor(viewer),
+      ),
+    )
+    .orderBy(asc(infoArticleImages.sortOrder))
+
+  return rows.map((row) => ({
+    id: row.id,
+    // BUILT HERE, IN ONE PLACE. The route owns this shape; a component interpolating it would be a
+    // second definition of the same path, and the extension-less form is a deliberate defence against
+    // `isShellAsset` in public/sw.js (see the route's own note).
+    src: `${ARTICLE_IMAGE_PATH_PREFIX}${row.id}`,
+    altText: row.altText,
+    width: row.width,
+    height: row.height,
+  }))
 }
