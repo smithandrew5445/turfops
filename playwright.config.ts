@@ -46,6 +46,24 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? 'github' : 'list',
+  // ASSERTION BUDGET, RAISED FROM THE 5s DEFAULT (TURF-046).
+  //
+  // NOT "raise the timeout and hope" — that antipattern is called out in `equipment.spec.ts`, where a
+  // 20s wait disproved the theory because the page had genuinely rendered and the row was simply
+  // absent. Here the opposite is proven, by artifact: the failing runs captured
+  // `text: Loading property record`, which is `properties/[id]/loading.tsx`. The page was still
+  // RENDERING when the assertion expired.
+  //
+  // The cause is `next dev` compiling routes on demand while five workers compete for the same server.
+  // `/properties/[id]` measures 6.4s cold against a 5s budget, so whichever booking assertion happens
+  // to land during a compile is the one that fails — which is why the failing pair MOVED between runs
+  // and looked like a data race for two days.
+  //
+  // 15s is the assertion budget only; the per-test timeout is untouched, so a genuinely hung test still
+  // fails at the normal point rather than being masked. The more honest fix is running e2e against
+  // `next build && next start`, which removes the compile cost entirely instead of waiting it out —
+  // filed in TURF-046 rather than done here, because it changes what the suite is testing.
+  expect: { timeout: 15_000 },
   use: {
     baseURL: BASE_URL,
     trace: 'on-first-retry',

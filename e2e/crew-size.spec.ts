@@ -2,7 +2,7 @@ import postgres from 'postgres'
 import { expect, test } from '@playwright/test'
 
 import { businessLocalDate } from '../src/lib/datetime'
-import { restoreVisits, snapshotVisits, type VisitSnapshot } from './restore-visits'
+import { restoreSeededVisits } from './restore-visits'
 
 // THE CREW-SIZE STEPPER, END TO END (TURF-020): tap it, complete the stop, and read what Postgres
 // actually holds.
@@ -80,19 +80,14 @@ test.describe('crew size makes labor hours auditable', () => {
     'the crew-size stepper is a crew-screen control; field-mobile holds the crew session',
   )
 
-  // `businessLocalDate`, not a UTC slice — the latter returns TOMORROW from 8pm Eastern, so an
-  // evening run would snapshot the wrong day and restore nothing.
-  const workDate = businessLocalDate()
-  let snapshot: VisitSnapshot
-
-  test.beforeAll(async () => {
-    snapshot = await snapshotVisits(workDate)
-  })
-
+  // NO `beforeAll` SNAPSHOT ANY MORE (TURF-046). This file and `offline-queue.spec.ts` mutate the same
+  // seeded rows from different files, therefore different parallel workers, so each snapshot could
+  // capture the other's in-flight write as "the original" and restore it permanently. It did exactly
+  // that. The restore now reads `src/db/seed/data.ts` instead of the database.
   test.afterAll(async () => {
     // Runs even when a test fails, which is the case that matters: a failed run must not be the one
     // that eats the seeded route.
-    await restoreVisits(workDate, snapshot)
+    await restoreSeededVisits()
   })
 
   test.afterEach(async ({ page }) => {

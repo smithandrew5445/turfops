@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { businessLocalDate } from '../src/lib/datetime'
-import { restoreVisits, snapshotVisits, type VisitSnapshot } from './restore-visits'
+import { restoreSeededVisits } from './restore-visits'
 
 // THE OFFLINE ROUND TRIP (TURF-013).
 //
@@ -134,19 +134,16 @@ test.describe('offline write queue', () => {
     'the offline queue is a crew-screen behaviour; field-mobile holds the crew session',
   )
 
-  // `businessLocalDate`, not `toISOString().slice(0,10)` — the latter is UTC and returns TOMORROW from
-  // 8pm Eastern, so an evening test run would snapshot the wrong day and restore nothing.
-  const workDate = businessLocalDate()
-  let snapshot: VisitSnapshot
-
-  test.beforeAll(async () => {
-    snapshot = await snapshotVisits(workDate)
-  })
-
+  // NO `beforeAll` SNAPSHOT ANY MORE (TURF-046). Snapshotting here captured whatever a SIBLING WORKER
+  // had already written — `crew-size.spec.ts` mutates the same seeded rows from a different file, so a
+  // different worker — and then wrote that residue back as though it were the original. It destroyed
+  // the demo's live `in_progress` row. The restore now comes from `src/db/seed/data.ts`, which has one
+  // answer regardless of who is running or when.
   test.afterAll(async () => {
-    // The demo day goes back exactly as it was. Runs even when a test fails, which is the case that
-    // matters — a failed run must not be the one that eats the seeded route.
-    await restoreVisits(workDate, snapshot)
+    // The demo day goes back to what the seed declares. Runs even when a test fails, which is the case
+    // that matters — a failed run must not be the one that eats the seeded route. Idempotent, so a
+    // sibling worker doing this at the same moment writes identical values.
+    await restoreSeededVisits()
   })
 
   test.afterEach(async ({ context, page }) => {
