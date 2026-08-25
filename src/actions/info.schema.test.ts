@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import {
+  ARTICLE_IMAGE_TOO_LARGE_MESSAGE,
   MAX_ARTICLE_IMAGES,
   MAX_ARTICLE_IMAGE_BYTES,
   MAX_INFO_ARTICLES,
@@ -42,6 +43,20 @@ describe('the storage ceilings', () => {
     // 12MB in is what a phone camera produces; `BINDER_PROFILE` decides what is stored. A tight input
     // cap would reject photos the author cannot easily shrink, for no storage benefit.
     expect(MAX_ARTICLE_IMAGE_BYTES).toBe(12 * 1024 * 1024)
+  })
+
+  it('the refusal message is derived from the constant, not hardcoded (TURF-052 AC1)', () => {
+    // THE BUG THIS GUARDS. The message was hardcoded as "under 12MB" at four sites, and when the
+    // enforced cap was lower than that, the documented cap and the enforced cap differed. AC1
+    // requires "the documented cap and the enforced cap are the same number", which means changing
+    // MAX_ARTICLE_IMAGE_BYTES must change what callers are told.
+    //
+    // ASSERTS THE MESSAGE CONTAINS THE MEGABYTE FIGURE COMPUTED FROM THE CONSTANT, not the literal
+    // string '12MB'. If this test hardcodes '12MB', it passes with the constant at any value — a
+    // test that restates the bug as correct. Instead, derive the expected figure from the constant,
+    // so raising the cap without updating the message FAILS this test.
+    const expectedMB = Math.round(MAX_ARTICLE_IMAGE_BYTES / (1024 * 1024))
+    expect(ARTICLE_IMAGE_TOO_LARGE_MESSAGE).toContain(`${expectedMB}MB`)
   })
 })
 

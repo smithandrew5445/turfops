@@ -107,8 +107,17 @@ export async function POST(request: Request): Promise<Response> {
   // THE CHEAPEST REJECTION FIRST. `Content-Length` is a claim and not a control — a chunked
   // request omits it and a hostile one can lie — but when it is present and over the cap we can
   // refuse without reading a byte. The authoritative check is the streaming one below.
+  //
+  // COMPARED AGAINST THE CAP PLUS THE ENVELOPE, not the cap (TURF-052). `Content-Length` measures
+  // the WHOLE multipart body; MAX_UPLOAD_BYTES caps the FILE. Comparing them directly created a
+  // dead band just under the cap where a photo the app promises to accept was refused: a 12,582,912
+  // byte file — exactly the documented limit — returned 413, and so did one 100 bytes under it once
+  // the filename was long enough. Measured, and worse than it sounds: the same bytes sent chunked
+  // were ACCEPTED, because that path skips this check and `readCapped` gets the arithmetic right.
+  // Identical bytes, different answer depending on a header. This must stay in step with the
+  // ceiling passed to `readCapped` below — they are the same bound, checked twice.
   const declared = Number(request.headers.get('content-length') ?? '0')
-  if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES) {
+  if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES) {
     return jsonError(
       {
         code: PHOTO_UPLOAD_ERROR_CODES.tooLarge,

@@ -30,6 +30,7 @@ import {
   MAX_ARTICLE_IMAGES,
   MAX_INFO_ARTICLES,
   MAX_ARTICLE_IMAGE_BYTES,
+  ARTICLE_IMAGE_TOO_LARGE_MESSAGE,
   createInfoArticleSchema,
   createInfoCategorySchema,
   infoArticleIdSchema,
@@ -614,7 +615,7 @@ export async function uploadInfoArticleImage(
   if (file.declaredByteSize > MAX_ARTICLE_IMAGE_BYTES) {
     return err({
       code: INFO_IMAGE_ERROR_CODES.tooLarge,
-      message: 'That image is too large. Please choose one under 12MB.',
+      message: ARTICLE_IMAGE_TOO_LARGE_MESSAGE,
     })
   }
 

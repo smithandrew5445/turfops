@@ -1,7 +1,11 @@
 import { removeInfoArticleImage, uploadInfoArticleImage } from '@/actions/info'
 // The limits come from the SCHEMA module, not the action module: a `'use server'` file may export only
 // async functions, so a shared constant cannot live beside the action that uses it.
-import { INFO_IMAGE_ERROR_CODES, MAX_ARTICLE_IMAGE_BYTES } from '@/actions/info.schema'
+import {
+  ARTICLE_IMAGE_TOO_LARGE_MESSAGE,
+  INFO_IMAGE_ERROR_CODES,
+  MAX_ARTICLE_IMAGE_BYTES,
+} from '@/actions/info.schema'
 import { PREPARE_IMAGE_ERROR_CODES } from '@/adapters/storage/prepare-image'
 import { MULTIPART_OVERHEAD_BYTES, readCapped } from '@/lib/http/read-capped'
 import { createFakeFileStore } from '@/adapters/storage/fake'
@@ -110,6 +114,25 @@ export async function POST(request: Request): Promise<Response> {
     )
   }
 
+  // THE CHEAPEST REJECTION FIRST, matching `/api/photos` (TURF-052: the two endpoints share the
+  // constant and must share the behaviour). `Content-Length` is a claim and not a control — a chunked
+  // request omits it and a hostile one can lie — but when it is present and over the cap we refuse
+  // without reading a byte instead of buffering 12MB to reach the same answer. The streaming guard
+  // below stays authoritative.
+  //
+  // COMPARED AGAINST THE CAP PLUS THE ENVELOPE, not the cap — same bound as `readCapped` below, and
+  // the reason is written out at the matching check in `api/photos/route.ts`. In short:
+  // `Content-Length` measures the whole multipart body while the cap governs the file, so comparing
+  // them directly refuses an image at the documented limit and, worse, accepts those same bytes when
+  // they arrive chunked.
+  const declared = Number(request.headers.get('content-length') ?? '0')
+  if (Number.isFinite(declared) && declared > MAX_ARTICLE_IMAGE_BYTES + MULTIPART_OVERHEAD_BYTES) {
+    return Response.json(
+      { ok: false, error: { code: INFO_IMAGE_ERROR_CODES.tooLarge, message: ARTICLE_IMAGE_TOO_LARGE_MESSAGE } },
+      { status: 413 },
+    )
+  }
+
   // THE CEILING IS ENFORCED WHILE THE BYTES ARRIVE, not on a completed value (§ 4.3).
   //
   // This route originally called `await request.formData()` and only then checked `file.size` — which
@@ -125,7 +148,7 @@ export async function POST(request: Request): Promise<Response> {
         ok: false,
         error: {
           code: INFO_IMAGE_ERROR_CODES.tooLarge,
-          message: 'That image is too large. Please choose one under 12MB.',
+          message: ARTICLE_IMAGE_TOO_LARGE_MESSAGE,
         },
       },
       { status: 413 },
@@ -165,7 +188,7 @@ export async function POST(request: Request): Promise<Response> {
         ok: false,
         error: {
           code: INFO_IMAGE_ERROR_CODES.tooLarge,
-          message: 'That image is too large. Please choose one under 12MB.',
+          message: ARTICLE_IMAGE_TOO_LARGE_MESSAGE,
         },
       },
       { status: 413 },

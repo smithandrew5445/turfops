@@ -12,13 +12,13 @@ says so.
 
 | | |
 |---|---|
-| Unit tests | **1559 passing** (54 files) |
+| Unit tests | **1576 passing** (57 files) |
 | e2e | **127 passing** — green twice consecutively |
 | typecheck / lint / `next build` | clean |
 | Commits unpushed | **25** — verify with `git log --oneline origin/main..HEAD \| wc -l`; nothing pushed, by standing instruction |
 | Live demo | **https://turfops-mu.vercel.app** — running current code |
 | Nightly reset cron | **installed and verified** (`0 9 * * *`, registered and enabled) |
-| Open tickets | 23 (see § What to pick up) |
+| Open tickets | 25 (see § What to pick up) |
 
 ### The live demo URL, because this cost real time
 
@@ -33,9 +33,10 @@ from **`vercel alias ls`**. Start there.
 
 ## What shipped this session — 2026-08-25
 
-Three launch-readiness defects from TURF-041 resolved, plus one strict-mode violation from TURF-046.
-**All verified green**: typecheck clean, lint clean, `npx vitest run` = 1559 passed / 54 files,
-`npx playwright test` = 127 passed, `npm run build` clean.
+Three launch-readiness defects from TURF-041 resolved, one strict-mode violation from TURF-046, and
+TURF-052 (the 12MB upload cap was unreachable). **All verified green**: typecheck clean, lint clean,
+`npx vitest run` = **1576 passed / 57 files** (baseline 1559/54), `npx playwright test` = 127 passed,
+`npm run build` clean.
 
 ### 1. Launch-readiness defect 1 — role guard (TURF-041)
 
@@ -94,6 +95,54 @@ The dropped link assertion (CORRECTION 5) was downgraded, not deleted: it now as
 **I broke the rendered string and watched it fail, then restored it** — worth recording, because my FIRST
 break attempt edited a comment instead of the JSX and the test passed, which would have left me believing
 a real assertion was vacuous.
+
+### 6. TURF-052 — the 12MB upload cap was unreachable — CLOSED
+
+`experimental.proxyClientMaxBodySize: 13 * 1024 * 1024` in `next.config.ts`. Next was truncating request
+bodies at 10MB in middleware, before the route handler ran, so the documented 12MB cap was unreachable and
+an 11MB phone photo failed with a 400 parse error instead of succeeding.
+
+**Two bugs found and fixed while closing this:**
+1. **I propagated an existing bug.** Both endpoints' `Content-Length` pre-checks compared the whole-body
+   length against the FILE cap instead of `cap + MULTIPART_OVERHEAD_BYTES`. `/api/photos` already had
+   this; I copied it to `/api/info-images` for AC4 parity and thereby propagated it. A file of exactly
+   12,582,912 bytes — the documented limit — returned 413, and so did one 100 bytes under the cap once the
+   filename was long enough. Worse, the same bytes sent chunked were ACCEPTED. Now both compare against
+   cap + overhead.
+2. **The refusal message was hardcoded as "under 12MB" at four sites.** AC1 requires the documented and
+   enforced caps to be the same number, so changing the constant must change what callers are told. Now
+   derived from `ARTICLE_IMAGE_TOO_LARGE_MESSAGE`.
+
+**17 new tests, where previously NOTHING failed if this feature broke.** `src/config/upload-config.test.ts`
+asserts the config value strictly exceeds BOTH caps plus overhead, derived from the constants so raising a
+cap without raising the config fails. Boundary tests on both routes call the real exported `POST`,
+including a test that builds a real multipart envelope around an at-cap payload. I verified by breaking the
+production code and watching each fail.
+
+**Measured results** (production build, real office session, real noise JPEGs):
+- Exactly 12,582,912 B (documented cap): **201, stored** (was 413)
+- cap−100 with 20KB filename: **201** (was 413)
+- body == cap + overhead: 201; one byte over: 413
+- 13.5MB and 20MB: **413** with size message, both with and without `Content-Length` (was 400 "could not be read")
+- header-vs-chunked divergence: **gone**
+
+**Corrections worth recording:**
+- The ticket claimed `readCapped`'s ceiling was "unreachable". Overstated — a chunked body always reached it.
+- It implied oversized bodies failed *because of* truncation. Truncation still happens (now at 13MB), but
+  `readCapped` refuses BEFORE a partial envelope reaches the parser. The invariant is the ordering.
+- My first config comment draft claimed truncation never occurs. That was wrong and is corrected in the code.
+
+**Three new tickets filed:**
+- **TURF-055:** `/api/photos` returns 400 for `PHOTO_NOT_AN_IMAGE` while `/api/info-images` returns 422.
+  Pre-existing, but AC4's text. 422 is correct and photos should change, but it is client-visible on the
+  field-facing endpoint, so `field-scout` should confirm no crew client branches on 400 first.
+- **TURF-056:** The 64KB envelope allowance is a fixed constant under a growing form. Reached with a
+  contrived 100KB filename, but the realistic path is added form fields. Low severity, real trajectory.
+- **TURF-057:** A lying `Content-Length` yields 400, not 413. Unreachable by an honest client. Low.
+
+**Trap:** local measurement against a real server leaves rows in the demo DB. `e2e/photos.spec.ts:221`
+asserts exactly 14 seeded photos. Two measurement passes left 21 extra rows and that spec failed with
+`Expected length: 14, Received length: 35`. `npm run db:reset-demo` purges non-seeded rows.
 
 ---
 
@@ -157,13 +206,7 @@ Also noted: the handoff's own baseline was stale: it said 1554 tests / 53 files;
 
 Needs owner action. Cannot proceed until credentials are available or objects are copied.
 
-### 2. TURF-052 — the 12MB upload cap is unreachable
-
-Filed this session. Next truncates request bodies at **10MB in middleware**, before the route runs, so
-the documented 12MB cap can never be reached and an 11MB phone photo fails with a 400 parse error rather
-than succeeding. Affects both upload endpoints. Small fix, real user impact.
-
-### 3. TURF-019 — rate limiting, but only the 80% that matters
+### 2. TURF-019 — rate limiting, but only the 80% that matters
 
 A `sentinel` audit found the honest scope. **Reusable:** `src/auth/rate-limit-storage.ts` is 90% generic
 — one atomic `INSERT … ON CONFLICT … RETURNING` against `rate_limits`, and only the object *shape* is
@@ -183,7 +226,7 @@ Vercel invocations**, because `private` cache-control means the CDN can never ab
 runs a 2-table join. The cheap win is caching the metadata lookup in-process by image id; the row is
 immutable, which is the same fact the `immutable` header already rests on.
 
-### 4. TURF-046 — the audit is DONE; what remains is applying it
+### 3. TURF-046 — the audit is DONE; what remains is applying it
 
 The `redline` agent did report, after the handoff was first written. **The audit and the build-vs-dev
 decision are now written into
@@ -209,7 +252,7 @@ hardcoded `2026-06-22` while the rain-out it makes up for drifts with `TODAY` �
 makeup would have *preceded* the skip, rendering "skipped Jun 23, rescheduled to Jun 22" on the live demo.
 Now derived (`addDays(HOLLEN_RAIN_DATE, 4)`), with `src/db/seed/data.test.ts` asserting the invariant.
 
-### 5. TURF-043 — still blocks the business instance
+### 4. TURF-043 — still blocks the business instance
 
 `sentinel`'s standing position, restated at the end of its audit: *an untested backup is not a backup,
 and it will not sign off phase 2 without a restore that has actually been run.* The scripts work and a
@@ -262,6 +305,17 @@ and a restore verified against the business database.
 12. **"Break it and watch it fail" only proves something if you break the code path rather than a
     comment.** My first break attempt edited a comment instead of the JSX and the test passed, which
     would have left me believing a real assertion was vacuous.
+13. **`middlewareClientMaxBodySize` is DEPRECATED in Next 16.3.1.** The correct key is
+    `experimental.proxyClientMaxBodySize`. Setting both throws. TURF-052 originally named the deprecated
+    key.
+14. **Truncation still happens, contrary to initial wording.** The TURF-052 fix does not prevent
+    truncation; it orders the two numbers so the route refuses BEFORE truncation corrupts the envelope.
+    A config comment that claimed "truncation never occurs" was wrong.
+15. **Local measurement against a real server leaves rows in the demo DB.** `e2e/photos.spec.ts:221`
+    asserts exactly 14 seeded photos. Two measurement passes left 21 extra rows and that spec failed with
+    `Expected length: 14, Received length: 35` — looks like a regression, is not.
+    `npm run db:reset-demo` purges non-seeded rows. R2 objects are NOT deleted by a raw purge, so
+    measurement runs orphan objects in the demo bucket.
 
 ### The pattern behind most of them
 

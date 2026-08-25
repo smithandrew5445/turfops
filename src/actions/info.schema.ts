@@ -261,6 +261,20 @@ export const MAX_ARTICLE_IMAGES = 4
  */
 export const MAX_ARTICLE_IMAGE_BYTES = 12 * 1024 * 1024
 
+/**
+ * The refusal message, DERIVED from the constant above (TURF-052).
+ *
+ * This sentence was hardcoded as "under 12MB" at four sites — three in `api/info-images/route.ts` and
+ * one in `actions/info.ts`. A number written in prose is checked by nothing, and that is precisely how
+ * the cap this project documents came to differ from the cap it enforced. Changing the constant now
+ * changes what every caller is told, in one place.
+ *
+ * Note this is the number the APP enforces. It is only reachable because
+ * `experimental.proxyClientMaxBodySize` in next.config.ts sits above it — that comment carries the
+ * invariant, and raising this constant without raising that one silently truncates instead of refusing.
+ */
+export const ARTICLE_IMAGE_TOO_LARGE_MESSAGE = `That image is too large. Please choose one under ${Math.round(MAX_ARTICLE_IMAGE_BYTES / (1024 * 1024))}MB.`
+
 export const INFO_IMAGE_ERROR_CODES = {
   tooLarge: 'INFO_IMAGE_TOO_LARGE',
   notAnImage: 'INFO_IMAGE_NOT_AN_IMAGE',
