@@ -99,11 +99,70 @@ stranger can fill a disposable bucket up to a known ceiling, and I can empty it"
 Add a **lifecycle rule on the demo bucket** — expire objects after 30 days — since with no lock rule
 there, nothing overrides it. That makes the accumulation self-correcting and needs no code.
 
+## The dashboard steps — the part code cannot do
+
+**1. Create the bucket.** dash.cloudflare.com → R2 → **Create bucket**.
+
+| Field | Value |
+|---|---|
+| Name | `turfops-demo-photos` |
+| Location | **ENAM** — match `turfops-photos` so latency and pricing are the same |
+| Storage class | Standard |
+
+**Do NOT add a bucket lock rule.** That absence is the entire point: it is what makes demo junk
+deletable, where `turfops-photos` deliberately is not.
+
+**2. Add a lifecycle rule so it cleans itself.** Bucket → Settings → **Object lifecycle rules** →
+Add rule:
+
+| Field | Value |
+|---|---|
+| Rule name | `expire-demo-uploads` |
+| Prefix | *(blank — every object)* |
+| Action | **Delete objects** after **30 days** |
+
+This is why the lock's absence matters: on `turfops-photos`, lock rules OVERRIDE lifecycle deletion
+rules, so a lifecycle rule there would silently do nothing.
+
+**3. Create an R2 API token scoped to the new bucket only.** R2 → **Manage API tokens** → Create:
+Object Read & Write, and under *Specify bucket(s)* pick **only** `turfops-demo-photos`. A token that
+can reach both buckets would let a demo bug write into the business bucket, which is the thing this
+whole split exists to prevent.
+
+**4. Point the Vercel deployment at it.** Project → Settings → Environment Variables, **Production**:
+
+```
+S3_BUCKET            = turfops-demo-photos
+S3_ACCESS_KEY_ID     = <the new token's access key id>
+S3_SECRET_ACCESS_KEY = <the new token's secret>
+```
+
+`S3_ENDPOINT` is unchanged — it is the account endpoint, not the bucket. Then redeploy: environment
+variables are read at build and runtime, so an existing deployment keeps the old bucket.
+
+**5. Verify, because "it is configured" is a claim.** Upload one image through the demo's binder
+editor, then:
+
+```bash
+CLOUDFLARE_API_TOKEN=<the management token>   npx wrangler r2 bucket info turfops-demo-photos     # object_count should be 1
+CLOUDFLARE_API_TOKEN=<the management token>   npx wrangler r2 bucket info turfops-photos          # unchanged
+```
+
+The second command is the one that matters: it proves the demo is not writing into the business
+bucket.
+
 ## Acceptance criteria
 
 - [ ] The demo writes to a bucket with **no lock rule**, separate from `turfops-photos`
+- [ ] The demo's R2 token is scoped to the demo bucket ONLY, so a demo bug cannot write business objects
+- [ ] Verified by `wrangler r2 bucket info` on BOTH buckets after a demo upload
 - [ ] `turfops-photos` still carries `liability-photos-retention`, unchanged
-- [ ] Total articles are capped, and the cap is enforced server-side in the create path
+- [x] Total articles are capped, and the cap is enforced server-side in the create path —
+      **`MAX_INFO_ARTICLES = 200`**
+- [x] **Photos per visit are capped** (`MAX_PHOTOS_PER_VISIT = 20`), enforced in the action AND the
+      write path, verified non-vacuously in both layers
+- [x] **Visits are capped in total** (`MAX_VISITS = 20_000`), which is what makes the photo cap bound
+      anything
 - [ ] A lifecycle rule expires demo objects, or the bucket is documented as manually emptied
 - [ ] No write path branches on `NEXT_PUBLIC_DEMO_MODE` — verified by grep, not by intention
 - [ ] TURF-041's checklist references this ticket, so publishing credentials cannot happen first
