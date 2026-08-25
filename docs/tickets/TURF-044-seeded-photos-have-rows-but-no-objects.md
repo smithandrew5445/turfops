@@ -1,7 +1,7 @@
 # TURF-044: seeded photos have database rows but no objects in storage
 
 Slice: cross-cutting — demo fidelity. Small, and it is the last visibly-broken thing on the demo.
-Status: done — 2026-08-23
+Status: **REOPENED 2026-08-25** — the fix worked locally but production is broken; see § Production defect
 Size: S
 
 ## Why
@@ -155,3 +155,56 @@ deployment reveals, and the fix touches the seed rather than any deployment conf
 The related gap worth remembering: `photos` rows carry `source` and `uploader_user_id` (crew vs.
 customer, CLAUDE.md § future direction). Seeded placeholders should all be `source: 'crew'` —
 a seeded *customer* submission would imply a moderation queue that does not exist yet.
+
+## Production defect — 2026-08-25
+
+**Photos are broken in production. All 14 seeded signed URLs return 404 `NoSuchKey`.** Found by a
+`sentinel` pass while fixing TURF-041's launch-readiness defects.
+
+### Evidence — the bucket matrix
+
+Fetched all 14 signed URLs from https://turfops-mu.vercel.app by role: **14/14 return 404 `NoSuchKey`**
+(not `SignatureDoesNotMatch`, so credentials are fine and the objects are simply absent). Probed bucket
+presence BY KEY using the `FileStore` adapter:
+
+| Bucket | Objects present | Environment points here |
+|---|---|---|
+| `turfops-photos` | **14/14** ✓ | local `.env` |
+| `turfops-demo-photos` | **0/14** — empty | production |
+
+**Production points at the wrong bucket** — `turfops-demo-photos` was created for TURF-051 (the storage
+cap / separate demo bucket work) and never seeded with objects. The seed locally reports "14 already
+present" because it reads `.env`, which points at `turfops-photos`.
+
+### The stale environment file — DO NOT TRUST `.env.vercel.production` for S3 variables
+
+`.env.vercel.production` in the repo says `S3_BUCKET=turfops-photos` on BOTH duplicate lines (the second
+from TURF-051's addition), and its `S3_ACCESS_KEY_ID` starts `ec55e0fb`. Production's live signatures
+carry `7697d9a7` — **the file is stale and must not be trusted** for S3 configuration.
+
+I initially hypothesised the defect was env drift from an hour ago; the artifact refuted me. The file is
+stale from whenever the bucket was last repointed.
+
+### Owner action required — BLOCKED on credentials
+
+Local `S3_*` credentials get 403 Forbidden on `turfops-demo-photos` (scoped to the other bucket).
+`CLOUDFLARE_API_TOKEN` in `.env.admin` is **read-only for R2** — reads work, but every `r2 object put`
+returns 403/10000.
+
+**Fix requires the owner to either:**
+
+1. Mint an R2 token with Object Read & Write on `turfops-demo-photos`, or
+2. Copy the 14 objects from `turfops-photos` to `turfops-demo-photos` via Cloudflare dashboard
+
+Also note: the seed's `byte_size` reconciliation needs a run with working storage credentials or the 14
+rows keep fabricated literals — the exact bug TURF-044 already fixed once (see § Two bugs found).
+
+### The lesson worth recording
+
+TURF-044's verification on 2026-08-23 was CORRECT: "14 fully verified" against the live deployment, all
+200, all matching JPEG magic bytes and `byte_size`. **The environment moved underneath it.** A post-deploy
+check fetching one signed URL from production and asserting HTTP 200 would have caught this the day the
+bucket changed.
+
+**Verification is a point-in-time artifact, not a persistent state.** When an environment variable changes,
+features verified against the old value become unverified under the new one.

@@ -57,7 +57,7 @@ export default async function NewVisitPage({ params }: { params: Promise<{ id: s
       <div className="py-12">
         <EmptyState
           icon={<LockKeyhole aria-hidden="true" className="size-8" />}
-          title="You’re signed out"
+          title="Not available for your role"
           // Vague by design (src/lib/auth/errors.ts): a denial naming the required role tells an
           // attacker which role to go phish.
           description={auth.error.message}

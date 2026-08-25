@@ -33,7 +33,7 @@ export default async function OfficeInfoIndexPage() {
       <div className="py-12">
         <EmptyState
           icon={<LockKeyhole aria-hidden="true" className="size-8" />}
-          title="You’re signed out"
+          title="Not available for your role"
           description={auth.error.message}
           action={
             <LinkButton href="/sign-in" variant="primary" size="lg">

@@ -137,7 +137,7 @@ them makes the app look broken rather than unfinished.
 
 ### Blocking
 
-**1. The crew role sees office chrome and ~15 false "You're signed out" walls.**
+**1. The crew role sees office chrome and ~15 false "You're signed out" walls.** — **FIXED 2026-08-25**
 
 Signed in as `demo.crew@turfops.example`, every office route returns 200 with the **full office nav
 rendered** and a page reading *"You're signed out. You don't have access to this."* — while the crew is
@@ -161,11 +161,13 @@ Three things are wrong at once:
 **No data leaks** — verified: zero addresses, customer names or notes in any crew payload. This is a
 credibility defect, not a security one, which is exactly TURF-018's argument.
 
-**Fix: `requireRole('office')` in `(office)/layout.tsx`, redirecting crew to `ROLE_HOME.crew`.** Crew
-never sees office chrome, and the nine `EmptyState` fallbacks become defence-in-depth instead of the
-primary UX. Biggest credibility win per line changed in the whole list.
+**Fixed:** `requireRole('office')` in `src/app/(office)/layout.tsx`, redirecting crew to
+`ROLE_HOME.crew`. Crew never sees office chrome. Denial-panel titles changed from "You're signed out" to
+"Not available for your role" across ~17 office pages; field pages keep "You're signed out" because
+there it is true (dead/garbage cookie). New `e2e/role-guards.spec.ts` asserts a crew session actually
+lands somewhere else, closing the meta-note — previously nothing asserted consumption of `'redirect'`.
 
-**2. Nine dead links, four in the permanent nav.**
+**2. Nine dead links, four in the permanent nav.** — **FIXED 2026-08-25**
 
 `src/app/(office)/layout.tsx:42-54` ships `/schedule`, `/quotes`, `/invoices`, `/settings` — all 404, on
 every office screen, for both roles. **Four of nine nav items is a 44% failure rate on the most-clicked
@@ -185,11 +187,12 @@ domain concept CLAUDE.md leads with, so it is the button a curious reader is mos
 There is also **no styled `not-found.tsx`**, so the screen a visitor is most likely to reach renders
 Next's raw `404: This page could not be found.`
 
-**Fix: delete the four nav entries and the three content links; add a styled `not-found.tsx`.** Nothing
-is built behind any of them, so this is not a feature cut. Five working nav items reads as a focused
-slice; nine with four 404s reads as abandoned.
+**Fixed:** Removed `/schedule`, `/quotes`, `/invoices`, `/settings` from the office nav (was 4 of 9
+links). Removed `/agreements/new` and `/properties/{id}/quotes/new` buttons. `/visits/{id}` links in
+`src/components/office/activity-thread.tsx` became non-interactive text, preserving the data without
+promising a route. Added styled `src/app/not-found.tsx`.
 
-**3. Every seeded photo 404s in production — TURF-044 is marked done and that is false.**
+**3. Every seeded photo 404s in production — TURF-044 is marked done and that is false.** — **REOPENED 2026-08-25**, see TURF-044 § Production defect
 
 ```
 22474e7a  404  visits/2026/07/20/westfield-quaker-park/shelters-picked-up.jpg
@@ -204,7 +207,7 @@ against the old bucket. That is the likely cause and it should be confirmed rath
 
 TURF-044's own reasoning applies at full force: on a liability record a broken image reads as *lost
 evidence*, and it renders as a broken 56px box beside the caption "Walk sanded, no salt used" — the most
-domain-specific detail on the page. **Reopen TURF-044.**
+domain-specific detail on the page. **Reopened 2026-08-25** — see TURF-044 for full evidence.
 
 **4. The landing page undersells the build with five stale facts.**
 
@@ -220,6 +223,11 @@ A hiring manager reads "no customer list" and does not click Customers. **The pa
 of the best work in the repo.** Also: "Read next: `docs/case-study.md`" and "`docs/decisions/`" are
 accent-coloured monospace `<dt>` elements that look exactly like links and are not clickable — and with
 no repo published there is nothing to link to.
+
+**Fixed:** Corrected `src/app/(public)/page.tsx` with verified numbers: 1559 tests / 54 files (was
+747/20), 16 ADRs (was 13), 9 migrations (was 1). The "not built" list falsely claimed no customer list,
+no property create/edit, no photo upload pipeline, no office landing page — all four exist. Rewritten to
+name what is genuinely unbuilt. The fake-looking `<dt>` "links" restyled as plain file paths.
 
 ### High value, cheap
 
@@ -271,13 +279,22 @@ the only friction between the landing page and the app.
 - **ADR-0004 is clean.** Every on-screen "TurfOps" comes from `src/config/brand.ts`.
 - `/board` warm in 0.32–0.42s. The Neon cold-start worry in this ticket did not materialise.
 
+### A regression the review missed, found by the role guard
+
+`src/app/(field)/today/page.tsx` rendered a crew-facing "Property" button linking to `/properties/{id}` —
+an OFFICE route. Crew lacks `visit:read:all`, so it was ALWAYS broken for the only role that reads that
+screen: office-chrome denial wall before the guard, silent bounce back to `/today` after. TURF-018 records
+the intent (a crew-scoped property view, never built; `property:read:for_assigned_visit` is granted to crew
+and consumed nowhere). **Deleted** — everything a crew needs at the stop (gate codes, animals, no-salt) is
+already in the StandingNotesPanel on that screen.
+
 ### The meta-note worth keeping
 
 Defect #1 and TURF-018's dead end are **the same defect** — a policy function whose return value nothing
 consumes. Defect #3 is the **same class** as the bug TURF-044 documented ("a value written by a path that
 can see the world, restored by a path that cannot"). Both are the trap the roadmap names: green in CI,
-broken for a human clicking through. The tests assert `routeAccessFor` returns `'redirect'`; **nothing
-asserts that a crew session actually lands somewhere else.**
+broken for a human clicking through. The review's findings now close it: the tests asserted `routeAccessFor`
+returns `'redirect'`; `e2e/role-guards.spec.ts` now asserts **a crew session actually lands somewhere else**.
 
 ## Acceptance criteria
 

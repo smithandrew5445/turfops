@@ -194,23 +194,26 @@ export default function LandingPage() {
         </p>
 
         <dl className="mt-5 grid grid-cols-2 gap-5 sm:grid-cols-4">
-          <Stat value="747" label="unit tests, 20 files" />
-          <Stat value="13" label="architecture decision records" />
-          <Stat value="1" label="migration, no schema drift" />
+          <Stat value="1559" label="unit tests, 54 files" />
+          <Stat value="16" label="architecture decision records" />
+          <Stat value="9" label="migrations, no schema drift" />
           <Stat value="70" label="seeded visits, idempotent" />
         </dl>
 
         <div className="mt-5 space-y-3 text-base text-ink-muted">
           <p>
             <strong className="font-semibold text-ink">Working:</strong> real sign-in on Better
-            Auth, the office property record, the crew route screen, and a durable offline write
-            queue — a crew taps Complete in a dead zone and the write survives a reload.
+            Auth, customer and property records with full create/edit screens, the office day board,
+            equipment tracking, the crew route screen with offline support, photo uploads that
+            resize and compress on the way in, and a durable offline write queue — a crew taps
+            Complete in a dead zone and the write survives a reload.
           </p>
           <p>
-            <strong className="font-semibold text-ink">Not built:</strong> no customer list, no
-            property create/edit screen, no photo upload pipeline, no service worker, and no
-            profitability dashboards — those need a season of data to be anything but noise. There
-            is no office landing page yet, so an office login currently lands on the crew screen.
+            <strong className="font-semibold text-ink">Not built:</strong> no recurring agreements
+            yet (the schema carries nullable <code className="text-ink">agreement_id</code>, not
+            the UI), no invoicing or quotes, no crew-facing materials capture for snow jobs, no
+            arrival/departure logging, and no profitability dashboards — those need a season of data
+            to be anything but noise.
           </p>
           <p>
             Not for sale, and not becoming a product: no multi-tenancy, no billing, no
@@ -239,16 +242,16 @@ export default function LandingPage() {
         */}
         <dl className="mt-4 space-y-4">
           <div>
-            <dt className="font-mono text-base font-medium text-accent">docs/case-study.md</dt>
+            <dt className="font-mono text-base font-normal text-ink-muted">docs/case-study.md</dt>
             <dd className="mt-1 text-base text-ink-muted">
               The long version of this page: both bugs in full, the money representation, and what
               I’d do differently.
             </dd>
           </div>
           <div>
-            <dt className="font-mono text-base font-medium text-accent">docs/decisions/</dt>
+            <dt className="font-mono text-base font-normal text-ink-muted">docs/decisions/</dt>
             <dd className="mt-1 text-base text-ink-muted">
-              Thirteen ADRs, each with a Rejected section — the highest-signal thing in the
+              Sixteen ADRs, each with a Rejected section — the highest-signal thing in the
               repository, because code shows what was built and an ADR shows what was declined.
               Start with ADR-0011 (the portability budget) or ADR-0013 (why a name-based money
               filter can’t work).

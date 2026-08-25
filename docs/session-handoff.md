@@ -12,13 +12,13 @@ says so.
 
 | | |
 |---|---|
-| Unit tests | **1554 passing** (53 files) |
-| e2e | **123 passing** — green twice consecutively, which was not true at the start of this session |
+| Unit tests | **1559 passing** (54 files) |
+| e2e | **127 passing** — green twice consecutively |
 | typecheck / lint / `next build` | clean |
-| Commits unpushed | **~22** — verify with `git log --oneline origin/main..HEAD \| wc -l`; nothing pushed, by standing instruction |
+| Commits unpushed | **25** — verify with `git log --oneline origin/main..HEAD \| wc -l`; nothing pushed, by standing instruction |
 | Live demo | **https://turfops-mu.vercel.app** — running current code |
 | Nightly reset cron | **installed and verified** (`0 9 * * *`, registered and enabled) |
-| Open tickets | 21 (see § What to pick up) |
+| Open tickets | 23 (see § What to pick up) |
 
 ### The live demo URL, because this cost real time
 
@@ -31,79 +31,131 @@ from **`vercel alias ls`**. Start there.
 
 ---
 
-## What shipped this session
+## What shipped this session — 2026-08-25
 
-- **TURF-047** — the offline badge reads CacheStorage instead of the `is_offline_pinned` column, so it
-  no longer promises more than the device holds.
-- **TURF-049 (option B)** — binder images end to end: transcode profiles, `buildInfoImageKey`,
-  `width`/`height` columns, the shared byte pipeline, upload/remove actions, office authoring UI,
-  same-origin serving, rendering on both readers.
-- **TURF-048** — article images are served from our own origin (`/today/info/img/<id>`), never a
-  presigned URL, because `public/sw.js` returns before any caching policy for a cross-origin URL.
-- **TURF-046 (the urgent half)** — `e2e/restore-visits.ts` was **corrupting the demo database**. It
-  snapshotted in `beforeAll` from two spec files in different parallel workers, so one worker captured
-  the other's in-flight mutation as "the original" and wrote it back. It had destroyed the seeded
-  `in_progress` visit. Now restores from `src/db/seed/data.ts` — idempotent and worker-independent.
-- **TURF-051** — storage caps: `MAX_INFO_ARTICLES = 200`, `MAX_PHOTOS_PER_VISIT = 20`,
-  `MAX_VISITS = 20_000`, plus a separate demo R2 bucket with no lock rule and a 30-day lifecycle.
-- **TURF-036** — the nightly demo reset cron.
-- **TURF-043** — the R2 bucket lock, enabled and CLI-verified.
+Three launch-readiness defects from TURF-041 resolved, plus one strict-mode violation from TURF-046.
+**All verified green**: typecheck clean, lint clean, `npx vitest run` = 1559 passed / 54 files,
+`npx playwright test` = 127 passed, `npm run build` clean.
+
+### 1. Launch-readiness defect 1 — role guard (TURF-041)
+
+`requireRole('office')` now enforced in `src/app/(office)/layout.tsx`. A crew session redirects to
+`ROLE_HOME.crew` instead of seeing office chrome plus a false denial wall. `routeAccessFor`'s
+`'redirect'` is finally consumed.
+
+The `(field)` layout was deliberately NOT guarded: route-policy.ts allows office on `/today` on purpose
+(a working owner runs a route).
+
+Office denial-panel TITLES changed from "You're signed out" to "Not available for your role" across ~17
+pages. The vague bodies are unchanged. FIELD pages keep "You're signed out" because there it is true (a
+dead/garbage cookie).
+
+New `e2e/role-guards.spec.ts` closes the review's meta-note — previously nothing asserted a crew session
+actually LANDS somewhere else.
+
+### 2. Defect 2 — dead links (TURF-041)
+
+Removed `/schedule`, `/quotes`, `/invoices`, `/settings` from the office nav (was 4 of 9 = 44% failure
+rate). Removed `/agreements/new` and `/properties/{id}/quotes/new`. `/visits/{id}` links in
+`src/components/office/activity-thread.tsx` became non-interactive text, preserving the data.
+
+Added styled `src/app/not-found.tsx`.
+
+### 3. Defect 4 — stale landing-page facts (TURF-041)
+
+Corrected in `src/app/(public)/page.tsx` with verified numbers: 1559 tests / 54 files (was 747/20), 16
+ADRs (was 13), 9 migrations (was 1).
+
+The "not built" list claimed no customer list, no property create/edit, no photo upload pipeline, no
+service worker — all four exist, so it was rewritten to name what is genuinely unbuilt. The false "no
+office landing page" claim is gone. The fake-looking `<dt>` "links" are restyled as plain file paths.
+
+### 4. A regression the review missed, found by the guard
+
+`src/app/(field)/today/page.tsx` rendered a crew-facing "Property" button to `/properties/{id}` — an
+OFFICE route. Crew lacks `visit:read:all`, so it was ALWAYS broken for the only role that reads that
+screen: an office-chrome denial wall before the guard, a silent bounce back to `/today` after.
+
+TURF-018 records the intent (a crew-scoped property view, never built; `property:read:for_assigned_visit`
+is granted to crew and consumed nowhere). **Deleted** — everything a crew needs at the stop (gate codes,
+animals, no-salt) is already in the StandingNotesPanel on that screen.
+
+### 5. The TURF-046 strict-mode violation in `e2e/screens.spec.ts:95` is FIXED
+
+**The audit was right about the cause not being a weekday roll.** The real trigger:
+`getByRole('listitem').filter({hasText: /Mowing.*skipped/})` matched TWO rows — the skipped visit, and a
+SCHEDULED row whose reschedule disclosure legitimately says it "skips the original" (TURF-008). Now
+filtered on the `Mowing status: skipped` heading.
+
+The dropped link assertion (CORRECTION 5) was downgraded, not deleted: it now asserts
+`Rescheduled to <date>, completed` against the DERIVED `HOLLEN_MAKEUP_DATE`, which is newly exported from
+`src/db/seed/data.ts` so no literal date can rot.
+
+**I broke the rendered string and watched it fail, then restored it** — worth recording, because my FIRST
+break attempt edited a comment instead of the JSX and the test passed, which would have left me believing
+a real assertion was vacuous.
+
+---
+
+## STILL BLOCKED — needs the owner, write this up prominently
+
+### Defect 3 / TURF-044: photos are broken in production. REOPEN TURF-044.
+
+A `sentinel` pass signed in to the live demo and fetched all 14 signed URLs: **14/14 return 404
+`NoSuchKey`** (not `SignatureDoesNotMatch`, so credentials are fine and the objects are simply absent).
+
+Bucket presence probed BY KEY: `turfops-photos` has 14/14, `turfops-demo-photos` has 0/14 — and
+**production points at `turfops-demo-photos`**.
+
+Critically, **`.env.vercel.production` is STALE and must not be trusted for S3**: it says
+`S3_BUCKET=turfops-photos` on both duplicate lines, and its `S3_ACCESS_KEY_ID` starts `ec55e0fb` while
+production's live signatures carry `7697d9a7`. I hypothesised the defect was stale because the env vars
+changed an hour ago; the artifact refuted me.
+
+**The fix is blocked on a credential:** local `S3_*` creds get 403 on `turfops-demo-photos` (scoped to
+the other bucket), and `CLOUDFLARE_API_TOKEN` in `.env.admin` is **read-only for R2** — reads work, every
+`r2 object put` returns 403/10000.
+
+**Owner must either:**
+
+1. Mint an R2 token with Object Read & Write on `turfops-demo-photos`, or
+2. Copy the 14 objects across
+
+Also note: the seed's `byte_size` reconciliation needs a run with working storage creds or the 14 rows
+keep fabricated literals — the exact bug TURF-044 already fixed once.
+
+**The lesson worth writing into the ticket:** TURF-044's verification was CORRECT and the environment
+moved underneath it. A post-deploy check fetching one signed URL and asserting 200 would have caught this
+the day the bucket changed.
+
+### Seeding 2 binder images (TURF-041 review item 5) is blocked behind the above
+
+Same bucket, they would 404 identically.
+
+---
+
+## ALSO worth filing or noting (from a redline pass, both pre-existing, neither fixed)
+
+Two new tickets filed:
+
+- **TURF-053** — `src/components/office/activity-thread.tsx:360` still links `?history=all`, which a
+  `test.fixme` claims does not exist — same dead-link class as the four nav items just deleted. **Verify
+  whether it resolves before filing**; it was flagged as speculative.
+- **TURF-054** — `src/offline/use-outbox.ts:43` — `() => outbox.snapshot()` returns a fresh object each
+  call, so React logs "The result of getServerSnapshot should be cached to avoid an infinite loop" on
+  every field page load. A real re-render hazard on the offline banner, the one component the handoff
+  says must never show a stale depth. Worth its own ticket.
+
+Also noted: the handoff's own baseline was stale: it said 1554 tests / 53 files; the tree was already at
+1559 / 54 before I changed anything.
 
 ---
 
 ## What to pick up next, in order
 
-### 1. START HERE — the demo is not linkable yet. Four defects, roughly an afternoon.
+### 1. BLOCKED — photos are broken in production (see above)
 
-**Do these in this order**, because #5 depends on #3:
-
-| # | Fix | Where |
-|---|---|---|
-| 1 | `requireRole('office')` in the office layout, redirect crew to `ROLE_HOME.crew` | `src/app/(office)/layout.tsx:12` |
-| 2 | Delete 4 dead nav items + 3 dead content links; add a styled `not-found.tsx` | `src/app/(office)/layout.tsx:42-54` |
-| 3 | Re-upload the 14 seeded photo objects to `turfops-demo-photos`; reopen TURF-044 | `npm run db:seed` against prod env |
-| 4 | Correct 5 stale facts (`747` tests, 13 ADRs, 1 migration, "not built" list) | `src/app/(public)/page.tsx:197` and nearby |
-| 5 | Seed 2 placeholder binder images — **after #3** | `src/db/seed/info.ts` |
-
-
-A `scope-warden` + `palette` review walked all 22 routes as both roles. The office half is genuinely
-strong; the problem is that a visitor's most likely clicks fail.
-
-**The full review is written into
-[`docs/tickets/TURF-041-deploy-the-public-demo.md`](tickets/TURF-041-deploy-the-public-demo.md)
-§ Launch-readiness review** — findings, file paths, line numbers, the verbatim 404 bodies, and the list of
-what is already good and must not be touched. Read that before starting; the summary below is only an
-index to it.
-
-1. **The crew role sees office chrome and 15 false "You're signed out" walls.** `routeAccessFor` returns
-   `'redirect'` and *nothing consumes it* — `src/proxy.ts` only checks cookie presence, and the
-   `requireRole()` calls its comment points to are TODOs in `(office)/layout.tsx:12` and
-   `(field)/layout.tsx:11`. A crew at `/board` gets the full office nav and a page saying they are
-   signed out, while signed in. **No data leaks** (verified: zero addresses or names in the crew
-   payload) — this is a credibility defect, not a security one. `/info` is worse: crew gets the real
-   office binder because it checks a permission crew happens to hold.
-   **Fix: `requireRole('office')` in `(office)/layout.tsx`, redirect crew to `ROLE_HOME.crew`.** Biggest
-   credibility win per line changed, and it is the same defect class as TURF-018.
-2. **Nine dead links, four in the permanent nav.** `/schedule`, `/quotes`, `/invoices`, `/settings` all
-   404 on every office screen — a 44% failure rate on the most-clicked chrome. Plus
-   `/agreements/new` ("Set up recurring service"), `/properties/{id}/quotes/new` ("New quote"), and
-   `/visits/{id}`, all sitting in primary action rows beside buttons that work. There is also **no
-   styled `not-found.tsx`**, so the most-reached screen is Next's raw default.
-   **Fix: delete them.** Nothing is built behind them; five working nav items reads as focused, nine
-   with four 404s reads as abandoned.
-3. **Every seeded photo 404s on the live demo** — `NoSuchKey`, so signatures are valid and the objects
-   are simply absent. TURF-044 is marked done and that is **false in production**. Likely cause: the
-   bucket was repointed to `turfops-demo-photos` (TURF-051) which was never seeded with objects. Note
-   the seed reports "14 already present" *locally*, against the old bucket. **Reopen TURF-044.**
-4. **The landing page undersells the build with five stale facts** — claims 747 tests (actually 1554),
-   13 ADRs (16), 1 migration (9), and lists "no customer list, no property create/edit, no photo upload
-   pipeline" as *not built* when all three work. A hiring manager reads that and does not click. Also
-   "Read next: docs/case-study.md" is styled like a link and is not one.
-
-**Then, cheap and high-value:** seed two placeholder binder images on "Stringing the weed eater" —
-TURF-049 shipped image authoring and the seed writes none, so the most visually legible feature in
-Slice 3 is invisible. Do it **after** #3 or they will 404 the same way. Use `sharp-placeholder.ts` as
-TURF-044 did.
+Needs owner action. Cannot proceed until credentials are available or objects are copied.
 
 ### 2. TURF-052 — the 12MB upload cap is unreachable
 
@@ -146,6 +198,7 @@ Three things from it worth knowing before you start:
   green. Fix it deliberately or delete it.
 - **This ticket's own claim about `screens.spec.ts:95` was wrong** and the audit refutes it. A weekday
   roll cannot trigger that strict-mode violation; the real trigger is re-seeding across a date rollover.
+  **FIXED this session** — see § What shipped above.
 - **The decision is: move e2e to `next build && next start`.** No spec asserts dev-only behaviour — there
   is no `pageerror` or `console` handler in `e2e/` at all — and dev mode currently costs the suite three
   documented workarounds. Add a `pageerror` fixture alongside the switch, then drop `expect.timeout` from
@@ -169,6 +222,8 @@ and a restore verified against the business database.
 
 - **Roll the Cloudflare management token.** Its value appeared in a working transcript on the day it was
   created (`.env.admin`).
+- **Mint an R2 token with Object Read & Write on `turfops-demo-photos`** or copy the 14 objects across —
+  blocks photo fix (TURF-044).
 - **Commits unpushed** — check with `git log --oneline origin/main..HEAD | wc -l` rather than trusting a
   number written here. Nothing goes to GitHub without an explicit ask.
 - **A VPS**, whenever phase 2 becomes real — the only thing blocking backup sign-off.
@@ -198,6 +253,15 @@ and a restore verified against the business database.
 8. **`request.formData()` buffers the whole body before any check.** `readCapped`
    (`src/lib/http/read-capped.ts`) exists for this and is now shared, because the second upload endpoint
    was written without reading the first one's comment.
+9. **`.env.vercel.production` is STALE for S3.** Do not trust its `S3_BUCKET` or `S3_ACCESS_KEY_ID`
+   values. The file is stale from whenever the bucket was last repointed.
+10. **The `.env.admin` R2 token is read-only.** Object reads work; every `r2 object put` returns
+    403/10000. Blocks seeding objects to `turfops-demo-photos`.
+11. **Signed URLs in HTML carry `&amp;`.** Naive extraction yields 400 InvalidArgument that looks exactly
+    like a credential bug. Dedupe by object key, not by URL.
+12. **"Break it and watch it fail" only proves something if you break the code path rather than a
+    comment.** My first break attempt edited a comment instead of the JSX and the test passed, which
+    would have left me believing a real assertion was vacuous.
 
 ### The pattern behind most of them
 
@@ -206,10 +270,12 @@ Three separate times this session, an **artifact** beat a hypothesis that sounde
 - moving e2e failures looked like a data race; the Suspense skeleton was in the trace all along
 - a 20MB upload returning 400 looked like my check ordering; the dev log said "truncated at 10MB"
 - R2 versioning "obviously" existed; the docs had no such page
+- the photo defect "obviously" was stale from an hour ago; the env file's key prefix refuted me
 
 When something does not add up, read the log, the trace, or the vendor's documentation before
 re-reasoning. And when a fix lands, **break it and watch the test fail** — that practice caught a badge
-test that passed with the feature disabled, and a cap test that was measuring nothing.
+test that passed with the feature disabled, and a cap test that was measuring nothing. But break the
+CODE, not a comment.
 
 ---
 
@@ -232,12 +298,12 @@ wrong site for several turns). Detail belongs in the ticket; this file is the in
 
 ```bash
 cd "/Users/developer/projects/portfolio project"
-npm run typecheck && npm run lint && npx vitest run     # expect 1554 passing
+npm run typecheck && npm run lint && npx vitest run     # expect 1559 passing
 npm run db:reset-demo                                    # if the date has rolled over, db:seed first
-npx playwright test --reporter=line                      # expect 123 passing
+npx playwright test --reporter=line                      # expect 127 passing
 npx vercel alias ls                                      # confirm the live URL before probing it
 ```
 
-Then read `docs/roadmap.md` for the build order and `docs/tickets/` for the 21 open items. `CLAUDE.md`
+Then read `docs/roadmap.md` for the build order and `docs/tickets/` for the 23 open items. `CLAUDE.md`
 remains binding: the portability budget, the cost rules, and the job-costing spine are the three things
 that shape every decision.

@@ -1,6 +1,9 @@
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import { DemoBanner } from '@/components/shared/demo-banner'
 import { brand } from '@/config/brand'
+import { requireRole } from '@/auth/guard'
+import { redirectTargetFor } from '@/lib/auth'
 
 // OFFICE SHELL. `.scheme-office` is applied here rather than on <body> so the two modes stay
 // mutually exclusive: a field route cannot inherit light-mode contrast and vice versa.
@@ -9,9 +12,10 @@ import { brand } from '@/config/brand'
 // property of this segment tree. Reaching for usePathname to highlight a tab would turn the
 // entire app chrome into a client bundle for one background colour.
 //
-// TODO(TURF-011): call requireRole('office') here once a sign-in page exists. The proxy
-// (src/proxy.ts) shapes navigation only and is explicitly not the boundary — each page
-// authorizes its own reads and each Server Action its own writes (ADR-0002).
+// ROLE GUARD enforced here (TURF-041): crew sessions are redirected to their own home rather
+// than seeing office chrome and a denial wall. The proxy (src/proxy.ts)
+// shapes navigation only and is explicitly not the boundary — each page authorizes its own
+// reads and each Server Action its own writes (ADR-0002).
 
 /**
  * NEVER PRERENDER OR CACHE AN OFFICE SCREEN. Every page under this layout renders data scoped to
@@ -38,21 +42,28 @@ export const dynamic = 'force-dynamic'
 // 'Board' leads because it is the office HOME (ROLE_HOME.office, TURF-023) — the nav's first item
 // should be the screen a sign-in lands on. 'Today' stays and still points at /today, the crew
 // screen: a working owner runs a route, and route-policy.ts allows office there deliberately.
+// Dead links removed per TURF-041: /schedule, /quotes, /invoices and /settings are unbuilt, so
+// four of nine nav items 404'd — a 44% failure rate on the most-clicked chrome.
 const NAV = [
   { href: '/board', label: 'Board' },
   { href: '/properties', label: 'Properties' },
   { href: '/today', label: 'Today' },
-  { href: '/schedule', label: 'Schedule' },
   { href: '/customers', label: 'Customers' },
-  // Slice 3. Live, unlike the four dead links below it — /schedule, /quotes, /invoices and /settings
-  // are still placeholders, and adding a fifth dead one would have been worse than adding none.
   { href: '/info', label: 'Info' },
-  { href: '/quotes', label: 'Quotes' },
-  { href: '/invoices', label: 'Invoices' },
-  { href: '/settings', label: 'Settings' },
 ] as const
 
-export default function OfficeLayout({ children }: { children: React.ReactNode }) {
+export default async function OfficeLayout({ children }: { children: React.ReactNode }) {
+  // Enforce office-only access. A crew session sees office chrome and false "Not available for your role"
+  // walls without this — routeAccessFor returns 'redirect' but nothing consumed it (TURF-041).
+  const auth = await requireRole('office')
+  if (!auth.ok) {
+    // Redirect to sign-in if unauthenticated. A forbidden error means the session is valid but
+    // the role is wrong (crew trying to reach office) — send them to their own home. This uses
+    // ROLE_HOME.crew as the fallback because the only role with a valid session that would be
+    // denied here is crew (customer is not enabled, and office is what we're checking for).
+    const target = auth.error.code === 'UNAUTHENTICATED' ? '/sign-in' : redirectTargetFor('crew')
+    redirect(target)
+  }
   return (
     <div className="scheme-office min-h-dvh bg-canvas text-ink">
       {/* Keyboard users reach the record without tabbing the whole nav on every page. */}

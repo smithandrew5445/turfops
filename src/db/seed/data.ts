@@ -834,7 +834,9 @@ const HOLLEN_RAIN_DATE = HOLLEN_MOW_DATES[10] ?? HOLLEN_MOW_DATES[0]!
  * derive-don't-hardcode rule the `HOLLEN_RAIN_DATE` comment above already argues for. The `key` is
  * derived too, or a re-seed after the date shifts would leave the old makeup behind under its own id.
  */
-const HOLLEN_MAKEUP_DATE = addDays(HOLLEN_RAIN_DATE, 4)
+// Exported so e2e can assert the reschedule chain against the DERIVED date rather than a literal
+// (TURF-046): a hardcoded 'Jun 20, 2026' here is the same time bomb the derivation just removed.
+export const HOLLEN_MAKEUP_DATE = addDays(HOLLEN_RAIN_DATE, 4)
 
 const hollenMakeupId = addComplete({
   key: `hollen-mow-makeup-${HOLLEN_MAKEUP_DATE}`,

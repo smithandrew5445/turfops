@@ -248,7 +248,7 @@ nothing at all. Same disease as a hardcoded count, but worse — it fails **sile
 the closed-out state deliberately (navigate to a completed stop via the route sheet) or delete the test. A
 conditional assertion is not coverage.
 
-### `screens.spec.ts:95` — refuted as stated, confirmed as a hazard
+### `screens.spec.ts:95` — refuted as stated, confirmed as a hazard, **FIXED 2026-08-25**
 
 This ticket claimed it was "one seed change away" from a strict-mode violation. Narrower than that:
 `HOLLEN_RAIN_DATE` is exactly one element, so a clean seed produces exactly one rain-skipped mow, and the
@@ -257,6 +257,16 @@ cannot trigger it.** What can, and did: re-seeding across a date rollover withou
 inserts a *second* rain-skipped Ridgeway visit under a new derived id. So the exposure is real and its
 trigger is the accumulation trap, not the calendar. When it fires, three lines break: `:112`, `:115`,
 `:117`.
+
+**Fixed 2026-08-25:** The filter `getByRole('listitem').filter({hasText: /Mowing.*skipped/})` matched TWO
+rows — the skipped visit, and a SCHEDULED row whose reschedule disclosure legitimately says it "skips the
+original" (TURF-008). Now filters on the `Mowing status: skipped` heading. The dropped link assertion was
+downgraded, not deleted: it now asserts `Rescheduled to <date>, completed` against the DERIVED
+`HOLLEN_MAKEUP_DATE`, which is newly exported from `src/db/seed/data.ts` so no literal date can rot.
+
+**I broke the rendered string and watched it fail, then restored it** — worth recording, because my FIRST
+break attempt edited a comment instead of the JSX and the test passed, which would have left me believing
+a real assertion was vacuous.
 
 ## THE DECISION: move e2e to `next build && next start`
 

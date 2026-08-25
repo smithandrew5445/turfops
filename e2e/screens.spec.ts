@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { propertyId } from '../src/db/seed/data'
+import { HOLLEN_MAKEUP_DATE, propertyId } from '../src/db/seed/data'
 
 // End-to-end coverage for the two Slice 1 screens.
 //
@@ -96,7 +96,14 @@ test.describe('office property record (populated)', () => {
     page,
   }) => {
     await page.goto(PROPERTY_URL)
-    const skipped = page.getByRole('listitem').filter({ hasText: /Mowing.*skipped/ })
+    // FILTERED ON THE STATUS HEADING, not on the row's text. `hasText: /Mowing.*skipped/` matches
+    // TWO rows: the skipped visit, and a SCHEDULED row whose reschedule disclosure legitimately
+    // explains that it "skips the original" (TURF-008). That is the strict-mode violation TURF-046
+    // predicted for this spec — and note its audit was right that the trigger is not a weekday roll.
+    // The heading is `Mowing status: skipped`, which only the real skipped row carries.
+    const skipped = page
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('heading', { name: /Mowing status: skipped/i }) })
     // SCOPED TO THE REASON LINE, not to the whole listitem. TURF-008 put the cancel/reschedule
     // disclosures inside each scheduled row, and their explanatory copy legitimately says "rain"
     // twice more — a reschedule form has to explain that it skips the original, and the skip-reason
@@ -113,8 +120,21 @@ test.describe('office property record (populated)', () => {
     await expect(reasonLine).toBeVisible()
     await expect(reasonLine).toContainText(/rain/)
     await expect(skipped.getByText(/Not billed/)).toBeVisible()
-    // A link, not a bare date, so the rain-delay chain is traceable (CORRECTION 5).
-    await expect(skipped.getByRole('link')).toBeVisible()
+    // CORRECTION 5 IS DOWNGRADED, NOT DROPPED. This asserted a LINK to the replacement visit, so
+    // that the rain-delay chain was traceable rather than merely readable. `/visits/{id}` was never
+    // built, so that link 404'd — TURF-041 deleted it and the makeup now renders as emphasized text
+    // (src/components/office/activity-thread.tsx). Traceable was the better product; a link to a
+    // 404 was not it.
+    //
+    // So assert the DATA that survived, and assert it against the derived seed date rather than a
+    // literal — this is the assertion that would have caught the backwards-chain bug the seed had.
+    const makeupLabel = new Date(`${HOLLEN_MAKEUP_DATE}T12:00:00Z`).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC',
+    })
+    await expect(skipped).toContainText(`Rescheduled to ${makeupLabel}, completed`)
   })
 
   test('standing crew notes surface the high-stakes flags', async ({ page }) => {

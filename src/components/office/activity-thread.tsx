@@ -106,8 +106,8 @@ function MaterialsLine({ materials }: { materials: NonNullable<ActivityEntry['ma
 /**
  * The rain-delay chain, which is the single most domain-literate thing on this screen:
  * "skipped Aug 7 — rain, 1.4". Not billed. Rescheduled to Aug 8, completed."
- * `rescheduledTo` is a link to the replacement visit, not a bare date (CORRECTION 5), so the
- * chain is traceable rather than merely readable.
+ * Rescheduled date rendered as emphasized text (TURF-041: /visits/{id} is unbuilt, so the link
+ * 404'd). The date and status together still make the chain readable without losing data.
  */
 function SkipLine({ skip }: { skip: SkipDetails }) {
   return (
@@ -119,13 +119,7 @@ function SkipLine({ skip }: { skip: SkipDetails }) {
       </span>{' '}
       {skip.rescheduledTo ? (
         <>
-          Rescheduled to{' '}
-          <Link
-            href={`/visits/${skip.rescheduledTo.visitId}`}
-            className="font-medium text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
-          >
-            {skip.rescheduledTo.dateLabel}
-          </Link>
+          Rescheduled to <span className="font-medium text-ink">{skip.rescheduledTo.dateLabel}</span>
           , {STATUS_LABEL[skip.rescheduledTo.status]}.
         </>
       ) : (

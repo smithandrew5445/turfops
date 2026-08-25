@@ -69,13 +69,7 @@ function AgreementBadges({ agreements }: { agreements: readonly AgreementSummary
   if (agreements.length === 0) {
     return (
       <p className="mt-2 text-sm text-ink-muted">
-        No agreement on this property — visits here are one-offs.{' '}
-        <Link
-          href="/agreements/new"
-          className="font-medium text-primary underline decoration-primary/40 underline-offset-2"
-        >
-          Set up recurring service
-        </Link>
+        No agreement on this property — visits here are one-offs.
       </p>
     )
   }
@@ -127,7 +121,7 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
       <div className="py-12">
         <EmptyState
           icon={<LockKeyhole aria-hidden="true" className="size-8" />}
-          title="You’re signed out"
+          title="Not available for your role"
           // Vague by design (src/lib/auth/errors.ts): a denial naming the required role tells
           // an attacker which role to go phish.
           description={auth.error.message}
@@ -212,9 +206,6 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
           <LinkButton href={`/properties/${id}/edit`} variant="outline" size="lg">
             <Pencil aria-hidden="true" className="size-4" />
             Edit property
-          </LinkButton>
-          <LinkButton href={`/properties/${id}/quotes/new`} variant="outline" size="lg">
-            New quote
           </LinkButton>
           {/* THE ONE AFFORDANCE THAT CREATES WORK, and until TURF-008 it went to a route that did
               not exist. "Add job", not "Add visit": a one-off is a JOB in this trade's vocabulary

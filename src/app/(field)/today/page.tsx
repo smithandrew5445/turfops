@@ -1,4 +1,4 @@
-import { BookOpen, CalendarCheck, LockKeyhole, Smartphone } from 'lucide-react'
+import { BookOpen, CalendarCheck, LockKeyhole } from 'lucide-react'
 import { CachedRouteNotice } from '@/components/field/cached-route-notice'
 import { CurrentJobCard } from '@/components/field/current-job-card'
 import { FieldCacheRegistrar } from '@/components/field/field-cache-registrar'
@@ -185,17 +185,17 @@ export default async function TodayPage() {
             </span>
           ) : null}
 
-          {current ? (
-            <LinkButton
-              href={`/properties/${current.propertyId}`}
-              variant="surface"
-              size="field"
-              className="text-sm"
-            >
-              <Smartphone aria-hidden="true" className="size-5" />
-              Property
-            </LinkButton>
-          ) : null}
+          {/* THE 'PROPERTY' BUTTON WAS DELETED HERE (TURF-041), and it is worth recording why so it
+              is not re-added. It pointed at `/properties/{id}` — an OFFICE route. Per
+              route-policy.ts, crew lacks `visit:read:all`, so this button was ALWAYS broken for the
+              only role that reads this screen: it rendered an office-chrome denial wall before the
+              layout guard landed, and would silently bounce back to /today after it.
+              TURF-018 records the intent: a crew-scoped property view, designed and never built —
+              `property:read:for_assigned_visit` is granted to crew and consumed nowhere.
+              Nothing was lost by deleting it. Everything a crew needs at the stop — gate codes,
+              animals, no-salt rules — is already on this screen in the StandingNotesPanel below,
+              louder and offline-safe. A dead button on the screen whose other buttons record
+              liability timestamps teaches a crew that buttons here are unreliable. */}
 
           {/* THE ONLY WAY INTO THE SHOP BINDER FROM A TABLET (Slice 3), and without it the whole slice
               is unreachable by a human — the trap the roadmap records twice already.
