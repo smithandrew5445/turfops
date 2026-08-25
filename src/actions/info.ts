@@ -156,17 +156,27 @@ export async function createInfoArticle(
   if (slug === '') return err(SLUG_UNUSABLE)
 
   // THE TOTAL-ARTICLE CEILING (TURF-051). Checked here, in the create path, because this is the only
-  // action that can grow the count — an edit cannot, and a delete shrinks it.
+  // action that can grow the count — an edit cannot, and a delete does not shrink it (see below).
   //
   // WHY A CAP EXISTS AT ALL: each article carries up to `MAX_ARTICLE_IMAGES` images, so an uncapped
   // article count makes the object storage a caller can create unbounded. On the public demo the
   // credentials are printed on an indexed page, which makes that a stranger's script rather than a
-  // hypothetical. Counting soft-deleted rows OUT, because a deleted article's images cascade with it,
-  // so it holds no storage — the cap tracks what is actually stored rather than what was ever created.
-  const [articleCount] = await db
-    .select({ total: count() })
-    .from(infoArticles)
-    .where(isNull(infoArticles.deletedAt))
+  // hypothetical.
+  //
+  // SOFT-DELETED ARTICLES ARE COUNTED **IN**, AND THE FIRST VERSION OF THIS GOT IT WRONG. It filtered
+  // `isNull(deletedAt)` and justified that with "a deleted article's images cascade with it, so it
+  // holds no storage". THAT IS FALSE: `deleteInfoArticle` is a SOFT delete — it sets `deleted_at` and
+  // leaves the row — so the `onDelete: 'cascade'` on `info_article_images.article_id` never fires and
+  // no object is ever removed. Proven rather than reasoned: soft-deleting an article leaves its image
+  // rows intact AND frees a slot in this count, so create → upload 4 → soft-delete → repeat was an
+  // unbounded loop against a paid bucket.
+  //
+  // So the cap counts every article ever created, because that is what tracks stored bytes. The
+  // consequence is honest and worth stating: deleting an article does NOT free a slot. At 200 articles
+  // for a shop that will realistically write a few dozen, that is a limit nobody meets — and if it is
+  // ever met, the fix is a real purge of soft-deleted rows and their objects, which is a feature with
+  // an owner rather than a filter in a WHERE clause.
+  const [articleCount] = await db.select({ total: count() }).from(infoArticles)
 
   if (Number(articleCount?.total ?? 0) >= MAX_INFO_ARTICLES) {
     return err({

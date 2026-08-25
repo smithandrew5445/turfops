@@ -3,6 +3,7 @@ import { removeInfoArticleImage, uploadInfoArticleImage } from '@/actions/info'
 // async functions, so a shared constant cannot live beside the action that uses it.
 import { INFO_IMAGE_ERROR_CODES, MAX_ARTICLE_IMAGE_BYTES } from '@/actions/info.schema'
 import { PREPARE_IMAGE_ERROR_CODES } from '@/adapters/storage/prepare-image'
+import { MULTIPART_OVERHEAD_BYTES, readCapped } from '@/lib/http/read-capped'
 import { createFakeFileStore } from '@/adapters/storage/fake'
 import { createS3FileStore, s3ConfigFromEnv } from '@/adapters/storage/s3'
 import { createSharpTranscoder } from '@/adapters/storage/sharp-transcoder'
@@ -89,9 +90,56 @@ function statusFor(error: AppError): number {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  if (request.body === null) {
+    return Response.json(
+      { ok: false, error: { code: INFO_IMAGE_ERROR_CODES.empty, message: 'That request carried no body.' } },
+      { status: 400 },
+    )
+  }
+
+  // CHECKED BEFORE THE BODY IS READ, because it is a header and costs nothing — and because running it
+  // AFTER `readCapped` misreported an oversized upload. Measured: a 20MB body returned 400 "could not
+  // be read" instead of 413 "too large", since the cancelled stream also failed the multipart parse.
+  // The refusal was correct and the reason was a lie, which sends the author looking at their file
+  // instead of its size.
+  const contentType = request.headers.get('content-type')
+  if (contentType === null || !contentType.includes('multipart/form-data')) {
+    return Response.json(
+      { ok: false, error: { code: INFO_IMAGE_ERROR_CODES.validationFailed, message: 'That request could not be read.' } },
+      { status: 400 },
+    )
+  }
+
+  // THE CEILING IS ENFORCED WHILE THE BYTES ARRIVE, not on a completed value (§ 4.3).
+  //
+  // This route originally called `await request.formData()` and only then checked `file.size` — which
+  // is a check performed after the damage, because `formData()` buffers the ENTIRE body first. A demo
+  // login could post an arbitrarily large body and burn memory and invocation time before rejection.
+  // `/api/photos` already had this guard with a comment explaining exactly why; this endpoint was
+  // written without reading it, which is precisely why `readCapped` now lives in one shared module
+  // instead of being private to the route that happened to get it right first.
+  const capped = await readCapped(request.body, MAX_ARTICLE_IMAGE_BYTES + MULTIPART_OVERHEAD_BYTES)
+  if (!capped.ok) {
+    return Response.json(
+      {
+        ok: false,
+        error: {
+          code: INFO_IMAGE_ERROR_CODES.tooLarge,
+          message: 'That image is too large. Please choose one under 12MB.',
+        },
+      },
+      { status: 413 },
+    )
+  }
+
   let form: FormData
   try {
-    form = await request.formData()
+    // Parsed out of the BOUNDED buffer. A Blob rather than the raw Uint8Array for the reason
+    // `/api/photos` records: @types/node's `BodyInit` rejects a Uint8Array whose buffer widens to
+    // ArrayBufferLike, and a Blob wraps the same bytes with no assertion.
+    form = await new Response(new Blob([capped.bytes]), {
+      headers: { 'content-type': contentType },
+    }).formData()
   } catch {
     return Response.json(
       { ok: false, error: { code: INFO_IMAGE_ERROR_CODES.validationFailed, message: 'That request could not be read.' } },

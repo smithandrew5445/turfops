@@ -11,6 +11,7 @@ import {
   MAX_UPLOAD_BYTES,
   PHOTO_UPLOAD_ERROR_CODES,
 } from '@/actions/photos.schema'
+import { MULTIPART_OVERHEAD_BYTES, readCapped } from '@/lib/http/read-capped'
 import type { AppError, Result } from '@/lib/result'
 
 // THE PHOTO UPLOAD ENDPOINT (TURF-022).
@@ -63,53 +64,6 @@ function resolveFileStore(): FileStore {
   return createS3FileStore(s3ConfigFromEnv())
 }
 
-/**
- * Read a stream into a buffer, aborting past `limit`.
- *
- * THIS IS § 4.3's "enforced BEFORE the body is buffered" clause, and it is the one control that
- * cannot be implemented as a check on a completed value. `await request.formData()` buffers the
- * ENTIRE body first and then hands it over — so a 2GB upload is already resident before any code
- * of ours could measure it, and the size cap becomes a check performed after the damage. Counting
- * as the chunks arrive and cancelling the stream means an oversized upload costs `limit` bytes
- * and a closed socket.
- */
-async function readCapped(
-  stream: ReadableStream<Uint8Array>,
-  limit: number,
-): Promise<{ ok: true; bytes: Uint8Array<ArrayBuffer> } | { ok: false; reason: 'too_large' }> {
-  const reader = stream.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (value === undefined) continue
-      total += value.byteLength
-      if (total > limit) {
-        // Cancel rather than break: without this the client keeps sending and the connection
-        // stays open for the full upload we already decided to refuse.
-        await reader.cancel()
-        return { ok: false, reason: 'too_large' }
-      }
-      chunks.push(value)
-    }
-  } finally {
-    reader.releaseLock()
-  }
-
-  // Allocated over an explicit ArrayBuffer so the type is `Uint8Array<ArrayBuffer>` rather than
-  // the default `ArrayBufferLike` (which admits SharedArrayBuffer and is not a valid BlobPart).
-  // Same boundary problem `PutObjectInput.body` documents in adapters/storage/types.ts.
-  const bytes = new Uint8Array(new ArrayBuffer(total))
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return { ok: true, bytes }
-}
 
 function jsonError(error: AppError, status: number): Response {
   // The SAME Result shape a Server Action returns (ADR-0003), so a client handles one contract
@@ -174,7 +128,6 @@ export async function POST(request: Request): Promise<Response> {
   // Read the whole request body under the ceiling, then let the platform parse the multipart
   // envelope out of the bounded buffer. A slack allowance over MAX_UPLOAD_BYTES covers the
   // multipart boundaries and headers, which are part of the body but not part of the photo.
-  const MULTIPART_OVERHEAD_BYTES = 64 * 1024
   const capped = await readCapped(request.body, MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES)
   if (!capped.ok) {
     return jsonError(

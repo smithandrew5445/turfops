@@ -757,12 +757,13 @@ export async function createVisit(input: unknown): Promise<Result<CreatedVisit>>
   // grows the count — a reschedule moves a visit, a cancel keeps the row, and a recurring agreement
   // generates visits through this same function.
   //
-  // COUNTING SOFT-DELETED ROWS OUT: a deleted visit's photos cascade with it, so it holds no storage,
-  // and the cap tracks what is stored rather than what was ever created.
-  const [visitCount] = await db
-    .select({ total: count() })
-    .from(visits)
-    .where(isNull(visits.deletedAt))
+  // SOFT-DELETED ROWS ARE COUNTED **IN**, and the earlier version of this comment was wrong in a way
+  // worth recording. It said "a deleted visit's photos cascade with it, so it holds no storage" — but a
+  // soft delete sets `deleted_at` and LEAVES the row, so no cascade fires and no object is removed.
+  // The identical false premise on the article cap produced a live, scriptable unbounded-upload loop
+  // (TURF-051), and it is only harmless here because nothing currently soft-deletes a visit — a
+  // coincidence, not a guarantee. Counting every row makes the cap correct the day someone adds one.
+  const [visitCount] = await db.select({ total: count() }).from(visits)
 
   if (Number(visitCount?.total ?? 0) >= MAX_VISITS) {
     return err({

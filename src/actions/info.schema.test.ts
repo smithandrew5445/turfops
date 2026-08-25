@@ -117,3 +117,43 @@ describe('no write path branches on the demo flag', () => {
     expect(source).not.toMatch(/isDemoMode/)
   })
 })
+
+describe('the soft-delete bypass that the article cap must not have (TURF-051)', () => {
+  // THE BUG THIS FENCES OFF, found by `sentinel` after I shipped the cap and proven against the real
+  // database before fixing:
+  //
+  //   create article -> upload 4 images -> soft-delete the article -> repeat, forever
+  //
+  // It worked because `createInfoArticle` counted `where isNull(deletedAt)` while `deleteInfoArticle`
+  // is a SOFT delete. My comment justified the filter with "a deleted article's images cascade with
+  // it" — but a soft delete leaves the row, so `onDelete: 'cascade'` never fires and not one object is
+  // removed. Measured: soft-deleting an article left its image row intact AND freed a cap slot.
+  //
+  // A UNIT TEST CANNOT SEE THAT — the bug lives in the interaction between a WHERE clause and a
+  // cascade, which is exactly the "a mock cannot see a check constraint" class this project keeps
+  // relearning. So this asserts the property against the SOURCE: the create path must not filter its
+  // count by `deletedAt`. Crude, and it is the only thing that fails if someone re-adds the filter.
+  const CREATE_PATH = readFileSync(join(process.cwd(), 'src/actions/info.ts'), 'utf8')
+
+  it('counts every article ever created, including soft-deleted ones', () => {
+    const countBlock = CREATE_PATH.slice(
+      CREATE_PATH.indexOf('const [articleCount]'),
+      CREATE_PATH.indexOf('MAX_INFO_ARTICLES) {'),
+    )
+    expect(countBlock).not.toBe('')
+    // The filter that produced the bypass. If it comes back, the loop comes back with it.
+    expect(countBlock).not.toMatch(/isNull\(infoArticles\.deletedAt\)/)
+  })
+
+  it('the same filter is absent from the visit cap, which had the identical false comment', () => {
+    const visitsPath = readFileSync(join(process.cwd(), 'src/actions/visits.ts'), 'utf8')
+    const countBlock = visitsPath.slice(
+      visitsPath.indexOf('const [visitCount]'),
+      visitsPath.indexOf('MAX_VISITS) {'),
+    )
+    expect(countBlock).not.toBe('')
+    // Harmless today only because nothing soft-deletes a visit. That is a coincidence, not a rule, so
+    // the cap is written to be correct the day someone adds one.
+    expect(countBlock).not.toMatch(/isNull\(visits\.deletedAt\)/)
+  })
+})
