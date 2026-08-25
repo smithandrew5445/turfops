@@ -814,12 +814,34 @@ const HOLLEN_RAIN_DATE = HOLLEN_MOW_DATES[10] ?? HOLLEN_MOW_DATES[0]!
 
 // The rain-delay chain: skipped Friday, mowed the following Monday. The FK points at the
 // replacement visit, not at a bare date, so the chain is traceable.
+/**
+ * The makeup visit, ANCHORED TO THE RAIN DATE rather than hardcoded.
+ *
+ * IT WAS `date: '2026-06-22'`, and that was a dated time bomb. `HOLLEN_RAIN_DATE` drifts with `TODAY`
+ * (it is an element of a cadence anchored to the seed run), so a fixed makeup date walks backwards
+ * relative to the skip it is supposed to follow. Computed forward from a seed run on 2026-08-25:
+ *
+ *   seed 2026-08-25 -> rain 2026-06-16, makeup 2026-06-22   ok
+ *   seed 2026-08-31 -> rain 2026-06-22, makeup 2026-06-22   the skip and its own makeup on ONE day
+ *   seed 2026-09-01 -> rain 2026-06-23, makeup 2026-06-22   MAKEUP PRECEDES THE SKIP
+ *
+ * So within a week of being written the demo would render "skipped Jun 23, rescheduled to Jun 22" — the
+ * most domain-literate feature on the screen, running backwards, on the deployment a hiring manager
+ * sees. No test caught it: the e2e only asserts that *a* reschedule link exists, not that its date is
+ * after the original's.
+ *
+ * +4 days keeps the story true — rained out on a Tuesday, back on Saturday — and it is the same
+ * derive-don't-hardcode rule the `HOLLEN_RAIN_DATE` comment above already argues for. The `key` is
+ * derived too, or a re-seed after the date shifts would leave the old makeup behind under its own id.
+ */
+const HOLLEN_MAKEUP_DATE = addDays(HOLLEN_RAIN_DATE, 4)
+
 const hollenMakeupId = addComplete({
-  key: 'hollen-mow-makeup-2026-06-22',
+  key: `hollen-mow-makeup-${HOLLEN_MAKEUP_DATE}`,
   property: 'hollen-ridgeway',
   division: DIVISION_LAWNCARE,
   serviceType: 'mowing',
-  date: '2026-06-22',
+  date: HOLLEN_MAKEUP_DATE,
   crew: CREW_A,
   crewSize: 2,
   startsAt: '09:20',
