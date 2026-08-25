@@ -15,7 +15,7 @@ says so.
 | Unit tests | **1554 passing** (53 files) |
 | e2e | **123 passing** — green twice consecutively, which was not true at the start of this session |
 | typecheck / lint / `next build` | clean |
-| Commits unpushed | **18** — nothing has been pushed to GitHub, by standing instruction |
+| Commits unpushed | **20** — nothing has been pushed to GitHub, by standing instruction |
 | Live demo | **https://turfops-mu.vercel.app** — running current code |
 | Nightly reset cron | **installed and verified** (`0 9 * * *`, registered and enabled) |
 | Open tickets | 21 (see § What to pick up) |
