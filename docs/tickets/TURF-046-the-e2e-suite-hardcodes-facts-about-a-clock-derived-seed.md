@@ -180,6 +180,117 @@ ordering. The lesson is the same one this session already learned twice: **a pla
 explains the symptom is not the same as the mechanism**, and the cheap way to tell them apart is the
 artifact, not the reasoning. The Suspense skeleton was in the trace the whole time.
 
+## The assertion audit — completed 2026-08-25
+
+Done by `redline` against the live `turfops_demo` (read-only). Verified state at the time: 12 stops today,
+71 visits, 185 status events, 14 photos, 10 assignment spans.
+
+### Genuine day-shape dependencies — these will fail again on a weekday roll
+
+**`screens.spec.ts:223` — the sharpest one, and it was not in this ticket.**
+
+```ts
+await expect(upNext.getByRole('link', { name: /access code needed/i }).first()).toBeVisible()
+```
+
+`/today` renders `upcoming.slice(0, 3)`. Today the only Crew A stop requiring an access code is
+**100 Ridgeline Commons Dr at sequence 6**, which lands as the *last element of a 3-element window*. One
+extra Crew A stop earlier in `route_sort_order`, or the live stop moving one position earlier, pushes it
+out of "Up next" and the test fails with nothing broken. `board.spec.ts:236-254` already books onto Crew B
+specifically to avoid disturbing this list — the fragility is known and worked around rather than fixed.
+
+*Derived form:* the requirement is "a flag is visible **before** the crew taps in", not "it is in the
+first three". Assert the invariant instead — every rendered route link whose property requires a code
+carries `access code needed` in its accessible name, **and** at least one such stop exists. Holds at any
+window size.
+
+**`screens.spec.ts:188`** — `expect(count).toBeGreaterThan(10)` on `/today` controls. The count includes
+route-list links, so it scales with stop count. Its stated purpose is "the page hydrated, so the
+per-control loop is not vacuous". *Derived form:* assert the specific controls that must exist
+(Complete/Start, Navigate, Route, a note preset) and floor the loop at `>= 3`.
+
+**`screens.spec.ts:181` and `:259`** — `getByRole('button', { name: 'Complete' })`. `Complete` renders
+only when the current stop is `in_progress`; if the live row is ever `scheduled` the bar offers `Start`
+and these fail. `offline-queue.spec.ts:165` and `crew-size.spec.ts:161` already do this correctly with
+`/^(Complete|Start)$/`. *Derived form:* the same regex — the claim is "the closing action is offered".
+
+**`board.spec.ts:27-28`** — a stale documented invariant, not a failing assertion. It promises "11 stops
+on the seeded day"; there are **12** and always will be, because the Hollen cadence is anchored to `TODAY`
+on top of the 11 explicit `date: TODAY` rows. Nothing fails (`demoCounts` compares before/after, which is
+the right pattern) but the prose is wrong and is the kind of comment someone later turns into an
+assertion.
+
+### Seed-shape literals — same class, lower urgency
+
+Each has a derived form available from a seed module the test can already import:
+
+| Location | Literal | Derive from |
+|---|---|---|
+| `photos.spec.ts:221` | `toHaveLength(14)` | `photoRows.length` |
+| `photos.spec.ts:518` | `toBe(14)` | same, or `toBe(before)` |
+| `crew-assignments.spec.ts:353` | `toBe(10)` | the seed's span-row count |
+| `info.spec.ts:102` | `getByText('1 article')` | count seeded articles, or `/\d+ articles?/` |
+| `visit-scheduling.spec.ts:231,237` | crew `2`, division `3` | active `crews` / `divisions` rows |
+| `equipment.spec.ts:229,230` | `optgroup` 5, `option` 21 | **leave alone** — a code enumeration, not seed data |
+
+### Already correct — do not "fix" these
+
+`board.spec.ts:156-165` (the derived actionable count — my earlier under-count is fixed and the
+`STATUS_LABEL` mapping was re-traced to confirm it), `screens.spec.ts:368-378`, `crew-size.spec.ts:150-155`
+and `:203-207`, `offline-queue.spec.ts:369-375`.
+
+### A worse adjacent finding: two tests pass while asserting nothing
+
+`crew-size.spec.ts:222-225` and `:124` wrap their only assertions in
+`if (await closed.isVisible().catch(() => false))` and `if (initial === 1)`. On the seeded mid-route day
+the first condition is **false**, so *"the stepper is gone once the stop is closed out"* currently asserts
+nothing at all. Same disease as a hardcoded count, but worse — it fails **silently green**. Either arrange
+the closed-out state deliberately (navigate to a completed stop via the route sheet) or delete the test. A
+conditional assertion is not coverage.
+
+### `screens.spec.ts:95` — refuted as stated, confirmed as a hazard
+
+This ticket claimed it was "one seed change away" from a strict-mode violation. Narrower than that:
+`HOLLEN_RAIN_DATE` is exactly one element, so a clean seed produces exactly one rain-skipped mow, and the
+`/Mowing.*skipped/` filter does not match the snow skip (`SERVICE_LABEL` renders `Snow`). **A weekday roll
+cannot trigger it.** What can, and did: re-seeding across a date rollover without `db:reset-demo`, which
+inserts a *second* rain-skipped Ridgeway visit under a new derived id. So the exposure is real and its
+trigger is the accumulation trap, not the calendar. When it fires, three lines break: `:112`, `:115`,
+`:117`.
+
+## THE DECISION: move e2e to `next build && next start`
+
+**Recommended, and the reasoning survived scrutiny.** Make it the default for the e2e script and CI, keep
+`E2E_BASE_URL` as the escape hatch for a running dev server, and then drop `expect.timeout` from 15s back
+to ~7-8s.
+
+**What the suite stops testing: nothing it currently tests.** Checked both things that would argue the
+other way:
+
+- **No spec asserts dev-only behaviour.** There is no `page.on('console')` or `page.on('pageerror')`
+  handler anywhere in `e2e/`, so dev-mode React warnings are not part of coverage today. The hydration bug
+  caught this session was caught by a human reading console output, not by an assertion — a habit, not a
+  test.
+- **Dev mode is currently a liability the specs pay for.** `offline-queue.spec.ts:60-78` exists almost
+  entirely because `setOffline(true)` severs the Turbopack HMR websocket and the dev client will not
+  hydrate — it quotes Next's own "dev mode is not a reliable reference for offline behavior" and builds
+  `killNetwork` to route around it. `screens.spec.ts:174` uses `innerText` over `textContent` because the
+  dev bootstrap contains `$RT=performance.now()` and trips a currency regex. Three more selectors are
+  scoped to avoid the dev-tools overlay. Every one is a test asserting around a harness artifact.
+
+**What it gains:** the 6.4s cold compile of `/properties/[id]` disappears — the *proven* cause of the four
+moving failures. That removes the reason `expect.timeout` is 15s, and a 15s budget has its own cost: it
+triples the time a genuinely broken assertion takes to report and masks latency regressions. It also tests
+the artifact phase 2 actually deploys, and exercises the service worker against real hashed assets.
+
+**Real costs, not soft-pedalled:** ~30-60s of build before the suite; minified stack traces; and the build
+must inherit `E2E_DATABASE_URL` (`reuseExistingServer` must stay `false`, for the reason already at
+`playwright.config.ts:106-111`).
+
+**Add alongside the switch so it is not a net loss:** register `page.on('pageerror')` plus a
+`console.error` listener in a fixture and fail on unexpected entries. Hydration mismatches still surface
+in production builds as minified `#418`/`#423`, so this converts the ambient detection into an assertion.
+
 ## Acceptance criteria
 
 - [ ] **`restore-visits.ts` can no longer write a stale snapshot over a seeded row** — one snapshot
