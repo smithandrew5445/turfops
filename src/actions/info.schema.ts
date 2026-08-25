@@ -289,3 +289,22 @@ export const uploadInfoArticleImageSchema = z.object({
 export const infoArticleImageIdSchema = z.object({ id: uuidField('The image') })
 
 export type UploadInfoArticleImageInput = z.output<typeof uploadInfoArticleImageSchema>
+
+/**
+ * How many articles the binder may hold in total.
+ *
+ * A CEILING ON STORAGE, and honest business logic rather than demo scaffolding (TURF-051). Each
+ * article may carry `MAX_ARTICLE_IMAGES` images, so without a bound on ARTICLES the total object
+ * storage a caller can create is unbounded — 4 × unlimited. That matters most on the public demo,
+ * where the credentials are printed on an indexed page, but the cap is correct on both deployments and
+ * is enforced identically on both: no real shop has 200 binder procedures, and one that did would be
+ * telling us it needs categories and search, which Slice 3 deliberately rejected.
+ *
+ * DELIBERATELY NOT GATED ON `NEXT_PUBLIC_DEMO_MODE`. `src/lib/demo/demo-mode.ts` argues that a flag
+ * switching authorization behaviour grows a second write path that only runs on one deployment and is
+ * therefore the path nobody tests. That property is worth keeping, so this is one rule everywhere.
+ *
+ * 200 rather than 50: high enough that the owner will never meet it while running their business,
+ * low enough that a script cannot turn the demo bucket into a bill.
+ */
+export const MAX_INFO_ARTICLES = 200

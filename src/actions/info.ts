@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, count, eq, isNull } from 'drizzle-orm'
 
 import { randomUUID } from 'node:crypto'
 
@@ -28,6 +28,7 @@ import { err, ok, type Result } from '@/lib/result'
 import {
   INFO_IMAGE_ERROR_CODES,
   MAX_ARTICLE_IMAGES,
+  MAX_INFO_ARTICLES,
   MAX_ARTICLE_IMAGE_BYTES,
   createInfoArticleSchema,
   createInfoCategorySchema,
@@ -153,6 +154,26 @@ export async function createInfoArticle(
   // a convenience and this is the value that has to satisfy the check constraint.
   const slug = data.slug ?? slugify(data.title)
   if (slug === '') return err(SLUG_UNUSABLE)
+
+  // THE TOTAL-ARTICLE CEILING (TURF-051). Checked here, in the create path, because this is the only
+  // action that can grow the count — an edit cannot, and a delete shrinks it.
+  //
+  // WHY A CAP EXISTS AT ALL: each article carries up to `MAX_ARTICLE_IMAGES` images, so an uncapped
+  // article count makes the object storage a caller can create unbounded. On the public demo the
+  // credentials are printed on an indexed page, which makes that a stranger's script rather than a
+  // hypothetical. Counting soft-deleted rows OUT, because a deleted article's images cascade with it,
+  // so it holds no storage — the cap tracks what is actually stored rather than what was ever created.
+  const [articleCount] = await db
+    .select({ total: count() })
+    .from(infoArticles)
+    .where(isNull(infoArticles.deletedAt))
+
+  if (Number(articleCount?.total ?? 0) >= MAX_INFO_ARTICLES) {
+    return err({
+      code: 'INFO_ARTICLE_LIMIT_REACHED',
+      message: `The binder holds its maximum of ${MAX_INFO_ARTICLES} articles. Delete one to add another.`,
+    })
+  }
 
   // A new article is always a DRAFT. Publishing is its own action, so "save" can never be the thing
   // that puts an unfinished procedure onto every tablet — and `published_at` stays null, which
