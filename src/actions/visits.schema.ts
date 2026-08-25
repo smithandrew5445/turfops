@@ -459,3 +459,26 @@ export type RemoveVisitAssistInput = z.output<typeof removeVisitAssistSchema>
 // Lifted to src/lib/field-errors.ts once a third action file needed it; re-exported here so
 // every action keeps importing its schema module and nothing else.
 export { fieldErrorsFrom } from '@/lib/field-errors'
+
+/**
+ * How many visits the schedule may hold in total (TURF-051).
+ *
+ * THE MULTIPLIER, and it is what makes the per-visit photo cap mean anything. `MAX_PHOTOS_PER_VISIT`
+ * bounds one visit at 20; without a bound on VISITS the total storage a caller can create is
+ * 20 × unlimited. On the public demo the credentials are printed on an indexed page, so that is a
+ * script rather than a hypothesis — and every stored photo is ~300KB in a bucket whose lock rule
+ * prevents deletion for 120 days.
+ *
+ * 20,000 IS SIZED FROM THE REAL BUSINESS, not from a round number. At ~150 properties on weekly
+ * mowing plus snow events, a full year is roughly 8,000 visits, so this is several years of real
+ * operation — the owner will never meet it, and if they approach it the right answer is archiving
+ * completed seasons rather than raising a constant. The seeded demo carries 71.
+ *
+ * Worst case with both caps: 20,000 × 20 × ~300KB is still far more than a free tier, which is why
+ * the SEPARATE DEMO BUCKET (no lock rule, 30-day lifecycle) is the control that actually bounds cost.
+ * These caps stop the unbounded case; the bucket makes what does land deletable. Both, not either.
+ *
+ * ENFORCED ON EVERY DEPLOYMENT. See src/lib/demo/demo-mode.ts for why this is not flag-gated: a
+ * per-deployment branch puts the untested path on the owner's own instance.
+ */
+export const MAX_VISITS = 20_000

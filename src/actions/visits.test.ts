@@ -136,6 +136,7 @@ const {
   submitRecordVisitAssistForm,
   submitRescheduleVisitForm,
 } = await import('./visits')
+const { MAX_VISITS } = await import('./visits.schema')
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -211,6 +212,15 @@ function visitRow(overrides: Record<string, unknown> = {}) {
 }
 
 /** A crew row as `resolveCrew` selects it. Active by default — the inactive case is its own test. */
+/**
+ * The total-visit count `createVisit` reads before doing anything else (TURF-051).
+ *
+ * QUEUED FIRST, because the ceiling check sits above the crew resolution — a schedule at its limit must
+ * be refused before a crew lookup, not after. Zero rather than a realistic number because every test
+ * here is about something else; the cap's own behaviour is asserted in its own describe block.
+ */
+const UNDER_VISIT_CAP: unknown[] = [{ total: 0 }]
+
 function crewRow(overrides: Record<string, unknown> = {}) {
   return { id: CREW_ID, name: 'Crew 1', isActive: true, ...overrides }
 }
@@ -932,8 +942,37 @@ describe('createVisit', () => {
     signIn(officeSession())
   })
 
+  it('refuses to create a visit once the schedule is at its ceiling', async () => {
+    // THE MULTIPLIER, CAPPED (TURF-051). `MAX_PHOTOS_PER_VISIT` bounds one visit at 20 photos; without
+    // a bound on VISITS the storage a caller can create is 20 × unlimited. The public demo prints its
+    // credentials on an indexed page, so that is a script rather than a hypothesis.
+    //
+    // The count is queued at the ceiling and NO crew row follows it — if the refusal did not happen
+    // first, the crew resolution would read an empty queue and this test would fail for the wrong
+    // reason. That absence is deliberate: it proves the check runs before any other work.
+    selectQueue = [[{ total: MAX_VISITS }]]
+
+    const result = await createVisit(CREATE_INPUT)
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe('VISIT_LIMIT_REACHED')
+    // Nothing written, which is the whole point of a cost control.
+    expect(recorded.filter((r) => r.kind === 'insert')).toEqual([])
+  })
+
+  it('allows the visit that fills the last slot', async () => {
+    // THE OFF-BY-ONE IN THE DIRECTION THAT COSTS THE OWNER. A cap refusing one visit early would block
+    // a real job from being scheduled, and that reads as a broken app rather than as a limit.
+    selectQueue = [[{ total: MAX_VISITS - 1 }], [crewRow()]]
+
+    const result = await createVisit(CREATE_INPUT)
+
+    expect(result.ok).toBe(true)
+  })
+
   it('creates a scheduled visit and logs its creation event', async () => {
-    selectQueue = [[crewRow()]]
+    selectQueue = [UNDER_VISIT_CAP, [crewRow()]]
     returningQueue = [[{ id: 'new-visit', propertyId: PROPERTY_ID }]]
 
     const result = await createVisit(CREATE_INPUT)
@@ -951,7 +990,7 @@ describe('createVisit', () => {
   })
 
   it('never takes status from the caller', async () => {
-    selectQueue = [[crewRow()]]
+    selectQueue = [UNDER_VISIT_CAP, [crewRow()]]
     returningQueue = [[{ id: 'new-visit', propertyId: PROPERTY_ID }]]
 
     await createVisit({ ...CREATE_INPUT, status: 'complete' })
@@ -970,7 +1009,7 @@ describe('createVisit', () => {
   // against the demo database: inserting `assigned_crew` with a null `crew_id` raises
   // "violates check constraint visits_crew_id_and_label_together" by name.
   it('writes BOTH crew columns, from the crew row rather than from the caller', async () => {
-    selectQueue = [[crewRow({ name: 'Crew A' })]]
+    selectQueue = [UNDER_VISIT_CAP, [crewRow({ name: 'Crew A' })]]
     returningQueue = [[{ id: 'new-visit', propertyId: PROPERTY_ID }]]
 
     await createVisit(CREATE_INPUT)
@@ -986,7 +1025,7 @@ describe('createVisit', () => {
   it('refuses to book new work onto a retired crew', async () => {
     // A retired crew keeps every visit it ever ran — that is job-costing history — but it will not
     // be there on Tuesday, so it cannot take new work. The FK alone would accept it.
-    selectQueue = [[crewRow({ isActive: false })]]
+    selectQueue = [UNDER_VISIT_CAP, [crewRow({ isActive: false })]]
 
     const result = await createVisit(CREATE_INPUT)
 
@@ -1010,7 +1049,7 @@ describe('createVisit', () => {
   })
 
   it('turns a foreign-key violation into a reload-and-retry message', async () => {
-    selectQueue = [[crewRow()]]
+    selectQueue = [UNDER_VISIT_CAP, [crewRow()]]
     insertThrows = Object.assign(new Error('violates foreign key constraint'), { code: '23503' })
 
     const result = await createVisit(CREATE_INPUT)
@@ -1150,7 +1189,7 @@ describe('form adapters preserve what the operator typed', () => {
   })
 
   it('does not echo values on success, because the form is gone', async () => {
-    selectQueue = [[crewRow()]]
+    selectQueue = [UNDER_VISIT_CAP, [crewRow()]]
     returningQueue = [[{ id: 'new-visit', propertyId: PROPERTY_ID }]]
 
     // A successful create redirects, which Next signals by throwing.

@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, eq, gte, isNull, sql } from 'drizzle-orm'
+import { and, count, eq, gte, isNull, sql } from 'drizzle-orm'
 
 import { db } from '@/db/client'
 import { crews } from '@/db/schema/crews'
@@ -33,6 +33,9 @@ export const PHOTO_WRITE_ERROR_CODES = {
    *  three return this one code with one message — see `assertVisitWritable`. */
   visitNotFound: 'PHOTO_VISIT_NOT_FOUND',
   insertFailed: 'PHOTO_INSERT_FAILED',
+  /** The visit is at its photo ceiling (TURF-051). A cost control, not a validation failure — the
+   *  photo is fine, there is just nowhere to put it. */
+  tooManyPhotos: 'PHOTO_TOO_MANY',
 } as const
 
 const VISIT_NOT_FOUND = {
@@ -161,6 +164,15 @@ export type InsertVisitPhotoInput = {
   byteSize: number
   caption: string | null
   takenAt: Date | null
+  /**
+   * The per-visit photo ceiling (TURF-051).
+   *
+   * PASSED IN RATHER THAN IMPORTED, because the constant lives in `src/actions/photos.schema.ts` and a
+   * query module importing from `src/actions` inverts this project's layering (ADR-0001) — the actions
+   * layer depends on queries, never the reverse. Threading the number keeps the direction honest, and
+   * it also means a test can pin a small ceiling without stubbing a module.
+   */
+  maxPhotosPerVisit: number
 }
 
 /**
@@ -188,6 +200,28 @@ export async function insertVisitPhoto(
 ): Promise<Result<WrittenPhoto>> {
   const visit = await findWritableVisit(input.visitId, viewer)
   if (visit === null) return err(VISIT_NOT_FOUND)
+
+  // THE PER-VISIT PHOTO CEILING (TURF-051), checked here rather than only in the action.
+  //
+  // WHY IT IS AT THE WRITE LAYER: this is the last place before the row lands, and the action's own
+  // check is what makes the expensive byte work conditional. Both exist for the same reason
+  // `insertArticleImage` re-checks its cap — between the action's count and this insert, a concurrent
+  // upload can take the last slot. The action saves a transcode; this one is what keeps the number
+  // true.
+  //
+  // COUNTED FRESH RATHER THAN PASSED IN. A count handed down from the action is a value that was true
+  // a transcode ago, and a transcode is the slowest step in the request.
+  const [existing] = await db
+    .select({ total: count() })
+    .from(photos)
+    .where(eq(photos.visitId, input.visitId))
+
+  if (Number(existing?.total ?? 0) >= input.maxPhotosPerVisit) {
+    return err({
+      code: PHOTO_WRITE_ERROR_CODES.tooManyPhotos,
+      message: `This visit already has ${input.maxPhotosPerVisit} photos, which is the limit.`,
+    })
+  }
 
   // THE INSERT IS WRAPPED, AND THIS IS NOT DEFENSIVE PADDING — it closes a real orphaned-object
   // hole that a test caught. `photos` carries five CHECK constraints and a foreign key, so a
@@ -279,3 +313,18 @@ export async function assertVisitWritable(
 }
 
 export { findRecentDuplicate }
+
+/**
+ * How many photos this visit already carries (TURF-051).
+ *
+ * A COUNT RATHER THAN A FETCH: the caller compares against a ceiling, and pulling twenty rows to
+ * measure their length is a query that grows for no reason.
+ *
+ * NO VIEWER ARGUMENT, deliberately. Every caller has already run `assertVisitWritable` on this visit id
+ * — the count is not an authorization decision and pretending otherwise by taking a viewer it would not
+ * use would make this look like a guard it is not.
+ */
+export async function countVisitPhotos(visitId: string): Promise<number> {
+  const rows = await db.select({ total: count() }).from(photos).where(eq(photos.visitId, visitId))
+  return Number(rows[0]?.total ?? 0)
+}

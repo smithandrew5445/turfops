@@ -9,6 +9,7 @@ import { prepareImageForStorage } from '@/adapters/storage/prepare-image'
 import { EVIDENCE_PROFILE, type ImageTranscoder } from '@/adapters/storage/transcoder'
 import {
   assertVisitWritable,
+  countVisitPhotos,
   findRecentDuplicate,
   insertVisitPhoto,
   type WrittenPhoto,
@@ -16,6 +17,7 @@ import {
 import { BUSINESS_TIME_ZONE } from '@/lib/datetime'
 import { err, ok, type Result } from '@/lib/result'
 import {
+  MAX_PHOTOS_PER_VISIT,
   MAX_UPLOAD_BYTES,
   PHOTO_SOURCE_BY_ROLE,
   PHOTO_UPLOAD_ERROR_CODES,
@@ -202,6 +204,18 @@ export async function uploadVisitPhoto(
   const writable = await assertVisitWritable(visitId, viewer)
   if (!writable.ok) return writable
 
+  // 4b. THE PHOTO CEILING, BEFORE THE TRANSCODE (TURF-051). `insertVisitPhoto` checks this again at
+  //     write time, which is what closes the race between two concurrent uploads for the last slot;
+  //     this check is what stops a rejected upload from paying for the slowest step in the request
+  //     first. Same two-layer shape as the article-image cap, for the same reason.
+  const photoCount = await countVisitPhotos(visitId)
+  if (photoCount >= MAX_PHOTOS_PER_VISIT) {
+    return err({
+      code: PHOTO_UPLOAD_ERROR_CODES.tooMany,
+      message: `This visit already has ${MAX_PHOTOS_PER_VISIT} photos, which is the limit.`,
+    })
+  }
+
   // 5. THE REAL LENGTH, not the declared one. A `Content-Length` header is a claim, and a
   //    chunked request may not carry one at all — so the cap is enforced twice, once cheaply on
   //    the claim and once authoritatively on the buffer. The route handler ahead of this
@@ -296,6 +310,7 @@ export async function uploadVisitPhoto(
       byteSize: transcoded.data.bytes.byteLength,
       caption,
       takenAt: resolvedTakenAt,
+      maxPhotosPerVisit: MAX_PHOTOS_PER_VISIT,
     },
     viewer,
   )

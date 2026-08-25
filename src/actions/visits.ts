@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, count, eq, isNull } from 'drizzle-orm'
 
 import { requirePermission } from '@/auth/guard'
 import { db } from '@/db/client'
@@ -19,6 +19,7 @@ import { err, ok, type Result } from '@/lib/result'
 import {
   cancelVisitSchema,
   completeVisitSchema,
+  MAX_VISITS,
   createVisitSchema,
   fieldErrorsFrom,
   recordVisitAssistSchema,
@@ -751,6 +752,24 @@ export async function createVisit(input: unknown): Promise<Result<CreatedVisit>>
     })
   }
   const data = parsed.data
+
+  // THE TOTAL-VISIT CEILING (TURF-051). Checked in the create path because it is the only action that
+  // grows the count — a reschedule moves a visit, a cancel keeps the row, and a recurring agreement
+  // generates visits through this same function.
+  //
+  // COUNTING SOFT-DELETED ROWS OUT: a deleted visit's photos cascade with it, so it holds no storage,
+  // and the cap tracks what is stored rather than what was ever created.
+  const [visitCount] = await db
+    .select({ total: count() })
+    .from(visits)
+    .where(isNull(visits.deletedAt))
+
+  if (Number(visitCount?.total ?? 0) >= MAX_VISITS) {
+    return err({
+      code: 'VISIT_LIMIT_REACHED',
+      message: `The schedule holds its maximum of ${MAX_VISITS.toLocaleString()} visits.`,
+    })
+  }
 
   // Revenue at creation is a job-costing write, gated separately from scheduling.
   if (data.revenueMicros !== null) {

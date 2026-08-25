@@ -69,8 +69,13 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 
 const { resetSessionProvider, setSessionProvider } = await import('@/auth/session-provider')
 const { uploadVisitPhoto } = await import('./photos')
-const { MAX_UPLOAD_BYTES, PHOTO_SOURCE_BY_ROLE, PHOTO_UPLOAD_ERROR_CODES, moderationStatusFor } =
-  await import('./photos.schema')
+const {
+  MAX_PHOTOS_PER_VISIT,
+  MAX_UPLOAD_BYTES,
+  PHOTO_SOURCE_BY_ROLE,
+  PHOTO_UPLOAD_ERROR_CODES,
+  moderationStatusFor,
+} = await import('./photos.schema')
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -147,15 +152,27 @@ function upload(input: Record<string, unknown>, bytes = jpegBytes()) {
 }
 
 /**
- * Queue the visit-authorization selects.
+ * Queue the selects one successful upload performs, in order.
  *
- * TWO OF THEM, because the visit check runs TWICE by design: once up front, before any bytes are
- * buffered or any storage call is made, and again inside `insertVisitPhoto` at insert time. The
- * second is what closes the window in which another request soft-deletes the visit between the
- * check and the write, so the duplication is the feature and the test queues for it.
+ * THE VISIT CHECK RUNS TWICE BY DESIGN: once up front, before any bytes are buffered or any storage
+ * call is made, and again inside `insertVisitPhoto` at insert time. The second closes the window in
+ * which another request soft-deletes the visit between the check and the write, so the duplication is
+ * the feature and the test queues for it.
+ *
+ * THE PHOTO-COUNT CHECK ALSO RUNS TWICE, and for the same shape of reason (TURF-051): the action counts
+ * before paying for a transcode, and `insertVisitPhoto` counts again because a concurrent upload can
+ * take the last slot in between. So the order is: authorize, count, authorize, count.
+ *
+ * `photoCount` defaults to 0 — an empty visit, which is what almost every test wants. A test exercising
+ * the ceiling passes a number at or above `MAX_PHOTOS_PER_VISIT`.
  */
-function visitIsWritable(): void {
-  selectQueue.push([{ id: VISIT_ID }], [{ id: VISIT_ID }])
+function visitIsWritable(photoCount = 0): void {
+  selectQueue.push(
+    [{ id: VISIT_ID }],
+    [{ total: photoCount }],
+    [{ id: VISIT_ID }],
+    [{ total: photoCount }],
+  )
 }
 
 function visitIsNotWritable(): void {
@@ -568,10 +585,12 @@ describe('orphan avoidance', () => {
 describe('idempotency', () => {
   it('returns the earlier photo instead of writing a second row and a second object', async () => {
     signIn(officeSession())
-    // The visit authorization runs FIRST (it must — the dedup query takes a client-supplied visit
-    // id), then the duplicate lookup finds the earlier upload and the action returns before the
-    // insert, so the second visit check is never reached.
-    selectQueue.push([{ id: VISIT_ID }], [insertedRow({ byteSize: 10 })])
+    // ORDER MATTERS AND IS THE POINT: visit authorization FIRST (it must be — the dedup query takes a
+    // client-supplied visit id, so running it earlier would answer questions about a visit the caller
+    // may not see), then the photo-count ceiling (TURF-051), then the duplicate lookup finds the
+    // earlier upload and the action returns before the insert — so neither the second visit check nor
+    // the second count is reached.
+    selectQueue.push([{ id: VISIT_ID }], [{ total: 0 }], [insertedRow({ byteSize: 10 })])
 
     const result = await upload({ idempotencyKey: 'tap-1' })
     expect(result.ok).toBe(true)
@@ -591,10 +610,75 @@ describe('idempotency', () => {
     signIn(officeSession())
     visitIsWritable()
     await upload({ idempotencyKey: null })
-    // TWO selects — the two visit authorizations — and crucially NOT a third. Without a key there
-    // is nothing to match on, and a size-only match across a whole visit would silently drop a
-    // legitimate before/after pair of the same driveway.
-    expect(recorded.filter((r) => r.kind === 'select')).toHaveLength(2)
+    // FOUR selects — two visit authorizations and two photo-count checks (TURF-051) — and crucially
+    // NOT a fifth. Without a key there is nothing to match on, and a size-only match across a whole
+    // visit would silently drop a legitimate before/after pair of the same driveway.
+    //
+    // The number went from 2 to 4 when the photo ceiling landed, which is exactly what a count-based
+    // assertion is for: it forced this comment to be re-read rather than letting a new query slip in
+    // unnoticed.
+    expect(recorded.filter((r) => r.kind === 'select')).toHaveLength(4)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 8b. The per-visit photo ceiling (TURF-051)
+// ---------------------------------------------------------------------------
+
+describe('the photo ceiling', () => {
+  // WHY THIS EXISTS: before it, one authenticated caller could upload photos to a visit forever. The
+  // public demo prints its credentials on an indexed page, and every stored photo is ~300KB in a bucket
+  // whose lock rule prevents deletion for 120 days — so "unbounded" meant "a stranger can run up a bill
+  // you cannot clear for four months".
+  //
+  // THE CEILING IS CHECKED IN TWO PLACES AND EITHER ONE ALONE STOPS THE WRITE. Measured, not assumed:
+  //
+  //   action check removed        -> 1 test fails  (the transcode-cost one; the write layer still refuses)
+  //   write-layer check removed   -> 0 tests fail  (the action still refuses)
+  //   BOTH removed                -> 2 tests fail  (an over-limit photo reaches the bucket)
+  //
+  // So the low single-layer numbers are the redundancy working rather than a weak test. The action's
+  // check exists to avoid paying for a transcode; the write layer's exists because a concurrent upload
+  // can take the last slot after the action counted. Only the second is load-bearing for correctness,
+  // which is why it is the one inside the write path.
+
+  it('refuses an upload once the visit is at its limit, and stores NOTHING', async () => {
+    signIn(officeSession())
+    visitIsWritable(MAX_PHOTOS_PER_VISIT)
+
+    const result = await upload({})
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe(PHOTO_UPLOAD_ERROR_CODES.tooMany)
+    // THE ASSERTION THAT MATTERS. A refusal that still wrote the object would be a cost control that
+    // costs money — asserted against the fake store's actual contents rather than a mock's call log.
+    expect(fakeStore.keys).toEqual([])
+    expect(recorded.filter((r) => r.kind === 'insert')).toEqual([])
+  })
+
+  it('refuses BEFORE the transcode, so a rejected upload costs no CPU', async () => {
+    // The ordering claim in the action's comment, asserted rather than trusted: the ceiling check sits
+    // above the byte pipeline, so an over-limit upload never reaches the slowest step in the request.
+    signIn(officeSession())
+    visitIsWritable(MAX_PHOTOS_PER_VISIT)
+
+    await upload({})
+
+    expect(fakeTranscoder.calls).toEqual([])
+  })
+
+  it('allows the upload that fills the last slot', async () => {
+    // THE OFF-BY-ONE, IN THE DIRECTION THAT MATTERS. A cap that refused at 19 would silently cost the
+    // crew a photo of a driveway, and nobody would file that as a bug — they would assume the app is
+    // flaky. So the boundary is asserted from below as well as above.
+    signIn(officeSession())
+    visitIsWritable(MAX_PHOTOS_PER_VISIT - 1)
+
+    const result = await upload({})
+
+    expect(result.ok).toBe(true)
+    expect(fakeStore.keys).toHaveLength(1)
   })
 })
 

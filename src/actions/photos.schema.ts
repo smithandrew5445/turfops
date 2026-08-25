@@ -171,10 +171,32 @@ export const MAX_UPLOAD_BYTES = 12 * 1024 * 1024
  *  partial-success semantics that nothing currently consumes. */
 export const MAX_FILES_PER_REQUEST = 1
 
+/**
+ * How many photos one visit may carry (TURF-051).
+ *
+ * THE COST CEILING, and it was missing entirely. `MAX_UPLOAD_BYTES` bounds one REQUEST and
+ * `MAX_FILES_PER_REQUEST` bounds one request's file count — neither bounds how many requests arrive.
+ * `findRecentDuplicate` is retry-dedup, not a cap: it matches on identical byte size from the same
+ * uploader, so distinct photos sail past it. So before this constant, one authenticated caller could
+ * upload photos to a visit forever, at ~300KB stored each, into a bucket whose lock rule prevents
+ * deletion for 120 days.
+ *
+ * 20 IS FAR ABOVE REAL USE AND THAT IS THE POINT. The seeded demo carries 14 photos across 71 visits.
+ * A genuinely photo-heavy job — a snow event with before/after on four zones plus materials — is under
+ * ten. A crew who legitimately needs a twenty-first photo on one visit is describing a job that should
+ * have been two visits, so the cap doubles as a nudge rather than only a limit.
+ *
+ * ENFORCED FOR EVERY DEPLOYMENT, not just the demo. A flag that switched this per-deployment would put
+ * the untested branch on the owner's own instance (see src/lib/demo/demo-mode.ts), and the owner has no
+ * use for an unbounded photo count either.
+ */
+export const MAX_PHOTOS_PER_VISIT = 20
+
 export const PHOTO_UPLOAD_ERROR_CODES = {
   tooLarge: 'PHOTO_TOO_LARGE',
   notAnImage: 'PHOTO_NOT_AN_IMAGE',
   empty: 'PHOTO_EMPTY',
+  tooMany: 'PHOTO_TOO_MANY',
   validationFailed: 'VALIDATION_FAILED',
   storageUnavailable: 'PHOTO_STORAGE_UNAVAILABLE',
 } as const
