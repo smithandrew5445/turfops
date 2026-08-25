@@ -146,3 +146,63 @@ prevents defects; this prevents the demo being wrong in front of someone.
 `fileStore.delete`** — `photos.deleted_at` is a soft delete with no object-store counterpart, so
 uploaded objects are retained forever by default. Not this ticket, but it lands in the same
 "deletion has no implementation" family and should be picked up with TURF-022's upload pipeline.
+
+## The schedule, installed 2026-08-25
+
+`vercel.json` — and the reasoning has to live here, because `vercel.json` is JSON and cannot carry a
+comment:
+
+```json
+{ "crons": [{ "path": "/api/cron/reset-demo", "schedule": "0 9 * * *" }] }
+```
+
+**09:00 UTC, which is 04:00 EST / 05:00 EDT** in `BUSINESS_TIME_ZONE` (`America/New_York`). Chosen so
+the reset lands after any evening visitor has finished poking at the demo and before a crew would open
+the app — the same window `docs/backup-and-restore.md` picks for the phase-2 dump, and for the same
+reason.
+
+**UTC, not local, and deliberately.** Vercel Cron schedules are UTC with no timezone option, so the
+local hour shifts by one across daylight saving. That is acceptable here precisely because the window is
+wide: 4am and 5am are both "nobody is looking". A job whose correctness depended on the exact local hour
+could not use this mechanism at all, which is one more reason TURF-043's backup schedule is a real
+crontab on the VPS rather than a platform cron.
+
+**Hobby tier gives 2 cron jobs at 1 invocation/day.** This uses one of the two, which is the whole
+budget this feature needs. Note that Hobby crons fire at an APPROXIMATE hour and may drift — fine for
+"reset the demo overnight", not fine for anything with a deadline.
+
+### Cost, since it was asked directly
+
+Nothing, and the reason is worth recording rather than asserting:
+
+| | |
+|---|---|
+| Measured runtime | **2.7s** including Node startup; the transaction itself is sub-second |
+| Monthly compute | ~80 seconds against Hobby's 100 GB-hours |
+| R2 operations | **zero** — the reset deletes ROWS, not objects |
+| Neon | one short transaction a night |
+
+That R2 row is the interesting one. `resetDemoDatabase` takes a database writer and has no storage
+adapter, which was a security decision — the cron route should not be able to delete objects. The side
+effect is that the nightly job costs nothing on the metered-storage side. The demo bucket's own 30-day
+lifecycle rule (TURF-051) handles object cleanup instead, with no code and no invocation.
+
+### Verified against the live deployment before installing
+
+| Check | Result |
+|---|---|
+| No `Authorization` header | **404** and nothing reset |
+| Wrong secret | **404** |
+| Correct `Bearer <CRON_SECRET>` | **200**, `{"database":"turfops_demo","restoredTables":10}` |
+
+The 404-not-401 is deliberate: an unauthenticated caller learns nothing about whether a reset endpoint
+exists on this deployment.
+
+**Why this needed testing rather than assuming:** Vercel Cron sends
+`Authorization: Bearer $CRON_SECRET`, and the route compares exactly that shape — but a mismatch would
+fail as a silent 404 every night, and the only symptom would be a demo that stayed dirty. That is a
+failure nobody notices until they show the app to someone.
+
+One incidental find: `.env.vercel.production` contains DUPLICATE lines, so a naive
+`grep CRON_SECRET | cut` concatenates two values and yields an 89-character string that fails as a curl
+header. Worth knowing before debugging a phantom auth problem — `grep -m1` is the fix.
