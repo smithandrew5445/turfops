@@ -125,6 +125,160 @@ the concrete argument for the phase-2 VPS.
 **Still outstanding:** the GitHub repo (nothing pushed — awaiting explicit go-ahead), the Vercel
 import, `AUTH_URL` pointing at the deployed origin, and the cron schedule.
 
+## Launch-readiness review — 2026-08-25
+
+A `scope-warden` + `palette` pass walked all 22 routes as both roles on the live deployment
+(**https://turfops-mu.vercel.app** — note `turfops.vercel.app` is an unrelated app that owns that name),
+plus every detail and edit page, empty-filter states, and every internal link on all 14 property pages.
+
+**Verdict: do not link this yet.** The office half reads like real software written by someone who
+understands the trade. But a visitor's most likely clicks hit four defects inside 90 seconds, and one of
+them makes the app look broken rather than unfinished.
+
+### Blocking
+
+**1. The crew role sees office chrome and ~15 false "You're signed out" walls.**
+
+Signed in as `demo.crew@turfops.example`, every office route returns 200 with the **full office nav
+rendered** and a page reading *"You're signed out. You don't have access to this."* — while the crew is
+demonstrably signed in. `/board`, `/customers`, `/properties`, `/equipment`, every detail page, every
+edit page.
+
+Three things are wrong at once:
+
+- **`routeAccessFor` returns `'redirect'` and nothing consumes it.** `src/proxy.ts` checks only cookie
+  *presence*, and its own comment says role redirects "live in the layouts … via `requireRole()`". They
+  do not: `grep requireRole` finds two TODOs, at `src/app/(office)/layout.tsx:12` and
+  `src/app/(field)/layout.tsx:11`. So the policy function is decorative — **the same defect shape
+  TURF-018 documents**, now spread across ~15 routes.
+- **`/info` is the exception that proves it.** Crew there gets the real office binder index, chrome and
+  article list included, because that page checks a permission crew happens to hold.
+- **"You're signed out" is a false sentence.** Hardcoded in
+  `src/app/(office)/customers/[id]/page.tsx:94` and eight siblings. A visitor who just signed in reads
+  it and concludes auth is broken. The vagueness rationale (do not name the required role) is sound, but
+  the *title* need not lie — "Not available for your role" leaks nothing and is true.
+
+**No data leaks** — verified: zero addresses, customer names or notes in any crew payload. This is a
+credibility defect, not a security one, which is exactly TURF-018's argument.
+
+**Fix: `requireRole('office')` in `(office)/layout.tsx`, redirecting crew to `ROLE_HOME.crew`.** Crew
+never sees office chrome, and the nine `EmptyState` fallbacks become defence-in-depth instead of the
+primary UX. Biggest credibility win per line changed in the whole list.
+
+**2. Nine dead links, four in the permanent nav.**
+
+`src/app/(office)/layout.tsx:42-54` ships `/schedule`, `/quotes`, `/invoices`, `/settings` — all 404, on
+every office screen, for both roles. **Four of nine nav items is a 44% failure rate on the most-clicked
+chrome in the app**; a visitor's first exploratory click is roughly a coin flip.
+
+Three more sit on content pages and look like primary actions:
+
+| Link | Where | Status |
+|---|---|---|
+| `/agreements/new` — "Set up recurring service" | every property with no agreement | 404 |
+| `/properties/{id}/quotes/new` — "New quote" | all 14 property pages | 404 |
+| `/visits/{id}` — dated rows in Activity | property pages | 404 |
+
+`/agreements/new` is the unluckiest: recurring agreements generating individually mutable visits is the
+domain concept CLAUDE.md leads with, so it is the button a curious reader is most likely to press.
+
+There is also **no styled `not-found.tsx`**, so the screen a visitor is most likely to reach renders
+Next's raw `404: This page could not be found.`
+
+**Fix: delete the four nav entries and the three content links; add a styled `not-found.tsx`.** Nothing
+is built behind any of them, so this is not a feature cut. Five working nav items reads as a focused
+slice; nine with four 404s reads as abandoned.
+
+**3. Every seeded photo 404s in production — TURF-044 is marked done and that is false.**
+
+```
+22474e7a  404  visits/2026/07/20/westfield-quaker-park/shelters-picked-up.jpg
+25cb3a75  404  visits/2026/01/14/cofield-birch-hollow/walk-sanded-no-salt.jpg
+3118cc2b  404  visits/2026/08/21/ridgeline-clubhouse/pool-surround.jpg
+```
+
+Body is `<Error><Code>NoSuchKey</Code>` — **not** `SignatureDoesNotMatch`, so the signing is fine and the
+objects are simply absent. The signed URLs name **`turfops-demo-photos`**, the bucket created by
+TURF-051 and never seeded with objects, while `npm run db:seed` reports "14 already present" *locally*
+against the old bucket. That is the likely cause and it should be confirmed rather than assumed.
+
+TURF-044's own reasoning applies at full force: on a liability record a broken image reads as *lost
+evidence*, and it renders as a broken 56px box beside the caption "Walk sanded, no salt used" — the most
+domain-specific detail on the page. **Reopen TURF-044.**
+
+**4. The landing page undersells the build with five stale facts.**
+
+| On the page | Actually true |
+|---|---|
+| 747 unit tests, 20 files | **1554** tests, 53 files |
+| 13 ADRs | **16** |
+| 1 migration | **9** |
+| "Not built: no customer list, no property create/edit screen, no photo upload pipeline" | all three **work** |
+| "no office landing page yet, office login lands on the crew screen" | `/board` exists, is the strongest screen, and is `ROLE_HOME.office` |
+
+A hiring manager reads "no customer list" and does not click Customers. **The page talks a visitor out
+of the best work in the repo.** Also: "Read next: `docs/case-study.md`" and "`docs/decisions/`" are
+accent-coloured monospace `<dt>` elements that look exactly like links and are not clickable — and with
+no repo published there is nothing to link to.
+
+### High value, cheap
+
+**5. Seed two binder images.** TURF-049 shipped image authoring; the seed writes none, so the most
+visually legible feature in Slice 3 is invisible and the three articles are walls of text. Two on
+**"Stringing the weed eater"** — whose summary already says *"Half written — the photos are on my phone
+still"*:
+
+- `[image:1]` after the line-gauge step — alt: *"0.095 line next to 0.080 for comparison, thicker one on
+  the left"*. TURF-049's case 1, the phone-photo-of-the-machine.
+- `[image:2]` after the winding-direction step — alt: *"Arrow stamped on the spool, wind the same
+  direction"*. TURF-049's case 2, a photo *of* a diagram, the hardest case and the one whose 1280px
+  ceiling argument this demonstrates.
+
+Use `sharp-placeholder.ts` exactly as TURF-044 did — hazard stripes plus `SEEDED PLACEHOLDER — NOT A
+REAL SERVICE PHOTO`. Honest, no binary in the repo, resets cleanly, proves the pipeline.
+**Do this AFTER #3** or they 404 the same way, and a binder image that 404s makes the feature look broken
+rather than absent.
+
+Also worth publishing a third crew article: `/today/info` currently shows crew only **two**, the third
+being a correctly-hidden draft (verified: crew gets "Not found", so the publish gate works). Two
+articles is a thin binder.
+
+**6. Make the credentials one-click.** `select-all` on each `<code>` is the right call, but it needs a
+click then Cmd-C and is awkward on a phone. A "Sign in as office" link that pre-fills the form removes
+the only friction between the landing page and the app.
+
+### Smaller
+
+- **The demo banner over-promises.** "Everything here works — go ahead and book, cancel or edit" renders
+  on the four 404s and every false "signed out" wall. Fixing #1 and #2 makes the sentence true.
+- **`robots.txt` and `/manifest.webmanifest` both 307 to sign-in** — `isPublicPath` omits them and the
+  proxy matcher does not exclude them. This ticket says the page is deliberately indexed; a crawler
+  currently gets no robots file.
+- Every page ships its own loading text into the streamed shell; the property page renders "Loading
+  properties" *and* "Loading property record". Worth checking whether a visitor sees a two-stage pop-in.
+
+### What is genuinely good — do not touch
+
+- **`/board` is the portfolio piece.** "5 of 12 stops done", per-crew hours with `+1.25 hrs helping
+  another crew` broken out, "Helped by Crew A" on a specific stop, "On hold — do not work" surfaced at
+  the top, and *"2 of these have no price recorded, so the total above is an understatement."* That last
+  sentence is the most credible thing on the site: software that tells you when its own number is wrong.
+- **ADR-0013 holds.** Zero `$` anywhere in a crew payload, denial pages included. `/board` shows
+  `$808.00` to office and nothing to crew.
+- **No lorem ipsum, no placeholder text, no stack traces, no raw errors** across 22 routes.
+- **Empty states are designed** where they exist: "Nobody has this machine right now. That is a real
+  state — in August the plows are off the trucks."
+- **ADR-0004 is clean.** Every on-screen "TurfOps" comes from `src/config/brand.ts`.
+- `/board` warm in 0.32–0.42s. The Neon cold-start worry in this ticket did not materialise.
+
+### The meta-note worth keeping
+
+Defect #1 and TURF-018's dead end are **the same defect** — a policy function whose return value nothing
+consumes. Defect #3 is the **same class** as the bug TURF-044 documented ("a value written by a path that
+can see the world, restored by a path that cannot"). Both are the trap the roadmap names: green in CI,
+broken for a human clicking through. The tests assert `routeAccessFor` returns `'redirect'`; **nothing
+asserts that a crew session actually lands somewhere else.**
+
 ## Acceptance criteria
 
 - [x] A live URL, reachable signed out, landing on the real `/` (TURF-024) rather than a redirect

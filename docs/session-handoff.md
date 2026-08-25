@@ -15,7 +15,7 @@ says so.
 | Unit tests | **1554 passing** (53 files) |
 | e2e | **123 passing** — green twice consecutively, which was not true at the start of this session |
 | typecheck / lint / `next build` | clean |
-| Commits unpushed | **20** — nothing has been pushed to GitHub, by standing instruction |
+| Commits unpushed | **~22** — verify with `git log --oneline origin/main..HEAD \| wc -l`; nothing pushed, by standing instruction |
 | Live demo | **https://turfops-mu.vercel.app** — running current code |
 | Nightly reset cron | **installed and verified** (`0 9 * * *`, registered and enabled) |
 | Open tickets | 21 (see § What to pick up) |
@@ -53,11 +53,27 @@ from **`vercel alias ls`**. Start there.
 
 ## What to pick up next, in order
 
-### 1. The demo is not linkable yet — four defects, roughly an afternoon
+### 1. START HERE — the demo is not linkable yet. Four defects, roughly an afternoon.
+
+**Do these in this order**, because #5 depends on #3:
+
+| # | Fix | Where |
+|---|---|---|
+| 1 | `requireRole('office')` in the office layout, redirect crew to `ROLE_HOME.crew` | `src/app/(office)/layout.tsx:12` |
+| 2 | Delete 4 dead nav items + 3 dead content links; add a styled `not-found.tsx` | `src/app/(office)/layout.tsx:42-54` |
+| 3 | Re-upload the 14 seeded photo objects to `turfops-demo-photos`; reopen TURF-044 | `npm run db:seed` against prod env |
+| 4 | Correct 5 stale facts (`747` tests, 13 ADRs, 1 migration, "not built" list) | `src/app/(public)/page.tsx:197` and nearby |
+| 5 | Seed 2 placeholder binder images — **after #3** | `src/db/seed/info.ts` |
+
 
 A `scope-warden` + `palette` review walked all 22 routes as both roles. The office half is genuinely
-strong; the problem is that a visitor's most likely clicks fail. **Full findings are in that review — the
-four blocking items:**
+strong; the problem is that a visitor's most likely clicks fail.
+
+**The full review is written into
+[`docs/tickets/TURF-041-deploy-the-public-demo.md`](tickets/TURF-041-deploy-the-public-demo.md)
+§ Launch-readiness review** — findings, file paths, line numbers, the verbatim 404 bodies, and the list of
+what is already good and must not be touched. Read that before starting; the summary below is only an
+index to it.
 
 1. **The crew role sees office chrome and 15 false "You're signed out" walls.** `routeAccessFor` returns
    `'redirect'` and *nothing consumes it* — `src/proxy.ts` only checks cookie presence, and the
@@ -135,7 +151,8 @@ and a restore verified against the business database.
 
 - **Roll the Cloudflare management token.** Its value appeared in a working transcript on the day it was
   created (`.env.admin`).
-- **18 commits unpushed.** Nothing goes to GitHub without an explicit ask.
+- **Commits unpushed** — check with `git log --oneline origin/main..HEAD | wc -l` rather than trusting a
+  number written here. Nothing goes to GitHub without an explicit ask.
 - **A VPS**, whenever phase 2 becomes real — the only thing blocking backup sign-off.
 
 ---
