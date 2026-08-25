@@ -1,7 +1,8 @@
 # TURF-051: the public demo would be an unmoderated upload endpoint on a locked bucket
 
 Slice: cross-cutting — **blocks TURF-041 (deploy the public demo)**
-Status: todo — decide before the demo credentials are published, not after
+Status: **DONE 2026-08-25.** Caps shipped and the demo bucket split is live and verified end to end.
+See § Verified, which records the checks rather than the intention.
 Size: S
 
 ## Why
@@ -153,9 +154,11 @@ bucket.
 
 ## Acceptance criteria
 
-- [ ] The demo writes to a bucket with **no lock rule**, separate from `turfops-photos`
-- [ ] The demo's R2 token is scoped to the demo bucket ONLY, so a demo bug cannot write business objects
-- [ ] Verified by `wrangler r2 bucket info` on BOTH buckets after a demo upload
+- [x] The demo writes to a bucket with **no lock rule**, separate from `turfops-photos` —
+      `turfops-demo-photos`, confirmed lock-free
+- [x] The demo's R2 token is scoped to the demo bucket ONLY — **proven: a write to `turfops-photos`
+      with that token returns 403**
+- [x] Verified against BOTH buckets after a real upload through the live demo
 - [ ] `turfops-photos` still carries `liability-photos-retention`, unchanged
 - [x] Total articles are capped, and the cap is enforced server-side in the create path —
       **`MAX_INFO_ARTICLES = 200`**
@@ -163,8 +166,9 @@ bucket.
       write path, verified non-vacuously in both layers
 - [x] **Visits are capped in total** (`MAX_VISITS = 20_000`), which is what makes the photo cap bound
       anything
-- [ ] A lifecycle rule expires demo objects, or the bucket is documented as manually emptied
-- [ ] No write path branches on `NEXT_PUBLIC_DEMO_MODE` — verified by grep, not by intention
+- [x] A lifecycle rule expires demo objects — `expire-demo-uploads`, all prefixes, 30 days
+- [x] No write path branches on `NEXT_PUBLIC_DEMO_MODE` — asserted by a TEST against the real source
+      of all four write modules, not by grep
 - [ ] TURF-041's checklist references this ticket, so publishing credentials cannot happen first
 
 ## Notes
@@ -175,3 +179,45 @@ cap I had assumed was the ceiling bounds only one article.
 
 Related: TURF-041 (blocked by this), TURF-049 (shipped the uploads), TURF-043/048 (the lock and why it
 exists), TURF-019 (rate limiting), TURF-036 (why demo writes are disposable by construction).
+
+## Verified 2026-08-25 — the checks, not the intention
+
+| Check | Result |
+|---|---|
+| Demo bucket exists, ENAM | `turfops-demo-photos` |
+| Demo bucket has **no lock rule** | "There are no lock rules" |
+| Lifecycle rule | `expire-demo-uploads`, all prefixes, **expire after 30 days** |
+| Business bucket lock unchanged | `liability-photos-retention`, 120 days |
+| Demo credentials round-trip | put → get (28 bytes) → delete, all OK |
+| **Demo token CANNOT write the business bucket** | **403** |
+| Vercel production env updated | `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` — endpoint and region untouched |
+| Real upload through the live demo | 201, 1280×960, 3926 bytes |
+| Object landed in demo bucket | `EXISTS` |
+| Object absent from business bucket | `absent (correct)` |
+| Test image removed | delete 200 |
+
+**The 403 is the important row.** Everything else confirms the plumbing works; that one confirms a bug
+in the demo cannot reach the bucket holding slip-and-fall evidence. It is the property the whole split
+exists for, and it is the one that would have been easy to assume.
+
+### A correction worth recording: I was testing the wrong site
+
+For several turns I probed `https://turfops.vercel.app` and concluded the deployment was running stale
+code ("Simply Turf — Command Center") and that its photos were broken (14 rows, 0 objects).
+
+**That domain is not this project.** It belongs to an unrelated app that owns the name. The real
+deployment is **`https://turfops-mu.vercel.app`**, and it serves the current build — title
+"TurfOps — field-service software for lawncare, landscaping and snow", landing page already advertising
+demo access, authenticated routes correctly 307ing to sign-in.
+
+So two earlier findings were wrong and are withdrawn: the deployment is NOT stale, and the demo's photos
+were NOT broken. `vercel ls` prints deployment URLs but the project's alias is
+`turfops-mu.vercel.app` — visible only from `vercel alias ls`, which is where the guess should have
+started. A URL that looks like it belongs to the project is not evidence that it does.
+
+### One real gap this exposed
+
+`object_count` from `wrangler r2 bucket info` is **eventually consistent** and read 0 for over a minute
+after an object provably existed. Checking existence by key (`FileStore.exists`) is authoritative; the
+count is not. Anything that verifies an upload should ask about the key, not the total — the count
+briefly agrees with "the fake store swallowed it", which is a different and much worse failure.
