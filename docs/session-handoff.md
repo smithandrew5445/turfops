@@ -131,12 +131,30 @@ Vercel invocations**, because `private` cache-control means the CDN can never ab
 runs a 2-table join. The cheap win is caching the metadata lookup in-process by image id; the row is
 immutable, which is the same fact the `immutable` header already rests on.
 
-### 4. TURF-046 — the remaining half
+### 4. TURF-046 — the audit is DONE; what remains is applying it
 
-The data-loss defect is fixed. What remains is auditing e2e assertions that depend on the seeded day's
-*shape*, and deciding whether the suite should run against `next build && next start` instead of
-`next dev`. **A `redline` agent was still working on this when the session ended** — its findings were
-not received, so that audit is unstarted as far as the repo knows.
+The `redline` agent did report, after the handoff was first written. **The audit and the build-vs-dev
+decision are now written into
+[`docs/tickets/TURF-046-*.md`](tickets/TURF-046-the-e2e-suite-hardcodes-facts-about-a-clock-derived-seed.md)
+§ The assertion audit** — every fragile assertion with its file, line, and derived replacement.
+
+Three things from it worth knowing before you start:
+
+- **The worst finding was not a hardcoded count.** `crew-size.spec.ts:222` wraps its only assertion in
+  `if (await closed.isVisible()...)`, which is **false** on the seeded mid-route day — so
+  *"the stepper is gone once the stop is closed out"* passes while asserting nothing. Fails silently
+  green. Fix it deliberately or delete it.
+- **This ticket's own claim about `screens.spec.ts:95` was wrong** and the audit refutes it. A weekday
+  roll cannot trigger that strict-mode violation; the real trigger is re-seeding across a date rollover.
+- **The decision is: move e2e to `next build && next start`.** No spec asserts dev-only behaviour — there
+  is no `pageerror` or `console` handler in `e2e/` at all — and dev mode currently costs the suite three
+  documented workarounds. Add a `pageerror` fixture alongside the switch, then drop `expect.timeout` from
+  15s back to ~7-8s.
+
+**Already fixed from that report, so do not redo it:** a dated time bomb in the seed. `hollenMakeupId`
+hardcoded `2026-06-22` while the rain-out it makes up for drifts with `TODAY` — from **2026-09-01** the
+makeup would have *preceded* the skip, rendering "skipped Jun 23, rescheduled to Jun 22" on the live demo.
+Now derived (`addDays(HOLLEN_RAIN_DATE, 4)`), with `src/db/seed/data.test.ts` asserting the invariant.
 
 ### 5. TURF-043 — still blocks the business instance
 
