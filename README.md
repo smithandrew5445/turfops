@@ -18,6 +18,12 @@ Two phases, both real:
 
 Not for sale. No multi-tenancy, no billing/subscription system, no white-labeling.
 
+## Picking this up
+
+**Start with [`docs/session-handoff.md`](docs/session-handoff.md)** — current state, what to do first,
+and the traps that cost time last session. The live demo is **https://turfops-mu.vercel.app**
+(`turfops.vercel.app` is an unrelated app that owns that name).
+
 ## Current status — honest version
 
 Slice 1's spine (property record + visit tracking) is built end to end, and Slice 2's
