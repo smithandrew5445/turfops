@@ -178,6 +178,21 @@ test that passed with the feature disabled, and a cap test that was measuring no
 
 ---
 
+## Keep `.turfops/notes.log` current
+
+`.turfops/notes.log` is the running session log that `dashboard.sh` displays. **It went unwritten from
+2026-08-21 to 2026-08-25** — four days, everything from Slice 2's close through TURF-052 — and is now
+backfilled from git.
+
+The cause is worth naming so it does not recur: the log is referenced by `dashboard.sh` and by **no
+document**, so nothing prompted an update and the habit simply lapsed. It is now referenced here.
+
+**Append to it at every meaningful milestone** — a ticket closing, a defect found, a correction of an
+earlier claim, a decision that needed the owner. One line per fact, `[YYYY-MM-DD HH:MM]` prefix, and
+prefer the uncomfortable entries: the four most useful lines in the whole file are the ones recording
+that I was wrong (R2 versioning, the two bad TURF-046 diagnoses, my own bypassable cap, and probing the
+wrong site for several turns). Detail belongs in the ticket; this file is the index.
+
 ## How to pick up
 
 ```bash
