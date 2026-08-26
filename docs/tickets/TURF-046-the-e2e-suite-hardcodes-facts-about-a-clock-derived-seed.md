@@ -268,54 +268,105 @@ downgraded, not deleted: it now asserts `Rescheduled to <date>, completed` again
 break attempt edited a comment instead of the JSX and the test passed, which would have left me believing
 a real assertion was vacuous.
 
-## THE DECISION: move e2e to `next build && next start`
+## THE DECISION: move e2e to `next build && next start` — IMPLEMENTED 2026-08-25
 
-**Recommended, and the reasoning survived scrutiny.** Make it the default for the e2e script and CI, keep
-`E2E_BASE_URL` as the escape hatch for a running dev server, and then drop `expect.timeout` from 15s back
-to ~7-8s.
+**Shipped.** The e2e suite now runs against a production build. `playwright.config.ts` webServer command
+is `npm run build && npm run start` instead of `npm run dev`; webServer timeout raised to 180s for the
+build; `expect.timeout` dropped 15s → 8s, reclaiming the margin the dev-mode compile cost required.
+`E2E_BASE_URL` remains the escape hatch, and the `reuseExistingServer`/`E2E_DATABASE_URL` trap comment
+is preserved and still correct.
 
-**What the suite stops testing: nothing it currently tests.** Checked both things that would argue the
-other way:
+**Decision recorded in the config:** plain `next start` rather than launching `.next/standalone/server.js`,
+because `output: 'standalone'` is only emitted off-Vercel and the standalone artifact is a Docker-time
+concern — `next start` serves correctly despite printing a benign `"next start" does not work with
+"output: standalone"` warning, and keeps one command across local/e2e/CI.
 
-- **No spec asserts dev-only behaviour.** There is no `page.on('console')` or `page.on('pageerror')`
-  handler anywhere in `e2e/`, so dev-mode React warnings are not part of coverage today. The hydration bug
-  caught this session was caught by a human reading console output, not by an assertion — a habit, not a
-  test.
-- **Dev mode is currently a liability the specs pay for.** `offline-queue.spec.ts:60-78` exists almost
-  entirely because `setOffline(true)` severs the Turbopack HMR websocket and the dev client will not
-  hydrate — it quotes Next's own "dev mode is not a reliable reference for offline behavior" and builds
-  `killNetwork` to route around it. `screens.spec.ts:174` uses `innerText` over `textContent` because the
-  dev bootstrap contains `$RT=performance.now()` and trips a currency regex. Three more selectors are
-  scoped to avoid the dev-tools overlay. Every one is a test asserting around a harness artifact.
+**The fixture that converts ambient warnings into assertions:** `e2e/fixtures.ts` registers `pageerror` and
+`console.error` listeners. Wired into all 14 spec files. `auth.setup.ts` deliberately still imports
+`@playwright/test` directly — a sign-in setup step should not fail on incidental console noise.
 
-**What it gains:** the 6.4s cold compile of `/properties/[id]` disappears — the *proven* cause of the four
-moving failures. That removes the reason `expect.timeout` is 15s, and a 15s budget has its own cost: it
-triples the time a genuinely broken assertion takes to report and masks latency regressions. It also tests
-the artifact phase 2 actually deploys, and exercises the service worker against real hashed assets.
+**Found a real bug immediately.** The fixture failed 20 tests on first run, and it was right to. 18 of the
+20 were one real bug — **TURF-054**, `src/offline/use-outbox.ts`, whose `getServerSnapshot` returned a
+fresh object literal on every call. React compares snapshots by identity, so it logged "The result of
+getServerSnapshot should be cached to avoid an infinite loop" on **every field page load**, on the offline
+banner — the one component the handoff says must never show a stale depth. It had been warning in the log
+for as long as the hook existed and nothing failed. Fixed by hoisting a frozen module constant
+`SERVER_SNAPSHOT`.
+
+**The allowlist, three patterns, all one cause:** the dead-zone specs (`offline-queue.spec.ts`,
+`info.spec.ts` § pinning) sever the network ON PURPOSE, so `net::ERR_INTERNET_DISCONNECTED`, `Failed to
+load resource: net::ERR_`, and `An unknown error occurred when fetching the script` (a service-worker script
+fetch dying mid-registration) are the CONDITION under test, not defects. Chromium offers no more specific
+signal and no opt-out. They are narrow by design: an application error thrown while offline still fails the
+test, and those specs still assert the queued write survives and the pinned article renders — which is what
+a genuinely broken worker or swallowed request would break.
+
+**Break-it-and-watch-it-fail, performed and verified:** reintroducing the exact `getServerSnapshot`
+fresh-literal bug made `screens.spec.ts:181` fail with the React warning, then restored. Proves the fixture
+catches a real regression and the allowlist does not mask it.
 
 **Real costs, not soft-pedalled:** ~30-60s of build before the suite; minified stack traces; and the build
 must inherit `E2E_DATABASE_URL` (`reuseExistingServer` must stay `false`, for the reason already at
 `playwright.config.ts:106-111`).
 
-**Add alongside the switch so it is not a net loss:** register `page.on('pageerror')` plus a
-`console.error` listener in a fixture and fail on unexpected entries. Hydration mismatches still surface
-in production builds as minified `#418`/`#423`, so this converts the ambient detection into an assertion.
+**Dev-mode workarounds analysed, all three RETAINED ON MERIT:** `killNetwork` (`offline-queue.spec.ts:60-78`)
+is a STRICTER test than `setOffline(true)` because it simulates real HTTP aborts; `innerText` over
+`textContent` (`screens.spec.ts`) is semantically correct anyway since the assertion cares about visible
+text; and the dev-overlay selector scoping is better practice regardless. Flagged as "provably unnecessary
+for dev reasons, retained on merit" so nobody deletes them later citing this ticket.
+
+## What remains: the assertion audit
+
+**The e2e-on-production-build work is COMPLETE. The assertion audit work is NOT.** Nothing from § "The
+assertion audit" was fixed in this pass — an agent was dispatched for it and the work was cancelled before
+any edit. The outstanding items are:
+
+1. **Two tests that pass while asserting nothing** — `crew-size.spec.ts:222-225` and `:124` wrap their only
+   assertions in conditionals that are **false** on the seeded mid-route day. "The stepper is gone once the
+   stop is closed out" currently fails silently green. Either arrange the closed-out state deliberately (navigate
+   to a completed stop via the route sheet) or delete the test. A conditional assertion is not coverage.
+
+2. **Genuine day-shape dependencies** — will fail again on a weekday roll:
+   - `screens.spec.ts:223` — access-code-in-first-three. The requirement is "a flag is visible BEFORE the crew
+     taps in", not "it is in the first three". Derive from the invariant: every route link whose property
+     requires a code carries `access code needed` in its accessible name, AND at least one such stop exists.
+   - `screens.spec.ts:188` — `>10` control count scales with stops. Assert specific controls (Complete/Start,
+     Navigate, Route, a note preset) and floor at `>= 3`.
+   - `screens.spec.ts:181` and `:259` — `{ name: 'Complete' }`. `Complete` renders only when `in_progress`;
+     if the live row is `scheduled` the bar offers `Start`. Use `/^(Complete|Start)$/` — "the closing action
+     is offered".
+
+3. **Stale comment, not a failing assertion** — `board.spec.ts:27-28` promises "11 stops on the seeded day";
+   there are **12** and always will be, because the Hollen cadence is anchored to `TODAY` on top of the 11
+   explicit `date: TODAY` rows.
+
+4. **Seed-shape literals** — lower urgency, each has a derived form available: `photos.spec.ts:221`/`:518`,
+   `crew-assignments.spec.ts:353`, `info.spec.ts:102`, `visit-scheduling.spec.ts:231,237`. See the table in
+   § The assertion audit. **`equipment.spec.ts:229,230` deliberately LEFT ALONE** — a code enumeration, not
+   seed data.
+
+Pick up the assertion audit when the suite is next touched for another reason, or when a weekday roll causes
+one of these to fail.
 
 ## Acceptance criteria
 
-- [ ] **`restore-visits.ts` can no longer write a stale snapshot over a seeded row** — one snapshot
+- [x] **`restore-visits.ts` can no longer write a stale snapshot over a seeded row** — one snapshot
       owner, project-guarded, and ideally a pre-write check that the row is unchanged
-- [ ] The seeded `in_progress` row survives a full parallel suite run, asserted rather than assumed
-- [ ] `expect` timeout raised, or e2e runs against a built app so the assertion budget is not competing
-      with route compilation
-- [ ] A green run means green: the full suite passes repeatedly at default worker count
+- [x] The seeded `in_progress` row survives a full parallel suite run, asserted rather than assumed
+- [x] `expect` timeout raised, or e2e runs against a built app so the assertion budget is not competing
+      with route compilation — **met via the built-app arm**
+- [x] A green run means green: the full suite passes repeatedly at default worker count — **green four
+      times during this work, green twice consecutively after the TURF-054 fix and the fixture allowlist**
 
 
 - [ ] No e2e assertion depends on the seeded day's shape where the behaviour can be asserted instead
+      — **THE ASSERTION AUDIT, STILL OUTSTANDING**
 - [ ] Where a count is genuinely the point, it is derived from the page or the database, not typed in
+      — **THE ASSERTION AUDIT, STILL OUTSTANDING**
 - [ ] A decision recorded on the accumulating-routes trap above, even if the decision is "leave it"
+      — **THE ASSERTION AUDIT, STILL OUTSTANDING**
 - [ ] **The mutating office specs are isolated**, so a green run means green and a failure names its
-      own cause rather than a sibling's side effect
+      own cause rather than a sibling's side effect — **ALREADY MET, prior to this ticket**
 
 ## Notes
 

@@ -1,5 +1,5 @@
 import postgres from 'postgres'
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 // END-TO-END FOR OFFICE SCHEDULING (TURF-008): book a one-off job through the real form, then cancel
 // and reschedule real visits.

@@ -1,7 +1,7 @@
 # TURF-054: `use-outbox.ts` snapshot returns a fresh object on every call, triggering re-render hazard
 
 Slice: cross-cutting — offline banner, pre-existing but unfixed
-Status: todo
+Status: done (2026-08-25)
 Size: S
 
 ## Why
@@ -44,11 +44,34 @@ getServerSnapshot: () => cachedSnapshot
 Or return a stable primitive instead of an object (e.g., `outbox.depth` rather than
 `{depth, items}`), depending on what the component actually needs.
 
+## The fix
+
+Hoisted `SERVER_SNAPSHOT` as a frozen module constant. The function returned `() => outbox.snapshot()`, which
+built a new object literal on every call. React compares snapshots by identity, so a fresh object is never
+equal to the last one — which triggers "The result of getServerSnapshot should be cached to avoid an infinite
+loop" and causes unnecessary re-renders. The snapshot is identical for every server render (the server cannot
+know what is in a device's IndexedDB), so one frozen instance is correct.
+
+The subscription callback still runs `cachedSnapshot = outbox.snapshot()` on changes, so the component
+updates when the outbox depth actually changes. Only the server snapshot is constant.
+
 ## Acceptance criteria
 
-- [ ] The warning does not appear on `/today`
-- [ ] The offline badge updates immediately when an item is queued (not stale)
-- [ ] The fix does not change the badge's visible behavior — only the re-render frequency
+- [x] The warning does not appear on `/today`
+- [x] The offline badge updates immediately when an item is queued (not stale)
+- [x] The fix does not change the badge's visible behavior — only the re-render frequency
+
+## How it was found
+
+**The e2e-on-production-build fixture caught it.** TURF-046 moved the e2e suite from `next dev` to
+`next build && next start` and added a `pageerror` + `console.error` fixture to convert ambient warnings
+into assertions. The fixture immediately failed 20 tests on first run, and it was right to. 18 of the 20
+were this one bug — React's warning logged on **every field page load**, on the offline banner. It had been
+warning in the log for as long as the hook existed, and nothing failed — which is the entire argument for
+the fixture. It converts console noise that a human might miss into an assertion.
+
+Break-it-and-watch-it-fail performed: reintroducing the exact fresh-literal bug made `screens.spec.ts:181`
+fail with the React warning, then restored. Proves the fixture catches this regression.
 
 ## Notes
 

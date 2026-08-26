@@ -34,6 +34,25 @@ export type UseOutbox = {
   flushNow(): void
 }
 
+/**
+ * THE SSR SNAPSHOT, ONE FROZEN INSTANCE (TURF-054).
+ *
+ * `useSyncExternalStore` compares snapshots by IDENTITY, so a `getServerSnapshot` that returns a new
+ * object literal each call can never be equal to its predecessor — which is what React's "should be
+ * cached to avoid an infinite loop" warning is about. Hoisted to module scope and frozen so the
+ * mistake cannot be reintroduced by editing the value in place.
+ */
+const SERVER_SNAPSHOT = Object.freeze({
+  queuedCount: 0,
+  blockedCount: 0,
+  isFlushing: false,
+  entries: Object.freeze([]) as never[],
+})
+
+function getServerSnapshot(): typeof SERVER_SNAPSHOT {
+  return SERVER_SNAPSHOT
+}
+
 export function useOutbox(): UseOutbox {
   const outbox = getOutbox()
 
@@ -46,7 +65,17 @@ export function useOutbox(): UseOutbox {
     // Server snapshot. Zero is the honest answer during SSR — the server cannot know what is in a
     // device's IndexedDB, and guessing would be a hydration mismatch on the component whose entire
     // job is to be trusted.
-    () => ({ queuedCount: 0, blockedCount: 0, isFlushing: false, entries: [] }),
+    //
+    // RETURNS A MODULE CONSTANT, NOT A FRESH LITERAL (TURF-054). This used to build a new object on
+    // every call, so React logged "The result of getServerSnapshot should be cached to avoid an
+    // infinite loop" on every field page load: it compares snapshots by identity, and a new object
+    // is never equal to the last one. The value is immutable and identical for every render, so one
+    // frozen instance is the correct shape.
+    //
+    // Found once the e2e suite started failing on console.error (TURF-046). It had been warning in
+    // the log for as long as this hook has existed, on the offline banner — the one component the
+    // handoff says must never show a stale depth.
+    getServerSnapshot,
   )
 
   useEffect(() => {

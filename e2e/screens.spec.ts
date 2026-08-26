@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 import { HOLLEN_MAKEUP_DATE, propertyId } from '../src/db/seed/data'
 

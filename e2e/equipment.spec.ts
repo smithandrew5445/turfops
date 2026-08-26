@@ -1,5 +1,5 @@
 import postgres from 'postgres'
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 import { E2E_LIKE, E2E_PREFIX, e2eName } from './test-prefix'
 

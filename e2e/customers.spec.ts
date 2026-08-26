@@ -1,5 +1,5 @@
 import postgres from 'postgres'
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 // END-TO-END FOR THE CUSTOMER SCREENS (TURF-009): browse the book of business by account, open a
 // record, and open an account through the real form.

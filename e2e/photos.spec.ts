@@ -1,5 +1,5 @@
 import postgres from 'postgres'
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 // END-TO-END FOR THE PHOTO UPLOAD PIPELINE (TURF-022): drive the real endpoint with real bytes and
 // see the row, the object, and every § 4 control behave.

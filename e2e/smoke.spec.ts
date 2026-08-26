@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 import { brand } from '../src/config/brand'
 
 // Proves the harness end to end: the app boots, serves the landing page anonymously, and renders

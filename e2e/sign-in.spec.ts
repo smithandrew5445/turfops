@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 import { ROLE_HOME } from '../src/lib/auth/route-policy'
 import { CREDENTIALS } from './sign-in'

@@ -1,5 +1,5 @@
 import postgres from 'postgres'
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 import { businessLocalDate } from '../src/lib/datetime'
 import { restoreSeededVisits } from './restore-visits'

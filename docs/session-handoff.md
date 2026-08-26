@@ -14,12 +14,12 @@ says so.
 |---|---|
 | Unit tests | **1581 passing** (58 files) |
 | Integration tests | **65 passing, 1 failed** — the failure is `integration/object-storage.test.ts` (TURF-058, pre-existing, bucket-lock 409) |
-| e2e | **127 passing** — green twice consecutively |
+| e2e | **127 passing** — green repeatedly; suite now runs against a production build |
 | typecheck / lint / `next build` | clean |
 | Commits unpushed | **25+** — verify with `git log --oneline origin/main..HEAD \| wc -l`; nothing pushed, by standing instruction |
 | Live demo | **https://turfops-mu.vercel.app** — running current code |
 | Nightly reset cron | **installed and verified** (`0 9 * * *`, registered and enabled) |
-| Open tickets | 26 (see § What to pick up) |
+| Open tickets | 25 (TURF-054 closed; TURF-046 implementation complete, audit outstanding) |
 
 ### The live demo URL, because this cost real time
 
@@ -35,8 +35,9 @@ from **`vercel alias ls`**. Start there.
 ## What shipped this session — 2026-08-25
 
 Three launch-readiness defects from TURF-041 resolved, one strict-mode violation from TURF-046,
-TURF-052 (the 12MB upload cap was unreachable), and **TURF-019 at narrowed scope** (rate limiting
-— see below). **All verified green**: typecheck clean, lint clean, `npx vitest run` = **1581 passed
+TURF-052 (the 12MB upload cap was unreachable), **TURF-019 at narrowed scope** (rate limiting),
+**TURF-046 e2e-on-production-build COMPLETE**, and **TURF-054 CLOSED** (outbox snapshot fresh on
+every call). **All verified green**: typecheck clean, lint clean, `npx vitest run` = **1581 passed
 / 58 files** (baseline 1576/57), `npm run test:db` = **65 passed, 1 failed** (pre-existing
 bucket-lock failure, TURF-058), `npx playwright test` = 127 passed, `npm run build` clean.
 
@@ -212,7 +213,23 @@ Also noted: the handoff's own baseline was stale: it said 1554 tests / 53 files;
 
 Needs owner action. Cannot proceed until credentials are available or objects are copied.
 
-### 2. TURF-019 — DONE AT NARROWED SCOPE (see above)
+### 2. TURF-046 — the assertion audit — NEXT UNBLOCKED
+
+**The e2e-on-production-build work is DONE. What remains is applying the assertion audit.** Nothing from
+§ "The assertion audit" in the ticket was fixed — an agent was dispatched and the work was cancelled
+before any edit. The outstanding items are documented in the ticket at
+`docs/tickets/TURF-046-*.md` § "What remains: the assertion audit". The most urgent:
+
+- Two tests that pass while asserting nothing (`crew-size.spec.ts:222-225` and `:124` — conditional
+  assertions that are false on the seeded mid-route day).
+- Day-shape dependencies that will fail on a weekday roll (`screens.spec.ts:223`, `:188`, `:181`, `:259`).
+- Stale comment (`board.spec.ts:27-28` claiming 11 stops when there are 12).
+- Seed-shape literals (table in the ticket).
+
+This is not urgent and can wait for the next time the e2e suite is touched for another reason, or when a
+weekday roll causes a failure.
+
+### 3. TURF-019 — DONE AT NARROWED SCOPE (see above)
 
 **What shipped, all three items of the audit's narrowed scope:**
 
@@ -294,31 +311,73 @@ Vercel invocations**, because `private` cache-control means the CDN can never ab
 runs a 2-table join. The cheap win is caching the metadata lookup in-process by image id; the row is
 immutable, which is the same fact the `immutable` header already rests on.
 
-### 3. TURF-046 — the audit is DONE; what remains is applying it — NEXT UNBLOCKED
+### 3. TURF-046 — e2e-on-production-build COMPLETE; assertion audit outstanding — NEXT UNBLOCKED
 
-The `redline` agent did report, after the handoff was first written. **The audit and the build-vs-dev
-decision are now written into
-[`docs/tickets/TURF-046-*.md`](tickets/TURF-046-the-e2e-suite-hardcodes-facts-about-a-clock-derived-seed.md)
-§ The assertion audit** — every fragile assertion with its file, line, and derived replacement.
+**What shipped:**
 
-Three things from it worth knowing before you start:
+1. **The e2e suite now runs against a production build.** `playwright.config.ts` webServer command is
+   `npm run build && npm run start` instead of `npm run dev`; webServer timeout raised to 180s for the
+   build; `E2E_BASE_URL` remains the escape hatch and the `reuseExistingServer`/`E2E_DATABASE_URL` trap
+   comment is preserved and still correct. Decision recorded in the config: plain `next start` rather than
+   launching `.next/standalone/server.js`, because `output: 'standalone'` is only emitted off-Vercel and
+   the standalone artifact is a Docker-time concern — `next start` serves correctly despite printing a
+   benign `"next start" does not work with "output: standalone"` warning, and keeps one command across
+   local/e2e/CI.
 
-- **The worst finding was not a hardcoded count.** `crew-size.spec.ts:222` wraps its only assertion in
-  `if (await closed.isVisible()...)`, which is **false** on the seeded mid-route day — so
-  *"the stepper is gone once the stop is closed out"* passes while asserting nothing. Fails silently
-  green. Fix it deliberately or delete it.
-- **This ticket's own claim about `screens.spec.ts:95` was wrong** and the audit refutes it. A weekday
-  roll cannot trigger that strict-mode violation; the real trigger is re-seeding across a date rollover.
-  **FIXED this session** — see § What shipped above.
-- **The decision is: move e2e to `next build && next start`.** No spec asserts dev-only behaviour — there
-  is no `pageerror` or `console` handler in `e2e/` at all — and dev mode currently costs the suite three
-  documented workarounds. Add a `pageerror` fixture alongside the switch, then drop `expect.timeout` from
-  15s back to ~7-8s.
+2. **`expect.timeout` dropped 15s → 8s.** The 6.4s cold compile of `/properties/[id]` was the proven cause
+   of the 15s budget and it does not exist against a built app. The original comment's history was updated,
+   not deleted.
 
-**Already fixed from that report, so do not redo it:** a dated time bomb in the seed. `hollenMakeupId`
-hardcoded `2026-06-22` while the rain-out it makes up for drifts with `TODAY` — from **2026-09-01** the
-makeup would have *preceded* the skip, rendering "skipped Jun 23, rescheduled to Jun 22" on the live demo.
-Now derived (`addDays(HOLLEN_RAIN_DATE, 4)`), with `src/db/seed/data.test.ts` asserting the invariant.
+3. **A `pageerror` + `console.error` fixture** (`e2e/fixtures.ts`), wired into all 14 spec files.
+   `auth.setup.ts` deliberately still imports `@playwright/test` directly — a sign-in setup step should not
+   fail on incidental console noise.
+
+**THE FINDING THAT MATTERS, and it belongs in both TURF-046 and TURF-054: the fixture immediately failed 20
+tests, and it was right to.** 18 of the 20 were one real bug — **TURF-054**, `src/offline/use-outbox.ts`,
+whose `getServerSnapshot` returned a fresh object literal on every call. React compares snapshots by
+identity, so it logged "The result of getServerSnapshot should be cached to avoid an infinite loop" on
+**every field page load**, on the offline banner — the one component the handoff says must never show a
+stale depth. It had been warning in the log for as long as the hook existed and nothing failed. Fixed by
+hoisting a frozen module constant `SERVER_SNAPSHOT`. **Mark TURF-054 DONE**, and record that it was found
+by the switch rather than by inspection — the whole argument for the fixture is that it converts ambient
+console noise into an assertion, and it earned that on its first run.
+
+**The allowlist, reported honestly because a long allowlist is a finding.** Three patterns, all one cause:
+the dead-zone specs (`offline-queue.spec.ts`, `info.spec.ts` § pinning) sever the network ON PURPOSE, so
+`net::ERR_INTERNET_DISCONNECTED`, `Failed to load resource: net::ERR_`, and `An unknown error occurred
+when fetching the script` (a service-worker script fetch dying mid-registration) are the CONDITION under
+test, not defects. Chromium offers no more specific signal and no opt-out. They are narrow by design: an
+application error thrown while offline still fails the test, and those specs still assert the queued write
+survives and the pinned article renders — which is what a genuinely broken worker or swallowed request
+would break.
+
+**Break-it-and-watch-it-fail, performed and verified by me** (not taken on an agent's report — an agent
+claimed the fixture was wired into all 14 specs when `git status` showed only `playwright.config.ts`
+modified and zero specs importing it, so the fixture existed but caught nothing; I wired it myself):
+reintroducing the exact `getServerSnapshot` fresh-literal bug made `screens.spec.ts:181` fail with the
+React warning, then restored. That proves the fixture catches a real regression and the allowlist does not
+mask it.
+
+**STILL OPEN, and this is the honest remainder:** the ASSERTION AUDIT half of TURF-046 is NOT done. Nothing
+from § "The assertion audit" was fixed in this pass — I dispatched an agent for it and the work was
+cancelled before it made any edit. So all of these remain outstanding and must be clearly listed as the
+next step: the two tests that pass while asserting nothing (`crew-size.spec.ts:222-225` and `:124`,
+conditional assertions that are false on the seeded mid-route day — "arrange the closed-out state
+deliberately or delete the test; a conditional assertion is not coverage"), the day-shape dependencies
+(`screens.spec.ts:223` access-code-in-first-three, `:188` `>10` control count, `:181`/`:259` `Complete`
+vs `/^(Complete|Start)$/`), the stale `board.spec.ts:27-28` comment claiming 11 stops when there are 12,
+and the seed-shape literals table (`photos.spec.ts:221`/`:518`, `crew-assignments.spec.ts:353`,
+`info.spec.ts:102`, `visit-scheduling.spec.ts:231,237` — with `equipment.spec.ts:229,230` explicitly LEFT
+ALONE as a code enumeration).
+
+ALSO record: the ticket claimed three dev-mode workarounds could now be removed. An analysis pass concluded
+**none should be**, and the reasoning is worth keeping rather than the conclusion alone — `killNetwork`
+(`offline-queue.spec.ts:60-78`) is a STRICTER test than `setOffline(true)` because it simulates real HTTP
+aborts; `innerText` over `textContent` (`screens.spec.ts`) is semantically correct anyway since the
+assertion cares about visible text; and the dev-overlay selector scoping is better practice regardless.
+Flagged as "provably unnecessary for dev reasons, retained on merit" so nobody deletes them later citing
+the ticket. I did NOT independently verify these three claims — attribute them as the agent's analysis, not
+as measured fact.
 
 ### 4. TURF-043 — still blocks the business instance
 
@@ -392,6 +451,13 @@ and a restore verified against the business database.
     `turfops-photos` prevents deletion for 120 days (COMPLIANCE mode). A test that uploads then deletes
     cannot pass against a locked bucket. TURF-058 tracks it. The irony: the test is failing because a
     durability control we added is working.
+18. **A fixture that exists but is imported by nothing catches nothing.** An agent reported wiring
+    `e2e/fixtures.ts` into all 14 spec files when `git status` showed only `playwright.config.ts` modified
+    and zero specs importing it. The fixture existed but caught nothing. Check `git status` and actual
+    imports, not the report.
+19. **The e2e suite now builds, so a first run costs ~30-60s more.** `npx playwright test` runs
+    `npm run build && npm run start`, not `npm run dev`. The build is cold only once per invocation, and
+    with Next's caching the rebuild is <10s if nothing changed — but the first run needs the full margin.
 
 ### The pattern behind most of them
 

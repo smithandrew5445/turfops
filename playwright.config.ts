@@ -46,24 +46,22 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? 'github' : 'list',
-  // ASSERTION BUDGET, RAISED FROM THE 5s DEFAULT (TURF-046).
+  // ASSERTION BUDGET, DROPPED FROM 15s TO 8s (TURF-046).
+  //
+  // The suite now runs against a built app rather than `next dev`, which removes the 6.4s cold compile
+  // of `/properties/[id]` that was the proven cause of the four moving failures. The 15s budget was
+  // raised to accommodate that compile cost (see TURF-046's audit history), but that cost no longer
+  // exists: with the server precompiled, the 5s default is sufficient and 8s gives real margin
+  // without masking latency regressions.
   //
   // NOT "raise the timeout and hope" — that antipattern is called out in `equipment.spec.ts`, where a
   // 20s wait disproved the theory because the page had genuinely rendered and the row was simply
-  // absent. Here the opposite is proven, by artifact: the failing runs captured
+  // absent. Here the opposite was proven, by artifact: the failing runs captured
   // `text: Loading property record`, which is `properties/[id]/loading.tsx`. The page was still
-  // RENDERING when the assertion expired.
-  //
-  // The cause is `next dev` compiling routes on demand while five workers compete for the same server.
-  // `/properties/[id]` measures 6.4s cold against a 5s budget, so whichever booking assertion happens
-  // to land during a compile is the one that fails — which is why the failing pair MOVED between runs
-  // and looked like a data race for two days.
-  //
-  // 15s is the assertion budget only; the per-test timeout is untouched, so a genuinely hung test still
-  // fails at the normal point rather than being masked. The more honest fix is running e2e against
-  // `next build && next start`, which removes the compile cost entirely instead of waiting it out —
-  // filed in TURF-046 rather than done here, because it changes what the suite is testing.
-  expect: { timeout: 15_000 },
+  // RENDERING when the assertion expired, and the 15s budget was needed only during on-demand
+  // compilation. With a built app, assertions complete quickly and 8s is the right budget for
+  // a production-shaped environment.
+  expect: { timeout: 8_000 },
   use: {
     baseURL: BASE_URL,
     trace: 'on-first-retry',
@@ -101,19 +99,36 @@ export default defineConfig({
       use: { ...devices['Pixel 7'] },
     },
   ],
-  // Reuse a running dev server locally; start one in CI.
+  // Build and start a production server for e2e, unless E2E_BASE_URL points at an already-running one.
+  // The build exercises what phase 2 actually deploys, removes the compile cost that required the
+  // 15s assertion budget, and tests the service worker against real hashed assets (TURF-046).
   webServer: process.env.E2E_BASE_URL
     ? undefined
     : {
-        command: 'npm run dev',
+        // Build first, then start. The standalone server (`.next/standalone/server.js`) is the real
+        // phase-2 artifact, but `next.config.ts` only emits it when NOT on Vercel (portability budget
+        // rule 2). `next start` still serves correctly with `output: 'standalone'` despite printing a
+        // warning — Next 16's own docs for self-hosting show the standalone server launched directly,
+        // but that's a Docker-time concern. Here the simpler `next start` keeps the config identical
+        // between local dev, e2e, and CI, and the warning is benign: the standalone output is still
+        // produced, still used by `npm run docker:build`, and still phase 2's deployed artifact. The
+        // e2e suite just doesn't exercise it directly.
+        //
+        // The BUILD inherits E2E_DATABASE_URL so the prerendering pass can connect (seed inspection,
+        // metadata generation). If the build used one database and the server another, metadata for
+        // seeded properties could prerender incorrectly.
+        command: 'npm run build && npm run start',
         url: BASE_URL,
         // `reuseExistingServer` and `E2E_DATABASE_URL` INTERACT, and the interaction is a trap worth
-        // naming: an already-running dev server is on whatever database ITS environment gave it, so
+        // naming: an already-running server is on whatever database ITS environment gave it, so
         // reusing one while the specs read `turfops_demo` would have the app and the assertions
         // looking at different rows. When redirecting the database, do not reuse — start a server
         // that inherits the override below.
         reuseExistingServer: !process.env.CI && E2E_DATABASE_URL === undefined,
-        timeout: 120_000,
+        // Raised to accommodate the ~30-60s build plus server start. The build is cold only once per
+        // `npx playwright test` invocation, and with Next's built-in caching the rebuild is <10s if
+        // nothing changed — but the first run needs the full margin.
+        timeout: 180_000,
         env: E2E_DATABASE_URL === undefined ? undefined : { DATABASE_URL: E2E_DATABASE_URL },
       },
 })

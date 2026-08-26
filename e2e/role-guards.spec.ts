@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 import { ROLE_HOME } from '../src/lib/auth/route-policy'
 
 // ROLE GUARDS AT THE LAYOUT LEVEL (TURF-041) — a crew session must not see office chrome.
