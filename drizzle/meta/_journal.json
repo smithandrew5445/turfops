@@ -64,6 +64,13 @@
       "when": 1787598127729,
       "tag": "0008_info_image_dimensions",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1787777854303,
+      "tag": "0009_equipment_daily_logs",
+      "breakpoints": true
     }
   ]
 }

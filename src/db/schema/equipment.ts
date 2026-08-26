@@ -10,6 +10,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
@@ -356,6 +357,16 @@ export const equipment = pgTable(
       'equipment_purchase_price_non_negative',
       sql`${t.purchasePriceMicros} is null or ${t.purchasePriceMicros} >= 0`,
     ),
+
+    /**
+     * COMPOSITE UNIQUE CONSTRAINT required by `equipment_daily_logs_equipment_fk`.
+     *
+     * The daily logs table carries a denormalised `equipment_category` column pinned by a composite FK
+     * `(equipment_id, equipment_category) → equipment(id, category)`. That FK requires a unique constraint
+     * on the target columns to exist first — the same trick `visits_crew_fk` uses to enforce a join
+     * condition that references cannot express alone. Added for TURF-060.
+     */
+    unique('equipment_id_category_unique').on(t.id, t.category),
   ],
 )
 

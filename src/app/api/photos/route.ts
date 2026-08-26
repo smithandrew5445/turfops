@@ -93,6 +93,13 @@ function statusFor(code: string): number {
       // 503, not 500: this is the code that tells a field client "our server is broken, KEEP THE
       // PHOTO and retry", as distinct from PHOTO_UNDECODABLE's "these bytes will never work".
       return 503
+    case PHOTO_UPLOAD_ERROR_CODES.notAnImage:
+    case PHOTO_UPLOAD_ERROR_CODES.empty:
+      // 422, not 400 (TURF-055). The request is well-formed HTTP with a valid multipart envelope
+      // and valid metadata — the syntax is fine and the CONTENT fails a semantic check, which is
+      // exactly what 422 is for. A misreported status sends someone debugging their session instead
+      // of their file. Matches `/api/info-images` for the same codes; both must agree.
+      return 422
     default:
       return 400
   }

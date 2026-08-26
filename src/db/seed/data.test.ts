@@ -61,19 +61,78 @@ describe('the seeded day is shaped for the demo', () => {
   // (at least one of each) rather than as counts, because the number of stops legitimately changes with
   // the weekday — which is the other half of TURF-046.
 
+  /**
+   * THE MESSAGE IS THE FEATURE HERE, NOT THE ASSERTION (TURF-062).
+   *
+   * These assertions already existed and were already correct. What the ticket is actually about is
+   * what they SAY when they fail, because the failure mode is not a code regression — it is stale data.
+   *
+   * `TODAY` is clock-derived (`businessLocalDate()`). Cross a date boundary without re-seeding and
+   * today's route legitimately empties out, at which point roughly ten e2e tests fail on MISSING DATA
+   * while looking exactly like broken code: a crew screen with no current stop, a board with no
+   * actionable rows, a completion flow with nothing to complete. That has cost real debugging time
+   * repeatedly — twice in one day — and each time the tell was buried in a bare
+   * `expected [] to have a length of 1`, which sends the reader into the app instead of into the seed.
+   *
+   * So every assertion below carries this diagnosis. One fast unit test now names the cause and the
+   * remedy, before the e2e suite has a chance to mislead anyone.
+   *
+   * WHAT THIS DOES AND DOES NOT CATCH, measured rather than assumed, because the ticket's premise was
+   * partly wrong and the difference matters. I shifted `TODAY` forward a year and then pinned it to a
+   * literal 2020 date; these assertions passed BOTH times. That is correct behaviour: today's rows are
+   * anchored TO `TODAY`, so they move with it, and the seed is self-consistent by construction.
+   *
+   * So this cannot detect a date roll from the seed module alone — nothing in this file can, because the
+   * drift is between the seed and the DATABASE, not inside the seed. What it does catch is the seeded
+   * day losing its SHAPE: no work at all, no in-progress row, or a one-sided day. Verified by flipping
+   * the `in_progress` row to `scheduled`, which fails with the message above.
+   *
+   * The database half is where the real trap lives, and `db:reset-demo` is what resolves it. That is why
+   * the message leads with the remedy rather than with a diagnosis it cannot actually make.
+   */
+  const STALE_SEED_HINT =
+    `The seed's clock-derived TODAY is now ${TODAY} and the rows anchored to it no longer match the ` +
+    'database. This is STALE SEED DATA, not a code regression — the app is fine. Run `npm run db:seed` ' +
+    'then `npm run db:reset-demo` and re-run. If this fails immediately after seeding, the anchoring ' +
+    'in src/db/seed/data.ts is genuinely broken and the e2e failures that follow will be real.'
+
+  it('has work scheduled today at all, so the demo has a route to show', () => {
+    // THE FIRST THING TO FAIL on a date roll, and deliberately ahead of the shape assertions below:
+    // an empty day makes all of them fail at once, and this one says why in one line.
+    const today = visitRows.filter((visit) => visit.scheduledDate === TODAY)
+    expect(today.length, `Today has NO seeded visits. ${STALE_SEED_HINT}`).toBeGreaterThan(0)
+  })
+
   it('has exactly one visit in progress, so "who is on site" has something to show', () => {
     const inProgress = visitRows.filter(
       (visit) => visit.scheduledDate === TODAY && visit.status === 'in_progress',
     )
     // ONE, not "at least one": the office board renders a single live row and the crew screen needs
     // exactly one open visit to close out. Two would make both screens ambiguous.
-    expect(inProgress).toHaveLength(1)
+    //
+    // This row is load-bearing for five e2e specs — screens, board, crew-size, offline-queue and
+    // timestamp-correction all need a stop they can close out.
+    expect(
+      inProgress,
+      `Today has ${inProgress.length} in-progress visits, expected exactly 1. ${STALE_SEED_HINT}`,
+    ).toHaveLength(1)
   })
 
   it('has both completed and scheduled work today, so the day looks mid-route', () => {
     const today = visitRows.filter((visit) => visit.scheduledDate === TODAY)
-    expect(today.filter((visit) => visit.status === 'complete').length).toBeGreaterThan(0)
-    expect(today.filter((visit) => visit.status === 'scheduled').length).toBeGreaterThan(0)
+    const complete = today.filter((visit) => visit.status === 'complete').length
+    const scheduled = today.filter((visit) => visit.status === 'scheduled').length
+
+    // BOTH HALVES, because several e2e assertions derive counts from the terminal/non-terminal split —
+    // board.spec.ts asserts `actionable + terminal === total` precisely so a one-sided day fails loudly.
+    expect(
+      complete,
+      `Today has no COMPLETED visits, so the day does not look mid-route. ${STALE_SEED_HINT}`,
+    ).toBeGreaterThan(0)
+    expect(
+      scheduled,
+      `Today has no SCHEDULED visits, so there is no upcoming work to render. ${STALE_SEED_HINT}`,
+    ).toBeGreaterThan(0)
   })
 
   it('never schedules a visit before its own creation story makes sense', () => {

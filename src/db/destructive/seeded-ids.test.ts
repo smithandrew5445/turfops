@@ -38,6 +38,11 @@ const NOT_PURGEABLE: Readonly<Record<string, string>> = {
   // **Move it INTO PURGE_ORDER if the seed ever owns an image**, at which point a keep-list becomes
   // meaningful again.
   info_article_images: 'purged wholesale by resetDemoDatabase; seed owns none, so there is no keep-list',
+  // TURF-060. The seed writes no odometer logs — the table starts empty, and fabricating plausible
+  // readings would make the gap report show kept records that do not exist (ticket § Migration). An
+  // office gap-report test sees "no reading for Truck 1 yesterday" and knows that is TRUE, not wondering
+  // whether it is a bug or real. Every row present is a visitor's or a manually entered one.
+  equipment_daily_logs: 'seed owns none; table starts empty per TURF-060 § Migration',
 }
 
 /**
