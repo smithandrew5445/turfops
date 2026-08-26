@@ -21,8 +21,13 @@ test-results/
 next-env.d.ts
 .vercel
 *.tsbuildinfo
-.turfops/notes.log
-.turfops/agents.tsv
+# LOCAL AGENT SCRATCH, none of it tracked. This directory is the dashboard's working state — a
+# session log, an agent roster, a resume note, and a shell script that opens a Terminal. It is
+# machine-local by nature: RESUME.md and dashboard.sh were tracked by accident and carried an
+# absolute home-directory path into history, which is how a public repo ends up naming a machine
+# and its owner's employer. Ignore the whole directory rather than enumerating files, so adding a
+# new scratch file cannot re-open the hole.
+.turfops/
 
 # Database dumps. A pg_dump of turfops contains Better Auth session rows and password
 # hashes, so this must never be committable (sentinel). Restore-verified backups are a

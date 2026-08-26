@@ -584,7 +584,7 @@ wrong site for several turns). Detail belongs in the ticket; this file is the in
 ## How to pick up
 
 ```bash
-cd "/Users/developer/projects/portfolio project"
+cd /path/to/turfops
 npm run typecheck && npm run lint && npx vitest run     # expect 1559 passing
 npm run db:reset-demo                                    # if the date has rolled over, db:seed first
 npx playwright test --reporter=line                      # expect 127 passing
