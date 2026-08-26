@@ -2,6 +2,7 @@ import { assertDisposableDatabase } from '@/db/destructive/allowed-database'
 import { resetDemoDatabase } from '@/db/destructive/demo-reset'
 import { db } from '@/db/client'
 import { pruneExpiredSessions } from '@/db/maintenance/prune-sessions'
+import { pruneExpiredRateLimits } from '@/db/maintenance/prune-rate-limits'
 
 // THE SCHEDULED DEMO RESET (TURF-036). An authenticated route handler, not a platform primitive —
 // portability budget rule 3, so the same endpoint works behind Vercel Cron in phase 1 and behind
@@ -66,12 +67,14 @@ async function handle(request: Request): Promise<Response> {
 
   const report = await db.transaction(async (tx) => resetDemoDatabase(tx))
   const prunedSessions = await pruneExpiredSessions(db)
+  const prunedRateLimits = await pruneExpiredRateLimits(db)
 
   return Response.json({
     database: target,
     purged: report.purged.filter(({ rows }) => rows > 0),
     restoredTables: report.restored.length,
     prunedSessions,
+    prunedRateLimits,
   })
 }
 

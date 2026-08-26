@@ -7,11 +7,14 @@ import {
   MAX_ARTICLE_IMAGE_BYTES,
 } from '@/actions/info.schema'
 import { PREPARE_IMAGE_ERROR_CODES } from '@/adapters/storage/prepare-image'
+import { db } from '@/db/client'
+import { rateLimitKeyForRequest } from '@/lib/http/client-ip'
 import { MULTIPART_OVERHEAD_BYTES, readCapped } from '@/lib/http/read-capped'
 import { createFakeFileStore } from '@/adapters/storage/fake'
 import { createS3FileStore, s3ConfigFromEnv } from '@/adapters/storage/s3'
 import { createSharpTranscoder } from '@/adapters/storage/sharp-transcoder'
 import type { FileStore } from '@/adapters/storage/types'
+import { consume } from '@/lib/rate-limit/consume'
 import type { AppError, Result } from '@/lib/result'
 
 // THE BINDER IMAGE UPLOAD ENDPOINT (TURF-049).
@@ -94,6 +97,35 @@ function statusFor(error: AppError): number {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  // RATE LIMIT BY IP ADDRESS (TURF-019). Checked FIRST, before body parsing, auth, or storage.
+  // This route is deliberately public (ADR-0002), with authorization inside `uploadInfoArticleImage`
+  // below, so the rate limit prevents abuse before the request reaches the action.
+  //
+  // KEYED BY CALLER, NOT SESSION, because there is no session yet — this runs before auth. Shared
+  // derivation with `/api/photos` via `rateLimitKeyForRequest`, which documents its trust limits.
+  //
+  // LIMIT: 10 uploads per 60 seconds. Lower than the photo route's 20/60s because binder images are
+  // office-facing, not field-facing — an office user creating or editing an article is not uploading
+  // under field constraints (gloves, sun, truck), and a realistic edit flow adds one or two images.
+  // 10 per minute is generous headroom above that. A hostile actor cycling through article creation
+  // to upload 10/min is still throttled well below what would stress storage or compute.
+  const rateLimitResult = await consume(db, rateLimitKeyForRequest(request, 'info-image-upload'), { window: 60, max: 10 })
+  if (!rateLimitResult.allowed) {
+    return Response.json(
+      {
+        ok: false,
+        error: {
+          code: 'RATE_LIMIT_EXCEEDED',
+          message: 'Too many uploads. Please wait a moment and try again.',
+        },
+      } satisfies Result<never>,
+      {
+        status: 429,
+        headers: { 'retry-after': rateLimitResult.retryAfter?.toString() ?? '60' },
+      },
+    )
+  }
+
   if (request.body === null) {
     return Response.json(
       { ok: false, error: { code: INFO_IMAGE_ERROR_CODES.empty, message: 'That request carried no body.' } },

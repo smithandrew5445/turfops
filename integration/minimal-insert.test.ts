@@ -4,7 +4,9 @@ import {
   createScratchDatabase,
   dropScratchDatabase,
   expectRejectedBy,
+  inDrizzleTransaction,
   inRolledBackTransaction,
+  type Db,
   type Sql,
 } from './harness'
 
@@ -25,10 +27,12 @@ import {
 // point — the defect class recurs, and a hand-maintained list is what let it recur.
 
 let sql: Sql
+let db: Db
 
 beforeAll(async () => {
   const created = await createScratchDatabase()
   sql = created.sql
+  db = created.db
 })
 
 afterAll(async () => {

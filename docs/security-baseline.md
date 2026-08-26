@@ -537,7 +537,7 @@ Recorded honestly. These are accepted risks for a seeded demo, **not** oversight
 | Not done | Why acceptable now | Exploit if phase 2 ships without it |
 |---|---|---|
 | Better Auth not wired (`denyAllSessionProvider` stub) | Policy, guards, and tests are complete. **The auth tables exist but do not match the installed library's expected shape** — see ADR-0012 for the exact column spec `bedrock` must apply first | No login at all — blocking, must be done |
-| Rate limiting on **paid external calls** (geocoding, email, push) | None are wired yet | An unthrottled geocoding or email endpoint is a billing incident as well as a security hole. Tracked as TURF-019 |
+| Rate limiting on **paid external calls** (geocoding, email, push) — **PARTIAL as of TURF-019** | Upload routes throttled (20/60s photos, 10/60s binder images); `rate_limits` pruned in the cron. **NOT throttled:** geocoder (zero callers), weather (no adapter), email (not wired). **NOT added:** daily absolute cap (no paid call to cap). Honest: TURF-019 closed the immediate risk (unbounded upload loops) and deferred the speculative controls | An unthrottled geocoding or email endpoint is a billing incident as well as a security hole. **Remaining work:** daily cap and throttle on weather/email/push when those adapters ship. Phase-2 deployment requirement (reverse proxy MUST set `x-forwarded-for`) documented in TURF-019 and belongs beside TURF-052's body-size config |
 | Postgres RLS | App-layer guards are the only enforcement | A single missed `where` in a query layer leaks the whole book of business. `bedrock` owns the policies; the role model here is what they key off |
 | Session revocation on role change | No admin UI exists to change a role | A demoted office user keeps office access for up to 30 days, because role is denormalised into the session row (TURF-011's "no per-request DB lookup") |
 | Audit log of sensitive reads/writes | Demo data | No answer to "who looked at this customer, and when" — the first question in any real incident |
@@ -561,8 +561,14 @@ Non-negotiable. `sentinel` **will not sign off** without these:
    is the single highest-value reliability item in the project — the failure it prevents is
    losing the operating record of a real business, which no amount of code recovers.
 2. Better Auth actually wired, with a real session provider.
-3. Rate limiting on every paid external call (geocoding, email, push) — TURF-019. Auth
-   endpoints are covered by Better Auth's own limiter, landing with the wiring (see below).
+3. Rate limiting on every paid external call (geocoding, email, push) — **TURF-019 PARTIAL.**
+   Upload routes throttled; `rate_limits` table and pruning shipped. **Remaining:** daily
+   absolute cap and throttle on weather/email/push when those adapters ship. Auth endpoints
+   covered by Better Auth's own limiter, landing with the wiring (see § 3a). **Phase-2
+   deployment requirement:** reverse proxy MUST set `x-forwarded-for` (nginx:
+   `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`), or every crew shares one
+   bucket and the upload throttle degrades field UX. Same config checklist as TURF-052's
+   body-size setting.
 4. Postgres RLS policies keyed to the role model in this document.
 5. Session revocation on role change and on user disable.
 6. MFA on the office account.

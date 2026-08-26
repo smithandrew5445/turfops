@@ -11,7 +11,10 @@ import {
   MAX_UPLOAD_BYTES,
   PHOTO_UPLOAD_ERROR_CODES,
 } from '@/actions/photos.schema'
+import { db } from '@/db/client'
+import { rateLimitKeyForRequest } from '@/lib/http/client-ip'
 import { MULTIPART_OVERHEAD_BYTES, readCapped } from '@/lib/http/read-capped'
+import { consume } from '@/lib/rate-limit/consume'
 import type { AppError, Result } from '@/lib/result'
 
 // THE PHOTO UPLOAD ENDPOINT (TURF-022).
@@ -96,6 +99,42 @@ function statusFor(code: string): number {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  // RATE LIMIT BY IP ADDRESS (TURF-019). Checked FIRST, before any expensive operation — body
+  // parsing, auth, storage. This route is deliberately public (ADR-0002), with authorization
+  // happening inside `uploadVisitPhoto` below, so the rate limit sits at the boundary to prevent
+  // abuse before the request reaches the action.
+  //
+  // KEYED BY CALLER, NOT SESSION, because there is no session yet — this runs before auth.
+  // `rateLimitKeyForRequest` owns that derivation and documents both of its honest limits: the
+  // header is spoofable where no proxy strips it, and an absent header collapses every caller into
+  // one shared bucket. Read it before trusting this limit for more than stopping a loop.
+  //
+  // LIMIT: 20 uploads per 60 seconds. Chosen to allow a crew closing out a stop to upload several
+  // photos in quick succession — a typical stop generates 3-5 photos, and a complex job (before/
+  // after, multiple zones) might legitimately reach 8-10 within a minute. 20 is headroom above
+  // that without being so high that it fails to throttle abuse. A too-tight limit is a
+  // field-usability failure, which is exactly the "deny-everything is worse than no limiter"
+  // hazard docs/standards.md and src/auth/rate-limit-storage.ts both warn about.
+  const rateLimitResult = await consume(db, rateLimitKeyForRequest(request, 'photo-upload'), { window: 60, max: 20 })
+  if (!rateLimitResult.allowed) {
+    return new Response(
+      JSON.stringify({
+        ok: false,
+        error: {
+          code: 'RATE_LIMIT_EXCEEDED',
+          message: 'Too many uploads. Please wait a moment and try again.',
+        },
+      } satisfies Result<never>),
+      {
+        status: 429,
+        headers: {
+          'content-type': 'application/json',
+          'retry-after': rateLimitResult.retryAfter?.toString() ?? '60',
+        },
+      },
+    )
+  }
+
   const contentType = request.headers.get('content-type') ?? ''
   if (!contentType.toLowerCase().startsWith('multipart/form-data')) {
     return jsonError(

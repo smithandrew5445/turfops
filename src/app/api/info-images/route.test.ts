@@ -1,8 +1,21 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { INFO_IMAGE_ERROR_CODES, MAX_ARTICLE_IMAGE_BYTES } from '@/actions/info.schema'
 import { MULTIPART_OVERHEAD_BYTES } from '@/lib/http/read-capped'
 import { POST } from './route'
+
+// MOCK THE RATE LIMITER TO KEEP THIS A DB-FREE UNIT TEST.
+//
+// WHY THIS MOCK EXISTS. These tests assert the Content-Length boundary arithmetic — the TURF-052 bug
+// where a file at exactly the documented cap was refused. That is a size-check correctness issue, not
+// a throttling issue. Rate limiting is now tested in its own integration suite, and mocking it here
+// lets these tests stay in the fast unit suite where they belong.
+//
+// DEFAULT: ALLOW. The mock returns `{ allowed: true, retryAfter: null }` unless overridden, which is
+// the honest behaviour for tests whose subject is not rate limiting.
+vi.mock('@/lib/rate-limit/consume', () => ({
+  consume: vi.fn().mockResolvedValue({ allowed: true, retryAfter: null }),
+}))
 
 // BINDER IMAGE UPLOAD CONTENT-LENGTH PRE-CHECK BOUNDARY TESTS (TURF-052).
 //

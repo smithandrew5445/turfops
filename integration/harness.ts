@@ -1,7 +1,10 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
+
+import * as schema from '@/db/schema'
 
 // THE INTEGRATION HARNESS (TURF-034): a scratch database, every migration replayed, dropped at the end.
 //
@@ -38,6 +41,8 @@ const SCRATCH_DATABASE = 'turfops_integration_scratch'
 const FORBIDDEN_DATABASES = ['turfops', 'turfops_demo'] as const
 
 export type Sql = ReturnType<typeof postgres>
+export type Db = ReturnType<typeof drizzle<typeof schema>>
+export type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0]
 
 /**
  * The admin connection string, derived from `DATABASE_URL` by swapping only the database name.
@@ -116,13 +121,21 @@ async function replayMigrations(sql: Sql): Promise<number> {
 }
 
 /**
- * Create the scratch database, replay every migration, and hand back a connection.
+ * Create the scratch database, replay every migration, and hand back both raw and Drizzle-wrapped connections.
  *
  * DROPS AND RECREATES rather than reusing: a leftover database from a crashed run would carry rows the
  * assertions do not expect, and "it passed because a previous run left the row there" is the failure
  * this suite exists to make impossible.
+ *
+ * RETURNS BOTH `sql` (raw postgres-js) AND `db` (Drizzle-wrapped): tests that use raw SQL or need only
+ * `sql.unsafe` can use the raw client; tests that use Drizzle's query builder (`insert`, `select`, etc.)
+ * or call functions expecting a Drizzle interface must use `db`.
  */
-export async function createScratchDatabase(): Promise<{ sql: Sql; migrationCount: number }> {
+export async function createScratchDatabase(): Promise<{
+  sql: Sql
+  db: Db
+  migrationCount: number
+}> {
   assertScratchTarget(SCRATCH_DATABASE)
 
   // Connect to the DEFAULT database to issue CREATE/DROP: Postgres refuses to drop a database while
@@ -140,8 +153,9 @@ export async function createScratchDatabase(): Promise<{ sql: Sql; migrationCoun
   }
 
   const sql = postgres(connectionFor(SCRATCH_DATABASE), { max: 1, onnotice: () => {} })
+  const db = drizzle(sql, { schema })
   const migrationCount = await replayMigrations(sql)
-  return { sql, migrationCount }
+  return { sql, db, migrationCount }
 }
 
 /** Close the connection and drop the database. Safe to call twice. */
@@ -161,7 +175,7 @@ export async function dropScratchDatabase(sql: Sql): Promise<void> {
 }
 
 /**
- * Run a function inside a transaction that ALWAYS rolls back.
+ * Run a function inside a transaction that ALWAYS rolls back (raw postgres-js version).
  *
  * This is what makes the tests order-independent: nothing any assertion writes survives it, so no test
  * can depend on another's rows and none has to clean up after itself. The rollback is unconditional —
@@ -169,6 +183,10 @@ export async function dropScratchDatabase(sql: Sql): Promise<void> {
  * dangerous case: it makes the next test pass for the wrong reason.
  *
  * The abort is signalled by throwing a sentinel and swallowing it, which is how postgres-js rolls back.
+ *
+ * USE THIS VERSION for tests using raw SQL (template literals, `.unsafe()`). For tests using Drizzle's
+ * query builder (`.insert()`, `.select()`, etc.) or calling functions that expect a Drizzle interface,
+ * use `inDrizzleTransaction` instead.
  */
 export async function inRolledBackTransaction<T>(
   sql: Sql,
@@ -182,6 +200,42 @@ export async function inRolledBackTransaction<T>(
     await sql.begin(async (tx) => {
       try {
         result = await body(tx as unknown as Sql)
+      } catch (error) {
+        captured = error
+      }
+      // Always abort, whether the body succeeded or threw.
+      throw ROLLBACK
+    })
+  } catch (error) {
+    if (error !== ROLLBACK) throw error
+  }
+
+  if (captured !== ROLLBACK) throw captured
+  return result as T
+}
+
+/**
+ * Run a function inside a Drizzle transaction that ALWAYS rolls back.
+ *
+ * THE DRIZZLE VERSION: provides a Drizzle-wrapped transaction that supports `.insert()`, `.select()`,
+ * `.update()`, `.delete()`, and `.execute()` for raw queries. Use this when calling functions that
+ * expect a Drizzle database interface (e.g., `consume()`, `pruneExpiredRateLimits()`) or when using
+ * the query builder.
+ *
+ * For raw SQL using template literals or `.unsafe()`, use `inRolledBackTransaction` instead.
+ */
+export async function inDrizzleTransaction<T>(
+  db: Db,
+  body: (tx: DbTx) => Promise<T>,
+): Promise<T> {
+  const ROLLBACK = Symbol('rollback')
+  let result: T | undefined
+  let captured: unknown = ROLLBACK
+
+  try {
+    await db.transaction(async (tx) => {
+      try {
+        result = await body(tx)
       } catch (error) {
         captured = error
       }

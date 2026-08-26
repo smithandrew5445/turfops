@@ -12,13 +12,14 @@ says so.
 
 | | |
 |---|---|
-| Unit tests | **1576 passing** (57 files) |
+| Unit tests | **1581 passing** (58 files) |
+| Integration tests | **65 passing, 1 failed** — the failure is `integration/object-storage.test.ts` (TURF-058, pre-existing, bucket-lock 409) |
 | e2e | **127 passing** — green twice consecutively |
 | typecheck / lint / `next build` | clean |
-| Commits unpushed | **25** — verify with `git log --oneline origin/main..HEAD \| wc -l`; nothing pushed, by standing instruction |
+| Commits unpushed | **25+** — verify with `git log --oneline origin/main..HEAD \| wc -l`; nothing pushed, by standing instruction |
 | Live demo | **https://turfops-mu.vercel.app** — running current code |
 | Nightly reset cron | **installed and verified** (`0 9 * * *`, registered and enabled) |
-| Open tickets | 25 (see § What to pick up) |
+| Open tickets | 26 (see § What to pick up) |
 
 ### The live demo URL, because this cost real time
 
@@ -33,10 +34,11 @@ from **`vercel alias ls`**. Start there.
 
 ## What shipped this session — 2026-08-25
 
-Three launch-readiness defects from TURF-041 resolved, one strict-mode violation from TURF-046, and
-TURF-052 (the 12MB upload cap was unreachable). **All verified green**: typecheck clean, lint clean,
-`npx vitest run` = **1576 passed / 57 files** (baseline 1559/54), `npx playwright test` = 127 passed,
-`npm run build` clean.
+Three launch-readiness defects from TURF-041 resolved, one strict-mode violation from TURF-046,
+TURF-052 (the 12MB upload cap was unreachable), and **TURF-019 at narrowed scope** (rate limiting
+— see below). **All verified green**: typecheck clean, lint clean, `npx vitest run` = **1581 passed
+/ 58 files** (baseline 1576/57), `npm run test:db` = **65 passed, 1 failed** (pre-existing
+bucket-lock failure, TURF-058), `npx playwright test` = 127 passed, `npm run build` clean.
 
 ### 1. Launch-readiness defect 1 — role guard (TURF-041)
 
@@ -132,13 +134,17 @@ production code and watching each fail.
   `readCapped` refuses BEFORE a partial envelope reaches the parser. The invariant is the ordering.
 - My first config comment draft claimed truncation never occurs. That was wrong and is corrected in the code.
 
-**Three new tickets filed:**
+**Four new tickets filed:**
 - **TURF-055:** `/api/photos` returns 400 for `PHOTO_NOT_AN_IMAGE` while `/api/info-images` returns 422.
   Pre-existing, but AC4's text. 422 is correct and photos should change, but it is client-visible on the
   field-facing endpoint, so `field-scout` should confirm no crew client branches on 400 first.
 - **TURF-056:** The 64KB envelope allowance is a fixed constant under a growing form. Reached with a
   contrived 100KB filename, but the realistic path is added form fields. Low severity, real trajectory.
 - **TURF-057:** A lying `Content-Length` yields 400, not 413. Unreachable by an honest client. Low.
+- **TURF-058:** `integration/object-storage.test.ts` fails with 409 because TURF-043's bucket lock
+  prevents deletion. The test needs to either target an unlocked bucket or assert the 409 as correct
+  behaviour. Pre-existing, environmental. Note the irony: the test is failing because a durability
+  control we added is working.
 
 **Trap:** local measurement against a real server leaves rows in the demo DB. `e2e/photos.spec.ts:221`
 asserts exactly 14 seeded photos. Two measurement passes left 21 extra rows and that spec failed with
@@ -206,27 +212,89 @@ Also noted: the handoff's own baseline was stale: it said 1554 tests / 53 files;
 
 Needs owner action. Cannot proceed until credentials are available or objects are copied.
 
-### 2. TURF-019 — rate limiting, but only the 80% that matters
+### 2. TURF-019 — DONE AT NARROWED SCOPE (see above)
 
-A `sentinel` audit found the honest scope. **Reusable:** `src/auth/rate-limit-storage.ts` is 90% generic
-— one atomic `INSERT … ON CONFLICT … RETURNING` against `rate_limits`, and only the object *shape* is
-Better-Auth-specific. Extract a `consume(key, {window, max})` primitive and put it on the two upload
-routes. **Two genuine gaps:** a rolling window cannot bound a monthly bill (needs a separate
-service+UTC-date counter), and **nothing prunes `rate_limits`** — add it to the existing cron beside
-`pruneExpiredSessions`.
+**What shipped, all three items of the audit's narrowed scope:**
 
-**Explicitly not worth doing at this scale**, per that audit: throttling the geocoder (it has **no
-caller at all** — verified, `createProperty` and `updateProperty` geocode zero times), the per-service
-daily cap (there are no paid API calls yet: no weather adapter, no email sender), and per-endpoint limits
-on all 30+ server actions (Neon-only).
+1. **Generic `consume(db, key, {window, max})` primitive** in `src/lib/rate-limit/consume.ts`,
+   extracted from `src/auth/rate-limit-storage.ts`. That file's atomic
+   `INSERT … ON CONFLICT … DO UPDATE … WHERE … RETURNING` was ~90% generic; only the returned object
+   SHAPE was Better-Auth-specific. `postgresRateLimitStorage` is now a thin wrapper over it, and the
+   long comment block explaining why that file exists at all (Better Auth's `incrementOne` returning
+   null on a table with no `id`, and the deny-everything hazard) is preserved — it is load-bearing
+   history. Pure refactor of the auth path: zero behaviour change, existing sign-in tests untouched
+   and passing. Takes `db` as a parameter rather than importing it, keeping `src/lib/` a leaf layer.
 
-One correction from that audit worth keeping: I worried the new `/today/info/img/<id>` route created an
+2. **Both upload routes throttled.** `/api/photos` at 20 uploads/60s, `/api/info-images` at 10/60s.
+   Rationale, recorded in the code: a crew closing out a stop legitimately uploads 3-5 photos and a
+   complex job 8-10 within a minute, so 20 is headroom above real field use — a too-tight limit is a
+   field-usability failure, which is the same "deny-everything is worse than no limiter" hazard the
+   auth limiter documents. The binder route is office-facing and not under field constraints, hence
+   lower. Checked FIRST, before Content-Length, body parsing, or auth. Returns 429 with a typed
+   `RATE_LIMIT_EXCEEDED` AppError and a `Retry-After` header, in each route's existing error-shape style.
+
+3. **`rate_limits` is pruned in the existing cron** (`/api/cron/reset-demo`), beside
+   `pruneExpiredSessions`, via `src/db/maintenance/prune-rate-limits.ts`. Conservative cutoff: only
+   rows older than the longest window in use, so pruning can never reset a live decision.
+
+**Plus a fix for a defect the first implementation had:**
+
+4. **`src/lib/http/client-ip.ts` — `rateLimitKeyForRequest(request, scope)`.** Both routes had
+   hand-rolled the same `x-forwarded-for` parse; two copies of a security-relevant expression is how
+   they drift. The shared helper documents three things honestly, and the ticket/handoff should carry
+   the first two: (a) the header is spoofable wherever no proxy strips it, so this stops a loop or a
+   buggy client and is NOT an anti-abuse control against a determined attacker — a trusted-proxy
+   allow-list is a phase-2 concern with a reverse proxy that does not exist yet; (b) an absent header
+   collapses every caller into one shared bucket, which would throttle a whole crew as one entity — so
+   **the phase-2 VPS's reverse proxy MUST set `x-forwarded-for`**
+   (`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` for nginx). That requirement
+   belongs beside the body-size setting TURF-052 flagged for the same not-yet-existent reverse proxy
+   — they should be reviewed together. (c) The shared fallback is DELIBERATE and asserted by a test: a
+   per-request unique fallback would give every request a fresh counter, which is not a rate limit at
+   all but a limiter that permits everything while looking configured. Failing closed was chosen over
+   failing open, and the asymmetry with the sign-in path's opposite conclusion is explained by the
+   crew's offline outbox — a throttled upload retries, it does not lose data.
+
+**Tests — and note WHERE they live:**
+
+The first implementation put four DB-touching test files in the unit suite, which broke it: 33
+failures with `DATABASE_URL is not set`, and it made the previously database-free TURF-052 boundary
+tests depend on Postgres and on rate-limit state. `vitest.integration.config.mts` exists precisely so
+the fast suite stays ~2s and mock-only; DB tests belong in `integration/` behind `npm run test:db`.
+
+Now: `integration/rate-limit-consume.test.ts`, `integration/prune-rate-limits.test.ts`, and
+`integration/upload-rate-limiting.test.ts` run against the real scratch-database harness. The two
+route test files are pure units again, with the rate limiter mocked allow-by-default and a comment
+saying why so nobody removes it. `src/lib/http/client-ip.test.ts` is a pure unit test (5 tests)
+covering the proxy-chain left-most rule, trimming, per-scope isolation, the shared-not-unique
+fallback, and an empty-but-present header.
+
+Break-it-and-watch-it-fail performed and verified for all of it: breaking `consume()` to always allow
+failed 13 integration tests across both files; making `pruneExpiredRateLimits` return 0 failed 3;
+changing the IP parse to take the last chain entry failed the proxy-chain test. Each restored after.
+
+**Deliberately NOT built, per the `sentinel` audit — record this in the ticket as a scope decision
+with reasons:**
+
+- Throttling the geocoder: it has **no caller at all**, verified — no geocode call exists in
+  `src/actions/`, property creation geocodes zero times (TURF-010 defers it). A throttle on a call
+  path that does not exist is speculative.
+- The per-service daily absolute cap: there are no paid API calls yet — no weather adapter exists
+  (`src/adapters/` is geocoder, notifier, storage only), and no email sender is wired. A cap needs a
+  bill to bound.
+- Per-endpoint limits on all 30+ server actions.
+
+Consequently several of TURF-019's acceptance criteria remain deliberately unchecked. The ticket
+documents which are met, which are deferred and why, and that `sentinel`'s phase-2 sign-off item is
+PARTIALLY addressed — the ticket cannot be fully closed until a paid external call actually exists.
+
+One correction from the audit worth keeping: I worried the new `/today/info/img/<id>` route created an
 **R2** cost problem. It does not — R2 Class B is ~$0.36/million. The real meters are **Neon compute and
 Vercel invocations**, because `private` cache-control means the CDN can never absorb a read and each hit
 runs a 2-table join. The cheap win is caching the metadata lookup in-process by image id; the row is
 immutable, which is the same fact the `immutable` header already rests on.
 
-### 3. TURF-046 — the audit is DONE; what remains is applying it
+### 3. TURF-046 — the audit is DONE; what remains is applying it — NEXT UNBLOCKED
 
 The `redline` agent did report, after the handoff was first written. **The audit and the build-vs-dev
 decision are now written into
@@ -316,6 +384,14 @@ and a restore verified against the business database.
     `Expected length: 14, Received length: 35` — looks like a regression, is not.
     `npm run db:reset-demo` purges non-seeded rows. R2 objects are NOT deleted by a raw purge, so
     measurement runs orphan objects in the demo bucket.
+16. **DB tests belong in `integration/`, not the unit suite.** The first TURF-019 implementation put four
+    DB-touching test files in the unit suite, which broke it: 33 failures with `DATABASE_URL is not set`.
+    `vitest.integration.config.mts` exists so the fast suite stays ~2s and mock-only. DB tests go in
+    `integration/` behind `npm run test:db`.
+17. **A locked R2 bucket makes delete-path tests fail with 409.** TURF-043's bucket lock on
+    `turfops-photos` prevents deletion for 120 days (COMPLIANCE mode). A test that uploads then deletes
+    cannot pass against a locked bucket. TURF-058 tracks it. The irony: the test is failing because a
+    durability control we added is working.
 
 ### The pattern behind most of them
 
