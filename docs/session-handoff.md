@@ -585,7 +585,7 @@ wrong site for several turns). Detail belongs in the ticket; this file is the in
 
 ```bash
 cd /path/to/turfops
-npm run typecheck && npm run lint && npx vitest run     # expect 1559 passing
+npm run typecheck && npm run lint && npx vitest run     # expect 1581 passing
 npm run db:reset-demo                                    # if the date has rolled over, db:seed first
 npx playwright test --reporter=line                      # expect 127 passing
 npx vercel alias ls                                      # confirm the live URL before probing it
