@@ -58,8 +58,35 @@ test.describe('denied state (no session)', () => {
     //
     // So this test is the real proof that the guard, not the redirect, is what denies. It is also
     // the only way to see the panel now that the proxy intercepts first.
+    // THE COOKIE NAME IS ENVIRONMENT-DEPENDENT, AND THAT IS WHY THIS TEST BROKE (TURF-046).
+    //
+    // `src/auth/config.ts:13` uses `'turfops_session'` in dev and `'__Host-turfops_session'` when
+    // `NODE_ENV === 'production'` — the `__Host-` prefix pins the cookie to one exact host and is what
+    // stops a preview deploy or a marketing subdomain setting a session.
+    //
+    // This test hardcoded the DEV name, so it only ever passed because the suite was secretly running
+    // against `next dev` (the webServer config said it built, but `reuseExistingServer` was adopting a
+    // stray dev server on :3000). The first thing to surface when the suite genuinely moved to
+    // `next build && next start` was this assertion, redirecting to `/sign-in?next=%2Ftoday` — the
+    // exact opposite of what it claims to prove.
+    //
+    // IMPORTING THE CONSTANT DOES NOT FIX IT, and that is worth recording so nobody retries it: the
+    // Playwright process has no `NODE_ENV`, so the import evaluates to the DEV name while the server
+    // under test uses the production one. Two processes, two answers, same constant.
+    //
+    // So the name is written out, matched to the server this suite now starts. It cannot drift
+    // silently — if `SESSION_COOKIE_NAME` changes, this test fails loudly, which is the behaviour we
+    // want from a security-boundary claim.
     await page.context().addCookies([
-      { name: 'turfops_session', value: 'not-a-valid-signed-token', url: 'http://localhost:3000' },
+      {
+        name: '__Host-turfops_session',
+        value: 'not-a-valid-signed-token',
+        // `__Host-` REQUIRES Secure, so the URL must be https even though the server is plain http on
+        // localhost. Playwright sets the cookie in the browser jar regardless of the scheme actually
+        // served, and Chromium treats localhost as a secure context — which is the only reason a
+        // `__Host-` cookie is settable here at all.
+        url: 'https://localhost:3000',
+      },
     ])
 
     const response = await page.goto(FIELD_URL)

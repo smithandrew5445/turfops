@@ -286,6 +286,13 @@ Crews enter these by hand:
 - departed property
 - odometer at day start, day end, and arrival back at the shop
 
+**Note (2026-08-26):** Parts of the text below are stale. The arrival/departure source-enum
+work described here **already shipped** in migration 0002 — `timestamp_source` exists,
+`arrival_source` / `departure_source` columns exist, and `completeVisit` writes them. See
+TURF-059. Odometer is **per-vehicle not per-visit** (per-visit would misattribute miles in
+the cross-crew-help case). And odometer's second source value is `'telematics'` not
+`'geofence'` — a geofence cannot read a dash. See TURF-060 for the corrected design.
+
 The schema is **identical** whether a human or a geofence writes it — only the source
 differs. Every timestamp and odometer row carries `source: 'manual' | 'geofence'`, so
 adding automatic capture later means adding a writer to existing fields, and lets you

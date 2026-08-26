@@ -3,6 +3,7 @@ import { expect, test } from './fixtures'
 
 import { businessLocalDate } from '../src/lib/datetime'
 import { restoreSeededVisits } from './restore-visits'
+import { claimSeededDay, releaseSeededDay } from './seeded-day-lock'
 
 // THE CREW-SIZE STEPPER, END TO END (TURF-020): tap it, complete the stop, and read what Postgres
 // actually holds.
@@ -84,10 +85,22 @@ test.describe('crew size makes labor hours auditable', () => {
   // seeded rows from different files, therefore different parallel workers, so each snapshot could
   // capture the other's in-flight write as "the original" and restore it permanently. It did exactly
   // that. The restore now reads `src/db/seed/data.ts` instead of the database.
+  //
+  // CLAIM THE SEEDED DAY FOR THIS WHOLE FILE (TURF-046). `mode: 'serial'` above orders tests within
+  // this worker; it does nothing against the SIBLING FILE that mutates the same route in another
+  // worker under `fullyParallel`. Measured: these two files together failed 2 of 3 runs and passed
+  // 3 of 3 under `--workers=1`. The lock is the targeted version of that fix — see
+  // e2e/seeded-day-lock.ts for why a lock rather than merging the files.
+  test.beforeAll(async () => {
+    await claimSeededDay()
+  })
+
   test.afterAll(async () => {
     // Runs even when a test fails, which is the case that matters: a failed run must not be the one
-    // that eats the seeded route.
+    // that eats the seeded route. Restore BEFORE releasing the lock, so a sibling file never observes
+    // this file's residue in the window between the two.
     await restoreSeededVisits()
+    await releaseSeededDay()
   })
 
   test.afterEach(async ({ page }) => {

@@ -119,12 +119,22 @@ export default defineConfig({
         // seeded properties could prerender incorrectly.
         command: 'npm run build && npm run start',
         url: BASE_URL,
-        // `reuseExistingServer` and `E2E_DATABASE_URL` INTERACT, and the interaction is a trap worth
-        // naming: an already-running server is on whatever database ITS environment gave it, so
-        // reusing one while the specs read `turfops_demo` would have the app and the assertions
-        // looking at different rows. When redirecting the database, do not reuse — start a server
-        // that inherits the override below.
-        reuseExistingServer: !process.env.CI && E2E_DATABASE_URL === undefined,
+        // NEVER REUSE. This was `!process.env.CI && E2E_DATABASE_URL === undefined`, and that
+        // condition was inverted in effect: it reused a running server precisely when the database
+        // override was ABSENT, which is the common local case. The result was that this whole
+        // `command` never ran locally — a `next dev` server left on :3000 was silently adopted, so
+        // the suite kept testing dev mode while reporting green against a config that says it builds.
+        //
+        // MEASURED, not theorised: a board failure artifact contained `button "Open Next.js Dev
+        // Tools"` and a `Loading property record` skeleton, neither of which a production build
+        // emits. Worse, that dev server was on `postgres://localhost:5433/turfops` per `.env.local`
+        // — a DIFFERENT DATABASE from the one the specs query — so `auth.setup.ts` failed with "that
+        // email and password don't match an account" against a perfectly good app. The trap the old
+        // comment described was real; the condition just guarded the wrong direction.
+        //
+        // Starting our own server costs ~30-60s of build. Adopting a stranger's costs a suite that
+        // reports on something other than what it claims to test, which is the more expensive one.
+        reuseExistingServer: false,
         // Raised to accommodate the ~30-60s build plus server start. The build is cold only once per
         // `npx playwright test` invocation, and with Next's built-in caching the rebuild is <10s if
         // nothing changed — but the first run needs the full margin.

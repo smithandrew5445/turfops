@@ -2,6 +2,7 @@ import postgres from 'postgres'
 import { expect, test } from './fixtures'
 
 import { crewRows, divisionRows } from '../src/db/seed/accounts'
+import { countSeededVisits } from './demo-counts'
 
 // END-TO-END FOR OFFICE SCHEDULING (TURF-008): book a one-off job through the real form, then cancel
 // and reschedule real visits.
@@ -117,18 +118,18 @@ async function deleteByPattern(pattern: string, onlyStale = false): Promise<void
   }
 }
 
-/** The seeded visits, so the spec can assert it left them alone. */
+/**
+ * The seeded visits, so the spec can assert it left them alone.
+ *
+ * DELEGATES TO THE SHARED HELPER (TURF-046). This had its own copy of the query, keyed on
+ * `crew_note is null or crew_note not like <marker>`, and that null check counted `board.spec.ts`'s
+ * reschedule REPLACEMENT rows as seeded data — because a replacement inherits no crew note. Board
+ * already had the correct query and documented the trap; the fix was never back-ported here, so this
+ * spec failed intermittently depending on which worker committed first. One definition now, in
+ * `e2e/demo-counts.ts`, which is where the full argument lives.
+ */
 async function countRealVisits(): Promise<number> {
-  const sql = connect()
-  try {
-    const rows = await sql`
-      select count(*)::int as n from visits
-      where crew_note is null or crew_note not like ${TEST_PREFIX + '%'}
-    `
-    return Number(rows[0]?.n ?? 0)
-  } finally {
-    await sql.end()
-  }
+  return countSeededVisits()
 }
 
 /** A seeded property to book against, plus its address for the assertions. Read rather than

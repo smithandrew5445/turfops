@@ -119,5 +119,43 @@ test.describe('field layout role guard', () => {
     const body = await page.locator('body').innerText()
     expect(body).not.toMatch(/Not available/)
     expect(body).not.toMatch(/signed out/i)
+
+    // AND THERE IS A WAY BACK OUT. The field layout ships no nav, and TURF-041 deleted the one
+    // outbound link on this screen because it pointed at an office route crew may not read — which
+    // left an owner who opened their own route on the browser back button, and a home-screen PWA has
+    // no browser chrome to go back with.
+    const officeLink = page.getByRole('link', { name: /^Office$/ })
+    await expect(officeLink).toBeVisible()
+    await expect(officeLink).toHaveAttribute('href', ROLE_HOME.office)
+
+    // It goes where it says. Asserted by following it, because a link that renders and 404s or
+    // bounces is the dead-affordance failure this screen's comments keep naming.
+    await officeLink.click()
+    await expect(page).toHaveURL(new RegExp(ROLE_HOME.office))
+  })
+
+  test('the office link is ABSENT for a crew session', async ({ page, isMobile }) => {
+    // THE POINT OF THE ROLE GATE, and the reason it is a test rather than a comment. Crew lacks
+    // `visit:read:all`, so /board redirects them straight back to /today — rendering this link for
+    // crew would be a button that appears to work and does nothing, on the screen whose other
+    // buttons record liability timestamps. Crew has nowhere else to be; they get nothing.
+    test.skip(!isMobile, 'needs the crew session from field-mobile')
+
+    await page.goto('/today')
+
+    // WAIT ON THE SHELL, NOT ON THE ROUTE'S SHAPE. This asserted `Stop \d+ of \d+` first, which made
+    // the test depend on the seeded day having a current stop — and `crew-size.spec.ts` and
+    // `offline-queue.spec.ts` legitimately drive that stop to `complete` while they run, at which
+    // point /today shows its empty state and this failed on a precondition that has nothing to do with
+    // role gating. My own test, flaking for the exact reason this ticket is about (TURF-046).
+    //
+    // The skip-link is in the field LAYOUT, so it is present whether or not there is work today, which
+    // makes it the right thing to wait on: it proves the crew shell rendered without asserting
+    // anything about the day.
+    await expect(page.getByRole('link', { name: /Skip to current stop/i })).toBeAttached()
+
+    // THE ASSERTION, which holds in every route state: crew never gets the office link. Scoped to the
+    // page rather than the header so a future placement change does not silently stop checking.
+    await expect(page.getByRole('link', { name: /^Office$/ })).toHaveCount(0)
   })
 })

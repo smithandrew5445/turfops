@@ -2,6 +2,7 @@ import { expect, test } from './fixtures'
 
 import { businessLocalDate } from '../src/lib/datetime'
 import { restoreSeededVisits } from './restore-visits'
+import { claimSeededDay, releaseSeededDay } from './seeded-day-lock'
 
 // THE OFFLINE ROUND TRIP (TURF-013).
 //
@@ -139,11 +140,23 @@ test.describe('offline write queue', () => {
   // different worker — and then wrote that residue back as though it were the original. It destroyed
   // the demo's live `in_progress` row. The restore now comes from `src/db/seed/data.ts`, which has one
   // answer regardless of who is running or when.
+  //
+  // CLAIM THE SEEDED DAY FOR THIS WHOLE FILE (TURF-046). `mode: 'serial'` above orders tests within
+  // this worker; it does nothing against the SIBLING FILE that mutates the same route in another
+  // worker under `fullyParallel`. Measured: these two files together failed 2 of 3 runs and passed
+  // 3 of 3 under `--workers=1`. The lock is the targeted version of that fix — see
+  // e2e/seeded-day-lock.ts for why a lock rather than merging the files.
+  test.beforeAll(async () => {
+    await claimSeededDay()
+  })
+
   test.afterAll(async () => {
     // The demo day goes back to what the seed declares. Runs even when a test fails, which is the case
     // that matters — a failed run must not be the one that eats the seeded route. Idempotent, so a
-    // sibling worker doing this at the same moment writes identical values.
+    // sibling worker doing this at the same moment writes identical values. Restore BEFORE releasing
+    // the lock, so a sibling file never observes this file's residue in the window between the two.
     await restoreSeededVisits()
+    await releaseSeededDay()
   })
 
   test.afterEach(async ({ context, page }) => {

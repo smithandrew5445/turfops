@@ -1,4 +1,4 @@
-import { BookOpen, CalendarCheck, LockKeyhole } from 'lucide-react'
+import { BookOpen, CalendarCheck, LayoutDashboard, LockKeyhole } from 'lucide-react'
 import { CachedRouteNotice } from '@/components/field/cached-route-notice'
 import { CurrentJobCard } from '@/components/field/current-job-card'
 import { FieldCacheRegistrar } from '@/components/field/field-cache-registrar'
@@ -20,6 +20,7 @@ import { requirePermission } from '@/auth/guard'
 import { getPinnedInfoPaths, hasVisibleInfoArticles } from '@/db/queries/info'
 import { slugsFromPinnedPaths } from '@/offline/pinned-slugs'
 import { getTodayForCrew } from '@/db/queries/visits'
+import { redirectTargetFor } from '@/lib/auth'
 
 // TODAY — the crew screen (TURF-007).
 //
@@ -213,6 +214,32 @@ export default async function TodayPage() {
             >
               <BookOpen aria-hidden="true" className="size-5" />
               Shop info
+            </a>
+          ) : null}
+
+          {/* THE WAY BACK OUT, FOR OFFICE ONLY.
+              /today had no exit at all: the field layout ships no nav (deliberately — a crew has one
+              screen and a row of tabs is 40px of glare-hostile chrome they never use), and TURF-041
+              deleted the one outbound link on this screen because it pointed at an office route crew
+              may not read. So an OWNER who opened their own route was stuck on the browser back
+              button, which is not an affordance on a home-screen PWA — there is no browser chrome.
+              ROLE-GATED, and that is the whole point rather than caution. route-policy.ts allows
+              office on /today precisely because a working owner runs a route, and ROLE_HOME.office is
+              /board. Crew lacks `visit:read:all`, so rendering this for them would be a link that
+              bounces straight back here — the dead-button-teaches-buttons-are-unreliable failure this
+              screen's other comments keep naming. Crew has nowhere else to be, so they get nothing.
+              A plain <a> for the same reason as Shop info above: a soft navigation fetches an RSC
+              payload the service worker will not cache, and this link's destination is office-only
+              and never offline-pinned anyway. */}
+          {auth.data.role === 'office' ? (
+            // No eslint-disable needed here, unlike Shop info above: the rule only fires on a
+            // literal internal path, and this href is resolved from ROLE_HOME at runtime.
+            <a
+              href={redirectTargetFor('office')}
+              className="inline-flex min-h-touch items-center gap-2 rounded-md border border-hairline bg-surface px-3 text-sm font-semibold text-ink"
+            >
+              <LayoutDashboard aria-hidden="true" className="size-5" />
+              Office
             </a>
           ) : null}
         </div>

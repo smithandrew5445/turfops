@@ -36,6 +36,16 @@ import { photoRows } from '../src/db/seed/data'
 
 const UPLOAD_URL = '/api/photos'
 
+/**
+ * THIS RUN'S CALLER IDENTITY for the upload rate limit. See the long note at `postUpload`.
+ *
+ * Derived from the worker's pid, the same source `e2e/test-prefix.ts` uses to keep parallel workers
+ * from colliding — so two workers uploading at once get two buckets, and a second suite run inside
+ * the 60-second window does not inherit the first one's spent counter. In the 192.0.2.0/24 range,
+ * which RFC 5737 reserves for documentation and examples: it can never be a real client.
+ */
+const RUN_IP = `192.0.2.${process.pid % 254}`
+
 function connect() {
   const url = process.env.DATABASE_URL
   if (!url) throw new Error('DATABASE_URL is not set; the photo spec performs real writes.')
@@ -165,7 +175,22 @@ async function postUpload(
   }
   if (file !== null) multipart.file = file
 
-  const response = await request.post(UPLOAD_URL, { multipart })
+  // A UNIQUE CALLER IDENTITY PER RUN, or this spec throttles itself (TURF-019/TURF-046).
+  //
+  // `/api/photos` allows 20 uploads per 60s, keyed by `rateLimitKeyForRequest`. On localhost there is
+  // no `x-forwarded-for`, so `src/lib/http/client-ip.ts` collapses every caller into the single
+  // bucket `photo-upload:unknown` — and the counter lives in Postgres, so it SURVIVES BETWEEN
+  // `playwright test` invocations. Measured: three full suite runs inside a minute, and the third
+  // failed here with `Expected 201 / Received 429` while the first two passed.
+  //
+  // That shared fallback is deliberate product behaviour, not a bug — a per-request unique key would
+  // be a limiter that permits everything (see the argument in client-ip.ts). So the TEST supplies the
+  // identity the deployment normally would, which is also more honest: it exercises the per-caller
+  // keying rather than the degenerate single-bucket path.
+  const response = await request.post(UPLOAD_URL, {
+    multipart,
+    headers: { 'x-forwarded-for': RUN_IP },
+  })
   let body: UploadResponse['body'] = {}
   try {
     body = (await response.json()) as UploadResponse['body']
@@ -440,7 +465,13 @@ test.describe('photo upload pipeline', () => {
   })
 
   test('rejects a non-multipart request', async ({ request }) => {
-    const response = await request.post(UPLOAD_URL, { data: { visitId } })
+    // Carries RUN_IP for the same reason `postUpload` does: this request is refused for its
+    // content-type, but the rate limiter runs BEFORE that check, so without the header it spends the
+    // shared `photo-upload:unknown` bucket that the rest of this file depends on.
+    const response = await request.post(UPLOAD_URL, {
+      data: { visitId },
+      headers: { 'x-forwarded-for': RUN_IP },
+    })
     expect(response.status()).toBe(415)
   })
 
