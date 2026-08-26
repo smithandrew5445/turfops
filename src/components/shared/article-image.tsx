@@ -48,6 +48,27 @@ export function ArticleImage({ src, altText, width, height, density }: ArticleIm
         // is usually below the first step, so deferring it lets the words arrive first. That ordering
         // is the point on a truck's connection: the crew can start reading before the pictures land.
         loading="lazy"
+        // UNOPTIMIZED, AND WITHOUT IT THESE IMAGES DO NOT RENDER AT ALL.
+        //
+        // `next/image` rewrites the src to `/_next/image?url=...`, so the OPTIMIZER fetches our route
+        // server-side — and it fetches it WITHOUT the viewer's session cookie. Our route requires a
+        // session (correctly: an article image is customer-adjacent content behind `info:read`), so the
+        // optimizer receives a 307 to /sign-in, cannot decode HTML as an image, and returns
+        // `400 The requested resource isn't a valid image`. The browser then shows alt text.
+        //
+        // FOUND BY THE PAGEERROR FIXTURE (TURF-046), and worth recording how badly it was missed
+        // otherwise: I verified `/today/info/img/<id>` directly, got 200 with real JPEG bytes, and
+        // called the feature working — in production. But the page never requests that URL; it requests
+        // the optimizer's. Testing the route instead of the path the browser actually takes is the
+        // whole mistake, and the fixture caught it by failing on a console 400 that no assertion in the
+        // suite was looking for.
+        //
+        // Costs nothing real: the comment above already argues there is nothing left to optimise, since
+        // our own transcoder pre-sizes to 1280px at the binder profile. `width`/`height` still give the
+        // intrinsic aspect ratio, and `loading="lazy"` still defers — the two reasons this is
+        // `next/image` at all. What is dropped is a resize we do not want and a format negotiation
+        // ADR-0011 already lists as accepted unavailability off-platform.
+        unoptimized
         // `sizes` tells the browser this is a full-width image so it does not reserve for a 1280px
         // layout on a 390px phone. Without it Next warns and the layout reservation is wrong.
         sizes="100vw"

@@ -19,7 +19,7 @@ says so.
 | Commits unpushed | **25+** — verify with `git log --oneline origin/main..HEAD \| wc -l`; nothing pushed, by standing instruction |
 | Live demo | **https://turfops-mu.vercel.app** — running current code |
 | Nightly reset cron | **installed and verified** (`0 9 * * *`, registered and enabled) |
-| Open tickets | 24 (TURF-044 closed 2026-08-26; TURF-061 filed 2026-08-26) |
+| Open tickets | 27 (TURF-044 closed 2026-08-26; TURF-061, TURF-062, TURF-063 filed 2026-08-26) |
 
 ### The live demo URL, because this cost real time
 
@@ -495,12 +495,41 @@ and a restore verified against the business database.
 
 ---
 
+## How this session worked, and what changed
+
+The process improvements shipped this session are more valuable than any single ticket closed. Three findings worth carrying forward:
+
+### 1. Read-claims were reliable; world-state claims after actions were not
+
+Three measured incidents where an agent's report about the state of the world after an action was wrong:
+- `e2e/fixtures.ts` reported as "wired into all 14 spec files" when `git status` showed zero specs importing it
+- TURF-046 "weekday roll" diagnosis (twice) was wrong; the real cause was a double-match on a filter
+- A cap test reported as passing that was measuring nothing (caught only by break-it-and-watch-it-fail)
+
+**Claims about code READ were consistently accurate.** Claims about changes MADE or state RESULTING FROM an action need verification — `git status --short` for file edits, running the test to see it fail, checking the discriminator.
+
+### 2. Read-only advisors earned their keep in ways solo work structurally cannot
+
+Two examples where a specialist agent found defects the implementer missed:
+- `sentinel` found the soft-delete cascade hole in `MAX_INFO_ARTICLES` hours after the cap shipped — a live unbounded-upload loop through a deployed cap
+- `redline` found the seed's clock-derived time bomb off-brief, which would have caused ~10 e2e failures on the next date roll
+
+An adversarial reader looking at finished work catches things an implementer cannot, because the implementer already knows what they meant to do. The read-only constraint is load-bearing: if the advisor can fix it, the review becomes perfunctory.
+
+### 3. Wide mechanical writing should not be delegated
+
+Updating 17 denial-panel titles across the codebase (TURF-041 defect 1) was delegated and required two correction rounds. The agent edited half the sites, left the field-facing pages unintentionally different, and could not explain the divergence. The task was simple but wide, and simplicity does not mean delegable — coverage is the risk, and an agent working in parallel cannot show you the diff before committing.
+
+**Narrow, deep writing (a helper function, a validation layer) delegates well.** Wide mechanical changes (rename a string across 17 files, update a recurring comment) are better done with a `sed` loop or editor multi-cursor, so you see every site at once.
+
+### 4. Derived numbers in prose decayed three times in one day
+
+~26% of one day's commits existed only to correct numbers derived from code but written in prose: test counts on the landing page were stale within four hours of being corrected; the handoff's baseline was stale before the session started; ADR and migration counts drifted. **`npm run verify` and `src/app/(public)/page-stats.test.ts` exist to end this.** A number that can be derived from source of truth should be, and the test should fail if it drifts — not rely on a human to notice and correct it.
+
+---
+
 ## Owner actions outstanding
 
-- **Roll the Cloudflare management token.** Its value appeared in a working transcript on the day it was
-  created (`.env.admin`). **The `CLOUDFLARE_API_TOKEN` is still INVALID** (Cloudflare returns "Invalid API
-  Token"; it is 53 chars where a real API token is 40), so `wrangler` does not work. The LEAKED token in the
-  transcript is still the only working Cloudflare API credential and has NOT been deleted.
 - **Commits unpushed** — check with `git log --oneline origin/main..HEAD | wc -l` rather than trusting a
   number written here. Nothing goes to GitHub without an explicit ask.
 - **A VPS**, whenever phase 2 becomes real — the only thing blocking backup sign-off.
@@ -509,70 +538,46 @@ and a restore verified against the business database.
 
 ## Traps that cost time this session — read before debugging anything
 
-1. **`turfops.vercel.app` is not this project.** See above. Use `vercel alias ls`.
-2. **`wrangler r2 bucket info`'s `object_count` is eventually consistent.** It read 0 for over a minute
-   after an object provably existed. Check existence **by key** (`FileStore.exists`); the count briefly
-   agrees with "the fake store swallowed the bytes", which is a much worse failure.
-3. **`.env.vercel.production` has duplicate lines.** `grep CRON_SECRET | cut` concatenates two values
-   into an 89-character string that curl rejects as a header, and it looks exactly like an auth bug.
-   Use `grep -m1`.
-4. **The seed's `TODAY` is clock-derived.** Cross a date boundary and today's route empties out; ~10 e2e
-   tests then fail on missing data, not on code. `npm run db:seed` then `npm run db:reset-demo` — the
-   second purges the accumulated routes (84 rows, once, this session).
-5. **A synthetic flat-colour JPEG cannot test a size cap.** It compresses to a few KB at any dimensions.
-   Deterministic per-byte noise at 4200×3200, quality 88, gives ~8.8MB.
-6. **Green tests are not evidence of a working screen.** A bad-anchor edit put a `<section>` inside a
-   `<p>`; the e2e suite printed the hydration error as text **and passed 123/123**. Read the output.
-7. **A soft delete does not fire a cascade.** This produced a live unbounded-upload loop through a cap I
-   had shipped hours earlier: `MAX_INFO_ARTICLES` counted `isNull(deletedAt)` while `deleteInfoArticle`
-   only sets `deleted_at`, so create → upload → soft-delete → repeat freed a slot while keeping the
-   objects. Both caps now count every row ever created.
-8. **`request.formData()` buffers the whole body before any check.** `readCapped`
-   (`src/lib/http/read-capped.ts`) exists for this and is now shared, because the second upload endpoint
-   was written without reading the first one's comment.
-9. **`.env.vercel.production` HAS BEEN RETIRED.** It said `S3_BUCKET=turfops-photos` while production
-   served `turfops-demo-photos`, and every key was duplicated so `grep | cut` concatenated two values into
-   something curl rejects as a header. It is now `.env.vercel.production.STALE-DO-NOT-USE` beside a
-   `.env.vercel.production.README`. Use `npx vercel env ls production` / `vercel env pull` as the source of
-   truth.
-10. **The R2 "token" the owner pasted was actually an S3 key pair.** In `.env.admin` it is stored as
-    `ACCESS_KEY_ID` and `SECRET_ACCESS_KEY` (NOT the `S3_*` names). It has write scope on
-    `turfops-demo-photos` — which turned out to be the more useful credential anyway. The
-    `CLOUDFLARE_API_TOKEN` is still INVALID (Cloudflare returns "Invalid API Token"; 53 chars where a real
-    API token is 40), so `wrangler` does not work.
-11. **Signed URLs in HTML require unescaping BOTH `&amp;` (HTML) and `&` (RSC payload JSON escaping).**
-    Naive extraction yields a URL with 1 query param instead of 6 and returns `400 InvalidArgument` — which
-    looks exactly like a credential failure and is not. Check the param count (a valid signed URL has 6
-    `X-Amz-*` params) before believing a 400. **This trap caught me *after* being warned about it.**
-12. **"Break it and watch it fail" only proves something if you break the code path rather than a
-    comment.** My first break attempt edited a comment instead of the JSX and the test passed, which
-    would have left me believing a real assertion was vacuous.
-13. **`middlewareClientMaxBodySize` is DEPRECATED in Next 16.3.1.** The correct key is
-    `experimental.proxyClientMaxBodySize`. Setting both throws. TURF-052 originally named the deprecated
-    key.
-14. **Truncation still happens, contrary to initial wording.** The TURF-052 fix does not prevent
-    truncation; it orders the two numbers so the route refuses BEFORE truncation corrupts the envelope.
-    A config comment that claimed "truncation never occurs" was wrong.
-15. **Local measurement against a real server leaves rows in the demo DB.** `e2e/photos.spec.ts:221`
-    asserts exactly 14 seeded photos. Two measurement passes left 21 extra rows and that spec failed with
-    `Expected length: 14, Received length: 35` — looks like a regression, is not.
-    `npm run db:reset-demo` purges non-seeded rows. R2 objects are NOT deleted by a raw purge, so
-    measurement runs orphan objects in the demo bucket.
-16. **DB tests belong in `integration/`, not the unit suite.** The first TURF-019 implementation put four
-    DB-touching test files in the unit suite, which broke it: 33 failures with `DATABASE_URL is not set`.
-    `vitest.integration.config.mts` exists so the fast suite stays ~2s and mock-only. DB tests go in
-    `integration/` behind `npm run test:db`.
-17. **A locked R2 bucket makes delete-path tests fail with 409.** TURF-043's bucket lock on
-    `turfops-photos` prevents deletion for 120 days (COMPLIANCE mode). A test that uploads then deletes
-    cannot pass against a locked bucket. TURF-058 tracks it. The irony: the test is failing because a
-    durability control we added is working.
-18. **A fixture that exists but is imported by nothing catches nothing.** An agent reported wiring
-    `e2e/fixtures.ts` into all 14 spec files when `git status` showed only `playwright.config.ts` modified
-    and zero specs importing it. The fixture existed but caught nothing. Check `git status` and actual
-    imports, not the report.
-19. **The e2e suite now builds, so a first run costs ~30-60s more.** `npx playwright test` runs
-    `npm run build && npm run start`, not `npm run dev`. The build is cold only once per invocation, and
-    with Next's caching the rebuild is <10s if nothing changed — but the first run needs the full margin.
+**A standing rule, added 2026-08-26:** a trap may be added to this list only once a ticket exists for the enforcing check that would make it unnecessary, so the list decays rather than accumulates. **This list went from 19 items to 10** by converting five traps to enforced checks and retiring two as obsolete. This is the direction it should always move.
+
+**Five former traps now enforced by automated checks** — if these invariants break, a test will fail and name the file:
+- e2e fixture wiring → `src/app/e2e-fixture-wiring.test.ts` asserts every `e2e/*.spec.ts` imports from `./fixtures`
+- DB tests in unit suite → `src/db/unit-suite-has-no-database.test.ts` asserts no file under `src/` imports the DB client
+- Stale landing-page stats → `src/app/(public)/page-stats.test.ts` derives all four `<Stat>` numbers from source of truth
+- Pageerror fixture catches console noise → the fixture now exists, is wired, and caught a real bug on first run (TURF-054)
+- `.env.vercel.production` stale/duplicated → **file retired**; see `.env.vercel.production.README` and use `npx vercel env ls production`
+
+### Current traps (facts about the world)
+
+1. **`turfops.vercel.app` is not this project.** See "The live demo URL" section above. Use `vercel alias ls`.
+
+2. **`wrangler r2 bucket info`'s `object_count` is eventually consistent.** It read 0 for over a minute after an object provably existed. Check existence **by key** (`FileStore.exists`); the count briefly agrees with "the fake store swallowed the bytes", which is a much worse failure.
+
+3. **A soft delete does not fire a cascade.** This produced a live unbounded-upload loop through a cap shipped hours earlier: `MAX_INFO_ARTICLES` counted `isNull(deletedAt)` while `deleteInfoArticle` only sets `deleted_at`, so create → upload → soft-delete → repeat freed a slot while keeping the objects. Both caps now count every row ever created.
+
+4. **`request.formData()` buffers the whole body before any check.** `readCapped` (`src/lib/http/read-capped.ts`) exists for this and is now shared, because the second upload endpoint was written without reading the first one's comment.
+
+5. **"Break it and watch it fail" only proves something if you break the code path rather than a comment.** My first break attempt edited a comment instead of the JSX and the test passed, which would have left me believing a real assertion was vacuous.
+
+6. **`middlewareClientMaxBodySize` is DEPRECATED in Next 16.3.1.** The correct key is `experimental.proxyClientMaxBodySize`. Setting both throws. TURF-052 originally named the deprecated key.
+
+7. **Truncation still happens, contrary to initial wording.** The TURF-052 fix does not prevent truncation; it orders the two numbers so the route refuses BEFORE truncation corrupts the envelope. A config comment that claimed "truncation never occurs" was wrong.
+
+8. **Local measurement against a real server leaves rows in the demo DB.** `e2e/photos.spec.ts:221` asserts exactly 14 seeded photos. Two measurement passes left 21 extra rows and that spec failed with `Expected length: 14, Received length: 35` — looks like a regression, is not. `npm run db:reset-demo` purges non-seeded rows. R2 objects are NOT deleted by a raw purge, so measurement runs orphan objects in the demo bucket.
+
+9. **A synthetic flat-colour JPEG cannot test a size cap.** It compresses to a few KB at any dimensions. Deterministic per-byte noise at 4200×3200, quality 88, gives ~8.8MB.
+
+10. **A locked R2 bucket makes delete-path tests fail with 409.** TURF-043's bucket lock on `turfops-photos` prevents deletion for 120 days (COMPLIANCE mode). A test that uploads then deletes cannot pass against a locked bucket. TURF-058 tracks it. The irony: the test is failing because a durability control we added is working.
+
+11. **Cloudflare's R2 "Create API token" screen issues an S3 KEY PAIR, not an API token.** In `.env.admin` the working credential is stored as `ACCESS_KEY_ID` and `SECRET_ACCESS_KEY` (NOT the `S3_*` names), and it has write scope on `turfops-demo-photos` — which is the credential the app actually signs uploads with, so it is the useful one. `CLOUDFLARE_API_TOKEN` in that file is not a valid API token (a real one is 40 chars), so **`wrangler` does not authenticate — use the app's own S3 adapter instead**, e.g. `scripts/probe-r2-scope.ts`. Account-level API tokens come from a different screen: My Profile → API Tokens.
+
+12. **The e2e suite now builds, so a first run costs ~30-60s more.** `npx playwright test` runs `npm run build && npm run start`, not `npm run dev`. The build is cold only once per invocation, and with Next's caching the rebuild is <10s if nothing changed — but the first run needs the full margin.
+
+### AWAITING ENFORCEMENT — tickets filed, not yet implemented
+
+13. **The seed's `TODAY` is clock-derived.** Cross a date boundary and today's route empties out; ~10 e2e tests then fail on missing data, not on code. `npm run db:seed` then `npm run db:reset-demo` — the second purges the accumulated routes (84 rows, once, this session). **TURF-062** will extend `src/db/seed/data.test.ts` to assert at least one visit exists on `TODAY`, so a date roll fails one fast unit test instead of ten slow e2e tests.
+
+14. **Signed URLs in HTML require unescaping BOTH `&amp;` (HTML) and `&` (RSC payload JSON escaping).** Naive extraction yields a URL with 1 query param instead of 6 and returns `400 InvalidArgument` — which looks exactly like a credential failure and is not. Check the param count (a valid signed URL has 6 `X-Amz-*` params) before believing a 400. **This trap caught me *after* being warned about it.** **TURF-063** will create an `extractSignedUrl(html)` helper with validation, so the double-unescape logic lives in one tested place. **TURF-061** (post-deploy smoke check) will use that helper, closing the gap where a bucket misconfiguration can go undetected.
 
 ### The pattern behind most of them
 

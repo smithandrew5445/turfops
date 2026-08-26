@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "verify": "tsx scripts/verify.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
