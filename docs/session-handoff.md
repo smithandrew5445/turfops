@@ -1,4 +1,4 @@
-# Session handoff — 2026-08-25
+# Session handoff — 2026-08-26
 
 Where this stands, what to do first next time, and the traps that cost time in this session.
 
@@ -19,7 +19,7 @@ says so.
 | Commits unpushed | **25+** — verify with `git log --oneline origin/main..HEAD \| wc -l`; nothing pushed, by standing instruction |
 | Live demo | **https://turfops-mu.vercel.app** — running current code |
 | Nightly reset cron | **installed and verified** (`0 9 * * *`, registered and enabled) |
-| Open tickets | 24 (TURF-054 closed 2026-08-25; TURF-046 closed 2026-08-25) |
+| Open tickets | 24 (TURF-044 closed 2026-08-26; TURF-061 filed 2026-08-26) |
 
 ### The live demo URL, because this cost real time
 
@@ -32,12 +32,13 @@ from **`vercel alias ls`**. Start there.
 
 ---
 
-## What shipped this session — 2026-08-25
+## What shipped this session — 2026-08-26
 
 Three launch-readiness defects from TURF-041 resolved, one strict-mode violation from TURF-046,
 TURF-052 (the 12MB upload cap was unreachable), **TURF-019 at narrowed scope** (rate limiting),
-**TURF-046 CLOSED** (e2e-on-production-build AND assertion audit both complete), and **TURF-054
-CLOSED** (outbox snapshot fresh on every call). **All verified green**: typecheck clean, lint clean,
+**TURF-046 CLOSED** (e2e-on-production-build AND assertion audit both complete), **TURF-054
+CLOSED** (outbox snapshot fresh on every call), and **TURF-044 CLOSED** (all 14 seeded photos now
+render in production). **All verified green**: typecheck clean, lint clean,
 `npx vitest run` = **1581 passed / 58 files** (baseline 1576/57), `npm run test:db` = **65 passed,
 1 failed** (pre-existing bucket-lock failure, TURF-058), `npx playwright test` = **127 passed** (run
 twice consecutively, both green), `npm run build` clean.
@@ -152,42 +153,71 @@ production code and watching each fail.
 asserts exactly 14 seeded photos. Two measurement passes left 21 extra rows and that spec failed with
 `Expected length: 14, Received length: 35`. `npm run db:reset-demo` purges non-seeded rows.
 
+### 7. TURF-044 — seeded photos now render in production — CLOSED 2026-08-26
+
+**The blocker is resolved; all 14 seeded photos now render in production.**
+
+The owner minted a new R2 **S3-compatible access key pair** (in `.env.admin` as `ACCESS_KEY_ID` and
+`SECRET_ACCESS_KEY` — note NOT the `S3_*` names). Confirmed WRITE and DELETE on `turfops-demo-photos` via
+a new `scripts/probe-r2-scope.ts`.
+
+All 14 seeded photo objects were uploaded to `turfops-demo-photos` (production's actual bucket) using the
+seed's own `uploadSeededPhotoObjects` with the real `sharp` renderer and the real S3 adapter — so the bytes
+are what the rows describe. Result: **14 uploaded, 0 already present**, which is itself proof the bucket was
+genuinely empty (a wrong-bucket run reports "14 already present").
+
+Verified by key individually via the adapter's `exists`, never by `object_count` (eventually consistent; read
+0 for over a minute after an object provably existed).
+
+**Verified in production:** signed in to https://turfops-mu.vercel.app as office, fetched signed URLs off a
+real property page — **200 `image/jpeg`** with real byte counts (75087, 67318, 69132). Confirmed three
+independently; the sentinel pass confirmed all 14.
+
+**`byte_size` reconciles exactly** on all 14 rows (65,477–78,647 B), matching both the objects and
+production's `content-length`. The fabricated ~233KB literals the ticket records as a past bug were already
+fixed and did not recur.
+
+**A trap worth recording prominently**, because it caught me *after* being warned about it: extracting signed
+URLs from the page requires unescaping BOTH `&amp;` (HTML) **and `&`** (the RSC payload's JSON escaping). My
+first extraction yielded a URL with 1 query param instead of 6 and returned `400 InvalidArgument` — which
+looks exactly like a credential failure and is not. Check the param count (a valid signed URL has 6 `X-Amz-*`
+params) before believing a 400.
+
+**Also worth recording:** the production sign-in POST returns **403 `MISSING_OR_NULL_ORIGIN`** without an
+`Origin` header. That is Better Auth's CSRF origin check working correctly on production — a good finding, not
+a defect, and useful to know for anyone scripting against the live app.
+
+**Two things that must NOT be closed with the ticket:**
+
+1. **`.env.vercel.production` has been RETIRED** (by me, just now, locally — it is gitignored so this is not
+   a repo change). It said `S3_BUCKET=turfops-photos` while production served `turfops-demo-photos`, and
+   every key was duplicated so `grep | cut` concatenated two values into something curl rejects as a header.
+   It misled two separate investigations this session. It is now `.env.vercel.production.STALE-DO-NOT-USE`
+   beside a `.env.vercel.production.README` explaining why and pointing at `npx vercel env ls production` /
+   `vercel env pull` as the source of truth. Record this in the handoff traps — anyone looking for that file
+   needs to know where it went and why.
+
+2. **TURF-061 filed for a post-deploy smoke check.** This is the ticket's own unimplemented lesson and it is
+   the real fix: TURF-044's 2026-08-23 verification was CORRECT and the environment moved underneath it.
+   Nothing today prevents a recurrence — the nightly reset cron cannot reach object storage, so if the bucket
+   is repointed again the demo silently reverts to 14 broken images and **no test fails**. A check that signs
+   in against the deployed URL, fetches ONE signed URL and asserts 200 would catch it the day it happens.
+   Size S. Note in the ticket that it must run against the DEPLOYED app, not locally, since local `.env`
+   points at a different bucket — that difference is the entire bug class.
+
 ---
 
-## STILL BLOCKED — needs the owner, write this up prominently
+## FORMERLY BLOCKED — now unblocked
 
-### Defect 3 / TURF-044: photos are broken in production. REOPEN TURF-044.
+### TURF-044 was blocking the 2 binder images (TURF-041 review item 5) — NOW UNBLOCKED
 
-A `sentinel` pass signed in to the live demo and fetched all 14 signed URLs: **14/14 return 404
-`NoSuchKey`** (not `SignatureDoesNotMatch`, so credentials are fine and the objects are simply absent).
+**TURF-044 is now CLOSED** (2026-08-26). All 14 seeded photos render in production. The owner minted a new
+R2 S3-compatible access key pair with write scope on `turfops-demo-photos`, and all objects were uploaded
+successfully.
 
-Bucket presence probed BY KEY: `turfops-photos` has 14/14, `turfops-demo-photos` has 0/14 — and
-**production points at `turfops-demo-photos`**.
-
-Critically, **`.env.vercel.production` is STALE and must not be trusted for S3**: it says
-`S3_BUCKET=turfops-photos` on both duplicate lines, and its `S3_ACCESS_KEY_ID` starts `ec55e0fb` while
-production's live signatures carry `7697d9a7`. I hypothesised the defect was stale because the env vars
-changed an hour ago; the artifact refuted me.
-
-**The fix is blocked on a credential:** local `S3_*` creds get 403 on `turfops-demo-photos` (scoped to
-the other bucket), and `CLOUDFLARE_API_TOKEN` in `.env.admin` is **read-only for R2** — reads work, every
-`r2 object put` returns 403/10000.
-
-**Owner must either:**
-
-1. Mint an R2 token with Object Read & Write on `turfops-demo-photos`, or
-2. Copy the 14 objects across
-
-Also note: the seed's `byte_size` reconciliation needs a run with working storage creds or the 14 rows
-keep fabricated literals — the exact bug TURF-044 already fixed once.
-
-**The lesson worth writing into the ticket:** TURF-044's verification was CORRECT and the environment
-moved underneath it. A post-deploy check fetching one signed URL and asserting 200 would have caught this
-the day the bucket changed.
-
-### Seeding 2 binder images (TURF-041 review item 5) is blocked behind the above
-
-Same bucket, they would 404 identically.
+**The 2 binder images from TURF-041 review item 5 are NOW UNBLOCKED.** They were blocked behind the same
+bucket credential issue, and that blocker is gone. Use `src/adapters/storage/sharp-placeholder.ts` as
+TURF-044 did. The article is "Stringing the weed eater".
 
 ---
 
@@ -210,30 +240,16 @@ Also noted: the handoff's own baseline was stale: it said 1554 tests / 53 files;
 
 ## What to pick up next, in order
 
-### 1. BLOCKED — photos are broken in production (TURF-044 reopened)
+### 1. NEXT UNBLOCKED — seed the 2 binder images (TURF-041 review item 5)
 
-**TURF-044 REOPENED 2026-08-25.** A `sentinel` pass signed in to the live demo and fetched all 14 signed
-URLs: **14/14 return 404 `NoSuchKey`**. Bucket presence probed BY KEY: `turfops-photos` has 14/14,
-`turfops-demo-photos` has 0/14 — and production points at `turfops-demo-photos`. Critically,
-`.env.vercel.production` is STALE and must not be trusted for S3: it says `S3_BUCKET=turfops-photos` on
-both duplicate lines, and its `S3_ACCESS_KEY_ID` starts `ec55e0fb` while production's live signatures
-carry `7697d9a7`.
+**TURF-044 IS NOW CLOSED** (2026-08-26), which unblocks the 2 binder images from TURF-041's launch-readiness
+review item 5. The blocker was the same bucket credential issue, and that is now resolved. The owner minted a
+new R2 S3-compatible access key pair with write scope on `turfops-demo-photos`.
 
-**The fix is blocked on a credential:** local `S3_*` creds get 403 on `turfops-demo-photos` (scoped to
-the other bucket), and `CLOUDFLARE_API_TOKEN` in `.env.admin` is **read-only for R2** — reads work, every
-`r2 object put` returns 403/10000.
+**Use `src/adapters/storage/sharp-placeholder.ts` as TURF-044 did.** The article is "Stringing the weed
+eater". Size XS — two objects, same pattern as the 14 seeded photos.
 
-**Owner must either:** (1) Mint an R2 token with Object Read & Write on `turfops-demo-photos`, or (2) Copy
-the 14 objects across.
-
-Also note: the seed's `byte_size` reconciliation needs a run with working storage creds or the 14 rows
-keep fabricated literals — the exact bug TURF-044 already fixed once.
-
-**The lesson worth writing into the ticket:** TURF-044's verification was CORRECT and the environment
-moved underneath it. A post-deploy check fetching one signed URL and asserting 200 would have caught this
-the day the bucket changed.
-
-### 2. NEXT UNBLOCKED — choose between small cleanups and Slice 4
+### 2. THEN choose between small cleanups and Slice 4
 
 **TURF-046 is now CLOSED**, which clears the test-reliability blocker. The next pick depends on priorities:
 
@@ -482,9 +498,9 @@ and a restore verified against the business database.
 ## Owner actions outstanding
 
 - **Roll the Cloudflare management token.** Its value appeared in a working transcript on the day it was
-  created (`.env.admin`).
-- **Mint an R2 token with Object Read & Write on `turfops-demo-photos`** or copy the 14 objects across —
-  blocks photo fix (TURF-044).
+  created (`.env.admin`). **The `CLOUDFLARE_API_TOKEN` is still INVALID** (Cloudflare returns "Invalid API
+  Token"; it is 53 chars where a real API token is 40), so `wrangler` does not work. The LEAKED token in the
+  transcript is still the only working Cloudflare API credential and has NOT been deleted.
 - **Commits unpushed** — check with `git log --oneline origin/main..HEAD | wc -l` rather than trusting a
   number written here. Nothing goes to GitHub without an explicit ask.
 - **A VPS**, whenever phase 2 becomes real — the only thing blocking backup sign-off.
@@ -514,12 +530,20 @@ and a restore verified against the business database.
 8. **`request.formData()` buffers the whole body before any check.** `readCapped`
    (`src/lib/http/read-capped.ts`) exists for this and is now shared, because the second upload endpoint
    was written without reading the first one's comment.
-9. **`.env.vercel.production` is STALE for S3.** Do not trust its `S3_BUCKET` or `S3_ACCESS_KEY_ID`
-   values. The file is stale from whenever the bucket was last repointed.
-10. **The `.env.admin` R2 token is read-only.** Object reads work; every `r2 object put` returns
-    403/10000. Blocks seeding objects to `turfops-demo-photos`.
-11. **Signed URLs in HTML carry `&amp;`.** Naive extraction yields 400 InvalidArgument that looks exactly
-    like a credential bug. Dedupe by object key, not by URL.
+9. **`.env.vercel.production` HAS BEEN RETIRED.** It said `S3_BUCKET=turfops-photos` while production
+   served `turfops-demo-photos`, and every key was duplicated so `grep | cut` concatenated two values into
+   something curl rejects as a header. It is now `.env.vercel.production.STALE-DO-NOT-USE` beside a
+   `.env.vercel.production.README`. Use `npx vercel env ls production` / `vercel env pull` as the source of
+   truth.
+10. **The R2 "token" the owner pasted was actually an S3 key pair.** In `.env.admin` it is stored as
+    `ACCESS_KEY_ID` and `SECRET_ACCESS_KEY` (NOT the `S3_*` names). It has write scope on
+    `turfops-demo-photos` — which turned out to be the more useful credential anyway. The
+    `CLOUDFLARE_API_TOKEN` is still INVALID (Cloudflare returns "Invalid API Token"; 53 chars where a real
+    API token is 40), so `wrangler` does not work.
+11. **Signed URLs in HTML require unescaping BOTH `&amp;` (HTML) and `&` (RSC payload JSON escaping).**
+    Naive extraction yields a URL with 1 query param instead of 6 and returns `400 InvalidArgument` — which
+    looks exactly like a credential failure and is not. Check the param count (a valid signed URL has 6
+    `X-Amz-*` params) before believing a 400. **This trap caught me *after* being warned about it.**
 12. **"Break it and watch it fail" only proves something if you break the code path rather than a
     comment.** My first break attempt edited a comment instead of the JSX and the test passed, which
     would have left me believing a real assertion was vacuous.

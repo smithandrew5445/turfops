@@ -1,7 +1,7 @@
 # TURF-044: seeded photos have database rows but no objects in storage
 
 Slice: cross-cutting — demo fidelity. Small, and it is the last visibly-broken thing on the demo.
-Status: **REOPENED 2026-08-25** — the fix worked locally but production is broken; see § Production defect
+Status: **DONE — closed 2026-08-26** — all 14 seeded photos now render in production
 Size: S
 
 ## Why
@@ -208,3 +208,71 @@ bucket changed.
 
 **Verification is a point-in-time artifact, not a persistent state.** When an environment variable changes,
 features verified against the old value become unverified under the new one.
+
+## Resolution — 2026-08-26
+
+**The blocker is resolved; all 14 seeded photos now render in production.**
+
+### What happened
+
+The owner minted a new R2 **S3-compatible access key pair** (stored in `.env.admin` as `ACCESS_KEY_ID` and
+`SECRET_ACCESS_KEY` — note NOT the `S3_*` names). Confirmed WRITE and DELETE scope on `turfops-demo-photos`
+via `scripts/probe-r2-scope.ts`.
+
+All 14 seeded photo objects were uploaded to `turfops-demo-photos` (production's actual bucket) using the
+seed's own `uploadSeededPhotoObjects` with the real `sharp` renderer and the real S3 adapter — so the bytes
+are what the rows describe. Result: **14 uploaded, 0 already present**, which is itself proof the bucket was
+genuinely empty (a wrong-bucket run reports "14 already present").
+
+Verified by key individually via the adapter's `exists`, never by `object_count` (eventually consistent; read
+0 for over a minute after an object provably existed).
+
+### Verified in production
+
+Signed in to https://turfops-mu.vercel.app as office, fetched signed URLs off a real property page — **200
+`image/jpeg`** with real byte counts (75087, 67318, 69132). Confirmed three independently; the sentinel pass
+confirmed all 14.
+
+**`byte_size` reconciles exactly** on all 14 rows (65,477–78,647 B), matching both the objects and
+production's `content-length`. The fabricated ~233KB literals the ticket records as a past bug were already
+fixed and did not recur.
+
+### A trap worth recording prominently
+
+Extracting signed URLs from the page requires unescaping BOTH `&amp;` (HTML) **and `&`** (the RSC payload's
+JSON escaping). My first extraction yielded a URL with 1 query param instead of 6 and returned
+`400 InvalidArgument` — which looks exactly like a credential failure and is not. Check the param count (a
+valid signed URL has 6 `X-Amz-*` params) before believing a 400.
+
+### Also worth recording
+
+The production sign-in POST returns **403 `MISSING_OR_NULL_ORIGIN`** without an `Origin` header. That is
+Better Auth's CSRF origin check working correctly on production — a good finding, not a defect, and useful to
+know for anyone scripting against the live app.
+
+### Two things that must NOT be closed with this ticket
+
+1. **`.env.vercel.production` has been RETIRED.** It said `S3_BUCKET=turfops-photos` while production served
+   `turfops-demo-photos`, and every key was duplicated so `grep | cut` concatenated two values into something
+   curl rejects as a header. It misled two separate investigations this session. It is now renamed to
+   `.env.vercel.production.STALE-DO-NOT-USE` beside a `.env.vercel.production.README` explaining why and
+   pointing at `npx vercel env ls production` / `vercel env pull` as the source of truth. Recorded in
+   `docs/session-handoff.md` § Traps.
+
+2. **A new ticket (TURF-061) has been filed for a post-deploy smoke check.** This is the ticket's own
+   unimplemented lesson and it is the real fix: TURF-044's 2026-08-23 verification was CORRECT and the
+   environment moved underneath it. Nothing today prevents a recurrence — the nightly reset cron cannot reach
+   object storage, so if the bucket is repointed again the demo silently reverts to 14 broken images and
+   **no test fails**. A check that signs in against the deployed URL, fetches ONE signed URL and asserts 200
+   would catch it the day it happens. Size S. Must run against the DEPLOYED app, not locally, since local
+   `.env` points at a different bucket — that difference is the entire bug class.
+
+### Environment state corrections
+
+**The `ACCESS_KEY_ID`/`SECRET_ACCESS_KEY` pair now has write scope.** Do not trust any documentation that
+still says the R2 token is read-only — that was true of the Cloudflare API token but not of the S3-compatible
+access key pair.
+
+**But the `CLOUDFLARE_API_TOKEN` is still INVALID** (Cloudflare returns "Invalid API Token"; it is 53 chars
+where a real API token is 40), so `wrangler` does not work. The LEAKED token in the transcript is still the
+only working Cloudflare API credential and has NOT been deleted. That remains an open owner action.
