@@ -8,7 +8,7 @@ import { crews } from '@/db/schema/crews'
 import { customers } from '@/db/schema/customers'
 import { divisions } from '@/db/schema/divisions'
 import { crewEquipmentAssignments, equipment } from '@/db/schema/equipment'
-import { infoArticles, infoCategories } from '@/db/schema/info'
+import { infoArticleImages, infoArticles, infoCategories } from '@/db/schema/info'
 import { photos } from '@/db/schema/photos'
 import { properties } from '@/db/schema/properties'
 import { visitCrewAssists, visitStatusEvents, visits } from '@/db/schema/visits'
@@ -24,6 +24,8 @@ import {
 } from './data'
 import { assignmentRows, equipmentRows } from './equipment'
 import { infoArticleRows, infoCategoryRows } from './info'
+import { infoImageRows } from './info-image-data'
+import { describeInfoImageObjectReport, uploadSeededInfoImageObjects } from './info-image-objects'
 import { describePhotoObjectReport, uploadSeededPhotoObjects } from './photo-objects'
 
 // TURF-012 — demo seed. Run with `npm run db:seed` against an already-migrated database.
@@ -241,9 +243,10 @@ async function seed(writer: Pick<typeof db, 'insert'>): Promise<void> {
     ),
   ])
 
-  // Slice 3. Categories before articles — the FK is `restrict` and articles reference them.
+  // Slice 3. Categories before articles (FK is `restrict`), images after articles (FK cascades).
   counts.push(['info_categories', await upsert(writer, infoCategories, infoCategoryRows)])
   counts.push(['info_articles', await upsert(writer, infoArticles, infoArticleRows)])
+  counts.push(['info_article_images', await upsert(writer, infoArticleImages, infoImageRows)])
 
   for (const [table, count] of counts) {
     process.stdout.write(`  ${table.padEnd(20)} ${String(count).padStart(4)} rows\n`)
@@ -265,18 +268,27 @@ db.transaction(async (tx) => {
   // `db` rather than `tx` here for once, and legitimately — the transaction is closed by this
   // point, so the max:1 self-deadlock that `upsert` documents cannot apply.
   .then(async () => {
-    const report = await uploadSeededPhotoObjects(db, photoRows.map((row) => ({
+    const photoReport = await uploadSeededPhotoObjects(db, photoRows.map((row) => ({
       id: row.id as string,
       storageKey: row.storageKey,
       caption: row.caption ?? null,
     })))
-    process.stdout.write(`  ${describePhotoObjectReport(report)}\n`)
+    process.stdout.write(`  ${describePhotoObjectReport(photoReport)}\n`)
+
+    const infoImageReport = await uploadSeededInfoImageObjects(db, infoImageRows.map((row) => ({
+      id: row.id as string,
+      storageKey: row.storageKey,
+      altText: row.altText,
+    })))
+    process.stdout.write(`  ${describeInfoImageObjectReport(infoImageReport)}\n`)
+
     // Non-zero on a real failure. A missing OBJECT is not cosmetic on this project: a photo that
     // does not resolve reads as lost liability evidence (CLAUDE.md § photos), so a seed that could
     // not upload must fail loudly rather than print a count nobody reads. An unconfigured bucket is
     // NOT a failure — storage-less is a supported state, and the message above says what it means.
-    if (report.failed > 0) {
-      throw new Error(`${report.failed} photo object(s) failed to upload.`)
+    if (photoReport.failed > 0 || infoImageReport.failed > 0) {
+      throw new Error(
+        `${photoReport.failed + infoImageReport.failed} object(s) failed to upload.`)
     }
   })
   .then(() => {
