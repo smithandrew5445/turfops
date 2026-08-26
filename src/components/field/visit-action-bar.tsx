@@ -38,6 +38,7 @@ import { SKIP_REASON_PRESETS, type ServiceHold } from './field-view-model'
 import { useVisitDraft } from './visit-draft'
 import { STOP_STATUS_PENDING_LABEL, useVisitProgress } from './use-visit-progress'
 import { buildCrewNote, laborHoursForCrew } from './visit-progress'
+import { TimestampCorrection, type TimestampOverride } from './timestamp-correction'
 
 export type VisitActionBarProps = {
   visitId: string
@@ -119,6 +120,11 @@ export function VisitActionBar({
   // The ONLY local state about a write, and it is not the saved state: it is the double-tap guard
   // for the window between the tap and `enqueue` resolving. Tens of milliseconds, not a status.
   const [isCommitting, setCommitting] = useState(false)
+  // THE TIMESTAMP OVERRIDE (TURF-059). Null when untouched; the completion payload falls back to its
+  // existing logic (arrival from visit row or tap instant, departure from tap instant). When set, the
+  // completion uses these values instead. Labor hours are already recomputed by the correction
+  // component using the same helper this file uses, so the reconciliation constraint stays passing.
+  const [timestampOverride, setTimestampOverride] = useState<TimestampOverride>(null)
   const { isReady, progressFor, flushNow } = useVisitProgress()
   const { draft, clear } = useVisitDraft()
 
@@ -156,10 +162,11 @@ export function VisitActionBar({
     if (action === 'startVisit') return { arrivalAt: tapAt }
 
     if (action === 'completeVisit') {
-      // Falls back to the tap instant when the row has no arrival: a crew who completes a stop
-      // they never formally started still records a real span rather than failing validation. The
-      // result is laborHours '0', which is legal and honest — see laborHoursBetween.
-      const arrivalAt = arrivalAtIso ?? tapAt
+      // THE TIMESTAMP OVERRIDE (TURF-059). When the crew fills out the correction form, these values
+      // replace the defaults. When untouched, falls back to the existing logic: arrival from the visit
+      // row or tap instant, departure from tap instant. The one-tap path is preserved.
+      const arrivalAt = timestampOverride?.arrivalAt ?? arrivalAtIso ?? tapAt
+      const departureAt = timestampOverride?.departureAt ?? tapAt
       // HOW MANY PEOPLE WERE HERE (TURF-020). The draft holds it once the crew touches the stepper;
       // otherwise the day's resolved count, which the page passes down.
       //
@@ -170,16 +177,17 @@ export function VisitActionBar({
       // Found by parsing the payload this function actually builds, which is worth more than reading
       // it: the schema and the caller were each self-consistent and disagreed with each other.
       const crewSize = draft.crewSize ?? initialCrewSize
+      // LABOR HOURS. When the correction form is filled out, it recomputes these using the same
+      // `laborHoursForCrew` helper this path uses, so we use its precomputed value rather than
+      // recomputing here. When untouched, compute from the times above.
+      const laborHours =
+        timestampOverride?.laborHours ?? laborHoursForCrew(arrivalAt, departureAt, crewSize)
       return {
         assignedCrew,
         arrivalAt,
-        departureAt: tapAt,
+        departureAt,
         crewSize,
-        // Per PERSON, so the reconciliation constraint has something to check. `laborHoursBetween`
-        // returns the elapsed span; multiplying by the headcount here is what makes 3 people for an
-        // hour read as 3.0 rather than 1.0 — the whole point of the ticket, and the number every
-        // profitability query divides by.
-        laborHours: laborHoursForCrew(arrivalAt, tapAt, crewSize),
+        laborHours,
         crewNote: buildCrewNote({
           presetLabels: draft.presetIds.map((id) => presetLabelsById[id] ?? id),
           scopeSkippedLabels: scopeItemIds
@@ -477,6 +485,18 @@ export function VisitActionBar({
               </span>
             </span>
           </p>
+        ) : null}
+
+        {/* THE TIMESTAMP CORRECTION DISCLOSURE (TURF-059). Shown only when the Complete button is
+            available — a scheduled stop has no times to correct, and a closed stop is history. */}
+        {canComplete ? (
+          <TimestampCorrection
+            visitId={visitId}
+            arrivalAtIso={arrivalAtIso}
+            currentCrewSize={draft.crewSize ?? initialCrewSize}
+            onChange={setTimestampOverride}
+            isEnabled={isActionable && !isCommitting}
+          />
         ) : null}
 
         <div className="flex gap-2.5">

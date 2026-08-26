@@ -1,5 +1,6 @@
 import postgres from 'postgres'
 import { expect, test } from './fixtures'
+import { usesSeededDay } from './seeded-day-lock'
 
 import { businessLocalDate } from '../src/lib/datetime'
 
@@ -41,6 +42,11 @@ import { businessLocalDate } from '../src/lib/datetime'
 // (docs/standards.md: office is desktop and data-dense).
 
 test.describe('the office board (populated)', () => {
+  // TAKES THE SEEDED-DAY LOCK because these assertions depend on today's route having a current stop.
+  // Three specs now drive that stop to `complete` in other workers; a reader running mid-mutation sees
+  // the empty state and fails on something that is behaving correctly. See e2e/seeded-day-lock.ts.
+  usesSeededDay(test)
+
   test.skip(
     ({ viewport }) => (viewport?.width ?? 0) < 1000,
     'the board is office-only and desktop-only; the mobile project carries the crew session',
@@ -160,13 +166,48 @@ test.describe('the office board (populated)', () => {
     // in_progress stop reads "On site", not "In progress". My first attempt at deriving this used the
     // status NAMES and silently under-counted by exactly the one in-progress row — a derived count is
     // only better than a literal if it derives the right thing.
-    const rows = page.getByRole('listitem')
-    const actionable = await rows.filter({ hasText: /Scheduled|On site/ }).count()
-    expect(actionable).toBeGreaterThan(0)
-    await expect(triggers).toHaveCount(actionable)
+    // SCOPED TO THE CREW COLUMNS' OWN <ol>, AND GATED ON A RETRYING ASSERTION. This is the third
+    // attempt at this assertion, and the previous two each failed for a reason this one is
+    // structurally immune to rather than merely lucky about.
+    //
+    // `getByRole('listitem')` was wrong for a reason that has nothing to do with the data. The board
+    // sits behind a Suspense boundary (`board/loading.tsx`), so a production `next start` streams the
+    // rows into a `<div hidden id="S:0">` and swaps them in on a rAF ~150ms after `load` fires.
+    // Everything under `display:none` is absent from the ACCESSIBILITY TREE, so `role=listitem`
+    // matched only the five NAV items until the swap landed — and `.count()` does not retry, so it
+    // read 0 and the test failed in under half a second. `locator('ol > li')` is a CSS query and
+    // matches through the hidden buffer, which is why the sibling test below never saw this.
+    //
+    // It was latent from the day the derived version was written and only became REACHABLE when the
+    // suite moved to a production build (TURF-046): under `next dev` the compile was slow enough that
+    // `goto` always returned after the reveal. Faster server, tighter window, real failure.
+    //
+    // A related trap worth naming, because it produced a 14-vs-7 count that looked like a duplicated
+    // control: the raw HTML contains each trigger TWICE — once as real markup and once re-encoded in
+    // the RSC flight payload inside `self.__next_f` script tags. Counting with grep sees 14; the DOM
+    // has 7. Strip `<script>` before counting anything in a Next response by hand.
+    const rows = page.locator('ol[aria-labelledby^="crew-"] > li')
 
-    // The other half of the invariant, which the literal never checked: no terminal row carries one.
+    // THE GATE. A web-first assertion, so it retries until React reveals the boundary — and it also
+    // means a zero-row board fails loudly here instead of vacuously satisfying the invariant below.
+    await expect(rows.first()).toBeVisible()
+
+    const actionable = rows.filter({ hasText: /Scheduled|On site/ })
     const terminal = rows.filter({ hasText: /Done|Skipped/ })
+    const actionableCount = await actionable.count()
+    const terminalCount = await terminal.count()
+
+    // EVERY ROW IS ONE OR THE OTHER, which is the guard neither earlier attempt had. If STATUS_LABEL
+    // (day-board-crews.tsx:42-47) gains a status or renames one, the sum stops matching and this fails
+    // — instead of silently under-counting, which is exactly how attempt two missed the in-progress
+    // row by matching status NAMES rather than the rendered labels.
+    expect(actionableCount + terminalCount).toBe(await rows.count())
+    expect(actionableCount).toBeGreaterThan(0)
+    expect(terminalCount).toBeGreaterThan(0)
+
+    // One control per actionable row, and none anywhere else. `triggers` is deliberately page-wide, so
+    // a control leaking into the hold worklist or the unbilled queue fails here.
+    await expect(triggers).toHaveCount(actionableCount)
     for (const row of await terminal.all()) {
       await expect(row.getByText('Reschedule or cancel')).toHaveCount(0)
     }
@@ -188,7 +229,17 @@ test.describe('the office board (populated)', () => {
 
     // 1418 Kestrel Ridge Ln is seeded complete. Terminal means immutable (src/domain/visits/status.ts), so
     // its row must carry no control — scoped to the row, because sibling rows legitimately have one.
-    const completedRow = page.locator('li').filter({ hasText: '1418 Kestrel Ridge Ln' }).first()
+    //
+    // SCOPED TO THE CREW COLUMN, not to any `li` on the page. This was an unscoped `locator('li')`
+    // plus `.first()`, and it passed only by luck: a HELD stop appears in two containers (the crew
+    // column and the hold worklist), so on a day where this address happened to be held, `.first()`
+    // would pick the hold-worklist row — which legitimately carries no control — and the assertion
+    // would prove nothing while staying green. Same class as the streamed-Suspense bug fixed above:
+    // a locator that matches more surfaces than the claim is about.
+    const completedRow = page
+      .locator('ol[aria-labelledby^="crew-"] > li')
+      .filter({ hasText: '1418 Kestrel Ridge Ln' })
+      .first()
     await expect(completedRow).toContainText('Done')
     await expect(completedRow.getByText('Reschedule or cancel')).toHaveCount(0)
   })

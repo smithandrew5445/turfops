@@ -191,17 +191,25 @@ export function transitionVisitStatus(
  * the two must not drift: if this layer is stricter, the foreman gets a field error the database
  * would have allowed; if it is looser, he gets an opaque 500 instead of a fixable message.
  */
-const SPAN_GRACE_HOURS = 5 / 60
+export const SPAN_GRACE_HOURS = 5 / 60
 
-function resolveCompletion(completion: CompletionDetails): Result<TransitionOutcome> {
+/**
+ * Validate that timestamps, labor hours and crew size reconcile (TURF-020, TURF-059).
+ *
+ * Extracted so both completion AND correction can call it — correcting a span without re-validating
+ * labor hours would silently produce a row whose hours no longer reconcile with its own timestamps,
+ * reintroducing the unauditable number TURF-020 existed to kill.
+ */
+export function validateVisitSpan(input: {
+  arrivalAt: Date
+  departureAt: Date
+  laborHours: number
+  crewSize: number
+}): Result<true> {
   const fields: Record<string, string> = {}
 
-  if (completion.assignedCrew.trim() === '') {
-    fields.assignedCrew = 'Record which crew did the work.'
-  }
-
-  const arrival = completion.arrivalAt.getTime()
-  const departure = completion.departureAt.getTime()
+  const arrival = input.arrivalAt.getTime()
+  const departure = input.departureAt.getTime()
 
   if (!Number.isFinite(arrival)) fields.arrivalAt = 'Arrival time is not a valid time.'
   if (!Number.isFinite(departure)) fields.departureAt = 'Departure time is not a valid time.'
@@ -229,7 +237,7 @@ function resolveCompletion(completion: CompletionDetails): Result<TransitionOutc
   // Stored labor time is a MEASUREMENT. It is never adjusted to make billing convenient. Minimum
   // charges and trip charges are real and belong on the agreement, applied at invoicing (TURF-016
   // territory), because once a measurement is inflated to serve a price the original is gone.
-  if (!Number.isFinite(completion.laborHours) || completion.laborHours < 0) {
+  if (!Number.isFinite(input.laborHours) || input.laborHours < 0) {
     fields.laborHours = 'Labor hours cannot be negative.'
   }
 
@@ -237,18 +245,14 @@ function resolveCompletion(completion: CompletionDetails): Result<TransitionOutc
   //
   // Bounds mirror `visits_crew_size_plausible`. The database is the real guarantee; this exists so a
   // bad value is an inline field error the crew can fix rather than a 500 (ADR-0003).
-  if (
-    !Number.isInteger(completion.crewSize) ||
-    completion.crewSize < 1 ||
-    completion.crewSize > 20
-  ) {
+  if (!Number.isInteger(input.crewSize) || input.crewSize < 1 || input.crewSize > 20) {
     fields.crewSize = 'Record how many people were on site.'
   } else if (
     Number.isFinite(arrival) &&
     Number.isFinite(departure) &&
     departure >= arrival &&
-    Number.isFinite(completion.laborHours) &&
-    completion.laborHours >= 0
+    Number.isFinite(input.laborHours) &&
+    input.laborHours >= 0
   ) {
     // LABOR HOURS CANNOT EXCEED WHAT THE CREW COULD PHYSICALLY HAVE WORKED.
     //
@@ -265,13 +269,38 @@ function resolveCompletion(completion: CompletionDetails): Result<TransitionOutc
     // "that is more hours than N people could work in that window" against the field, while the
     // constraint violation he would otherwise get is an opaque failure at the end of a long day.
     const elapsedHours = (departure - arrival) / 3_600_000
-    const maximum = (elapsedHours + SPAN_GRACE_HOURS) * completion.crewSize + 0.01
-    if (completion.laborHours > maximum) {
+    const maximum = (elapsedHours + SPAN_GRACE_HOURS) * input.crewSize + 0.01
+    if (input.laborHours > maximum) {
       fields.laborHours =
-        `That is more hours than ${completion.crewSize} ` +
-        `${completion.crewSize === 1 ? 'person' : 'people'} could work between the arrival and ` +
+        `That is more hours than ${input.crewSize} ` +
+        `${input.crewSize === 1 ? 'person' : 'people'} could work between the arrival and ` +
         'departure times. Check the times, the hours, and the crew size.'
     }
+  }
+
+  if (Object.keys(fields).length > 0) {
+    return err({ code: 'VALIDATION_FAILED', message: 'Check the values and try again.', fields })
+  }
+
+  return ok(true)
+}
+
+function resolveCompletion(completion: CompletionDetails): Result<TransitionOutcome> {
+  const fields: Record<string, string> = {}
+
+  if (completion.assignedCrew.trim() === '') {
+    fields.assignedCrew = 'Record which crew did the work.'
+  }
+
+  // Validate the span, hours and crew size together (TURF-020, TURF-059).
+  const spanResult = validateVisitSpan({
+    arrivalAt: completion.arrivalAt,
+    departureAt: completion.departureAt,
+    laborHours: completion.laborHours,
+    crewSize: completion.crewSize,
+  })
+  if (!spanResult.ok) {
+    Object.assign(fields, spanResult.error.fields)
   }
 
   if (completion.revenueMicros !== null) {

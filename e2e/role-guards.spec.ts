@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures'
+import { usesSeededDay } from './seeded-day-lock'
 import { ROLE_HOME } from '../src/lib/auth/route-policy'
 
 // ROLE GUARDS AT THE LAYOUT LEVEL (TURF-041) — a crew session must not see office chrome.
@@ -101,6 +102,11 @@ test.describe('office layout role guard', () => {
 })
 
 test.describe('field layout role guard', () => {
+  // TAKES THE SEEDED-DAY LOCK because these assertions depend on today's route having a current stop.
+  // Three specs now drive that stop to `complete` in other workers; a reader running mid-mutation sees
+  // the empty state and fails on something that is behaving correctly. See e2e/seeded-day-lock.ts.
+  usesSeededDay(test)
+
   test('does NOT redirect office sessions from /today', async ({ page, isMobile }) => {
     // The field layout has NO role guard (TURF-041 ruling): office is deliberately allowed on
     // /today because "a working owner runs a route" (route-policy.ts). This test confirms that

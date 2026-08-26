@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures'
 
 import { HOLLEN_MAKEUP_DATE, propertyId } from '../src/db/seed/data'
+import { claimSeededDay, releaseSeededDay } from './seeded-day-lock'
 
 // End-to-end coverage for the two Slice 1 screens.
 //
@@ -177,6 +178,25 @@ test.describe('field today screen (populated)', () => {
     ({ viewport }) => (viewport?.width ?? 0) >= 1000,
     'the crew screen is asserted on the mobile project, which holds the crew session',
   )
+
+  // THIS BLOCK ONLY READS, AND IT STILL NEEDS THE SEEDED-DAY LOCK (TURF-046/TURF-059).
+  //
+  // These assertions describe today's route — which stop is current, what controls it offers, that
+  // every one clears the 48px floor. `crew-size.spec.ts`, `offline-queue.spec.ts` and
+  // `timestamp-correction.spec.ts` all drive that same route to `complete` and restore it afterwards,
+  // in other workers under `fullyParallel`. A reader that runs mid-mutation sees a stop closed out and
+  // fails on a control that is correctly absent.
+  //
+  // Measured: `:199` (the touch-floor sweep) failed in a full run and passed alone, immediately after
+  // `timestamp-correction.spec.ts` was added. The lock is not only for writers — it is for anyone whose
+  // assertions depend on the seeded day's SHAPE.
+  test.beforeAll(async () => {
+    await claimSeededDay()
+  })
+
+  test.afterAll(async () => {
+    await releaseSeededDay()
+  })
 
   test('shows the current stop, standing notes, and the offline queue state', async ({ page }) => {
     await page.goto(FIELD_URL)
@@ -385,6 +405,18 @@ test.describe('field tablet, both orientations (populated)', () => {
     ({ viewport }) => (viewport?.width ?? 0) >= 1000,
     'tablet orientations set their own viewport; run once, under the crew session',
   )
+
+  // ALSO A READER OF TODAY'S ROUTE, so it takes the lock for the same reason as the block above: these
+  // assert that the route pane is pinned and the action bar is bottom-fixed, both of which depend on
+  // there BEING a current stop. A sibling file that has closed it out mid-run leaves the empty state,
+  // and the failure names a layout that is behaving correctly.
+  test.beforeAll(async () => {
+    await claimSeededDay()
+  })
+
+  test.afterAll(async () => {
+    await releaseSeededDay()
+  })
 
   test('landscape pins the route pane and keeps actions bottom-fixed', async ({ page }) => {
     await page.setViewportSize({ width: 1180, height: 820 })

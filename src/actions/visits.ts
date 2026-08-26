@@ -13,12 +13,14 @@ import {
   type SkipReason,
   type VisitStatus,
   transitionVisitStatus,
+  validateVisitSpan,
 } from '@/domain/visits/status'
 import type { Authorized } from '@/lib/auth'
 import { err, ok, type Result } from '@/lib/result'
 import {
   cancelVisitSchema,
   completeVisitSchema,
+  correctVisitTimestampsSchema,
   MAX_VISITS,
   createVisitSchema,
   fieldErrorsFrom,
@@ -95,6 +97,8 @@ type VisitStateRow = {
   crewId: string | null
   assignedCrew: string | null
   arrivalAt: Date | null
+  /** Loaded for correctVisitTimestamps to refuse invoiced visits. */
+  invoiceId: string | null
 }
 
 async function loadVisitState(visitId: string): Promise<VisitStateRow | null> {
@@ -109,6 +113,7 @@ async function loadVisitState(visitId: string): Promise<VisitStateRow | null> {
       crewId: visits.crewId,
       assignedCrew: visits.assignedCrew,
       arrivalAt: visits.arrivalAt,
+      invoiceId: visits.invoiceId,
     })
     .from(visits)
     .where(and(eq(visits.id, visitId), isNull(visits.deletedAt)))
@@ -537,6 +542,122 @@ export async function skipVisit(input: unknown): Promise<Result<VisitMutationRes
 
   if (result.ok) revalidateVisitSurfaces(visit.propertyId)
   return result
+}
+
+/**
+ * Correct arrival/departure timestamps on an ALREADY-COMPLETE visit (TURF-059).
+ *
+ * NOT A STATUS TRANSITION. `completeVisit` is a transition, and `LEGAL_TRANSITIONS.complete = []`
+ * with `isTerminalStatus` rejecting first (src/domain/visits/status.ts:48-51), so correcting a
+ * completed visit is currently unexpressible through that path. Weakening the terminal-state guard
+ * for every caller would let a stale offline tablet re-close a visit and overwrite job-costing
+ * numbers — the guard is load-bearing for offline correctness (TURF-059).
+ *
+ * THE CONTRACT REQUIRES TIMESTAMPS + LABOR HOURS + CREW SIZE TOGETHER. Timestamps alone are
+ * rejected before reaching this action. The reason: `labor_hours` was validated against the OLD
+ * span. Narrowing a span flips a passing row into a `visits_labor_hours_reconcile` violation —
+ * an opaque 500 for a crew at end of day — while WIDENING it throws nothing and silently leaves
+ * a labor figure that no longer reconciles with its own timestamps. That is exactly the
+ * unauditable number TURF-020 existed to eliminate, reintroduced through the door built to fix it.
+ *
+ * AUDIT: `visit_status_events` cannot hold this (its `no_self_transition` CHECK forbids
+ * complete→complete). Accept `updated_at` only for phase 1, and say so. Snow timestamps are
+ * liability evidence, so if "what did this say before" is ever asked, that is the moment to build
+ * a corrections table — and it cannot be reconstructed retroactively. A note here is enough.
+ */
+export async function correctVisitTimestamps(
+  input: unknown,
+): Promise<Result<VisitMutationResult>> {
+  const auth = await requirePermission('visit:write:field_progress')
+  if (!auth.ok) return auth
+
+  const parsed = correctVisitTimestampsSchema.safeParse(input)
+  if (!parsed.success) {
+    return err({
+      code: 'VALIDATION_FAILED',
+      message: 'Check the highlighted fields and try again.',
+      fields: fieldErrorsFrom(parsed.error),
+    })
+  }
+  const data = parsed.data
+
+  // Idempotency: same mechanism as the field mutations, same key namespace. A correction that
+  // has already been applied returns the current state with wasAlreadyApplied: true.
+  const applied = await findAppliedEvent(data.visitId, data.idempotencyKey)
+  if (applied) {
+    return ok({ visitId: data.visitId, status: applied.toStatus, wasAlreadyApplied: true })
+  }
+
+  const visit = await loadVisitState(data.visitId)
+  if (!visit) return err(VISIT_NOT_FOUND)
+
+  const rowAuth = authorizeVisitRow(auth.data, visit, parsed.data.workDate)
+  if (!rowAuth.ok) return rowAuth
+
+  // ONLY ON A COMPLETE VISIT — that is the point. A scheduled visit has no timestamps to correct.
+  if (visit.status !== 'complete') {
+    return err({
+      code: 'VISIT_NOT_COMPLETE',
+      message: 'That visit is not complete yet. Timestamps can only be corrected after completion.',
+    })
+  }
+
+  // REFUSE AN INVOICED VISIT — it is a billed record and correcting its job-costing data is an
+  // invoice integrity risk. The office can still make manual adjustments if needed, but not from
+  // a crew screen at 2:30pm.
+  if (visit.invoiceId !== null) {
+    return err({
+      code: 'VISIT_ALREADY_INVOICED',
+      message:
+        'That visit is already on an invoice. Timestamp corrections after billing must be handled by the office.',
+    })
+  }
+
+  // RE-VALIDATE THE SPAN, HOURS AND CREW SIZE TOGETHER (TURF-020). This is the trap the schema
+  // comment names: correcting timestamps without re-validating labor hours would either silently
+  // produce a row that no longer reconciles or produce an opaque 500. Calling validateVisitSpan
+  // here is what makes it a fixable field error instead.
+  const spanResult = validateVisitSpan({
+    arrivalAt: data.arrivalAt,
+    departureAt: data.departureAt,
+    laborHours: Number(data.laborHours),
+    crewSize: data.crewSize,
+  })
+  if (!spanResult.ok) {
+    return err({
+      code: 'VALIDATION_FAILED',
+      message: 'Check the highlighted fields and try again.',
+      fields: spanResult.error.fields,
+    })
+  }
+
+  // NOT A TRANSITION — this is a direct update. No status event is inserted, because
+  // `visit_status_events.no_self_transition` forbids complete→complete. The ticket explicitly
+  // accepts `updated_at` as the only audit for now, with a note that snow timestamps are
+  // liability evidence and a corrections table is the thing to build if "what did this say
+  // before" is ever asked.
+  await db
+    .update(visits)
+    .set({
+      arrivalAt: data.arrivalAt,
+      arrivalSource: 'manual',
+      departureAt: data.departureAt,
+      departureSource: 'manual',
+      laborHours: data.laborHours,
+      crewSize: data.crewSize,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(visits.id, data.visitId),
+        eq(visits.status, 'complete'),
+        isNull(visits.deletedAt),
+        isNull(visits.invoiceId),
+      ),
+    )
+
+  revalidateVisitSurfaces(visit.propertyId)
+  return ok({ visitId: data.visitId, status: 'complete', wasAlreadyApplied: false })
 }
 
 // ---------------------------------------------------------------------------

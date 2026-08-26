@@ -96,6 +96,36 @@ export async function claimSeededDay(): Promise<void> {
   holder = sql
 }
 
+/**
+ * ONE LINE FOR A SPEC THAT DEPENDS ON TODAY'S ROUTE — call at the top of a `describe`.
+ *
+ * WHY THIS SHORTHAND EXISTS rather than each file writing its own `beforeAll`/`afterAll`: patching
+ * files one at a time was whack-a-mole. Adding `timestamp-correction.spec.ts` — a third mutator of the
+ * seeded day — produced a different failing READER on almost every run: the touch-floor sweep, then a
+ * tablet-orientation layout, then a board assertion. Each one passed alone, each looked like a
+ * different bug, and each was the same contention.
+ *
+ * THE RULE IS NOT "WRITERS TAKE THE LOCK". It is "anything whose assertions depend on the seeded day's
+ * SHAPE takes the lock" — because a reader that runs while a sibling has the current stop closed out
+ * sees the empty state and fails on a control that is correctly absent. Readers are the majority of the
+ * affected specs and were the last to be noticed.
+ *
+ * Costs the suite nothing measurable: the locked specs run one-at-a-time against one database, which
+ * they effectively did anyway, while the ~110 specs that do not touch today's route keep full
+ * parallelism.
+ */
+export function usesSeededDay(test: {
+  beforeAll: (fn: () => Promise<void>) => void
+  afterAll: (fn: () => Promise<void>) => void
+}): void {
+  test.beforeAll(async () => {
+    await claimSeededDay()
+  })
+  test.afterAll(async () => {
+    await releaseSeededDay()
+  })
+}
+
 /** Release the file-duration claim. Safe to call when nothing is held. */
 export async function releaseSeededDay(): Promise<void> {
   if (holder === null) return

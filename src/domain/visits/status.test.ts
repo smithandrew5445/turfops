@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   CANCEL_REASONS,
   SKIP_REASONS,
+  SPAN_GRACE_HOURS,
   VISIT_STATUSES,
   canTransition,
   isSkipReasonBillable,
   isTerminalStatus,
   legalTransitionsFrom,
   transitionVisitStatus,
+  validateVisitSpan,
   type CancelDetails,
   type CompletionDetails,
   type SkipReason,
@@ -454,5 +456,134 @@ describe('cancellation', () => {
     expect(result.data.skipReason).toBeNull()
     expect(result.data.skipNote).toBeNull()
     expect(result.data.isBillable).toBeNull()
+  })
+})
+
+describe('validateVisitSpan (TURF-059 extraction)', () => {
+  it('accepts a valid span/hours/crew-size combination', () => {
+    // 45 minutes x 2 people = 1.5 labor hours
+    const result = validateVisitSpan({
+      arrivalAt: ARRIVAL,
+      departureAt: DEPARTURE,
+      laborHours: 1.5,
+      crewSize: 2,
+    })
+    expect(result.ok).toBe(true)
+  })
+
+  it('rejects departure before arrival', () => {
+    const result = validateVisitSpan({
+      arrivalAt: DEPARTURE,
+      departureAt: ARRIVAL,
+      laborHours: 1.5,
+      crewSize: 2,
+    })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.fields?.departureAt).toContain('before arrival')
+  })
+
+  it('rejects negative labor hours', () => {
+    const result = validateVisitSpan({
+      arrivalAt: ARRIVAL,
+      departureAt: DEPARTURE,
+      laborHours: -0.5,
+      crewSize: 2,
+    })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.fields?.laborHours).toContain('negative')
+  })
+
+  it('rejects an invalid crew size', () => {
+    for (const crewSize of [0, -1, 21, 2.5]) {
+      const result = validateVisitSpan({
+        arrivalAt: ARRIVAL,
+        departureAt: DEPARTURE,
+        laborHours: 1.5,
+        crewSize,
+      })
+      expect(result.ok, `crewSize ${crewSize}`).toBe(false)
+      if (result.ok) return
+      expect(result.error.fields?.crewSize).toContain('people')
+    }
+  })
+
+  it('rejects hours no crew could have worked in the recorded window (the reconciliation)', () => {
+    // 45 minutes x 1 person = 0.75 hours maximum. 6.00 is impossible.
+    const result = validateVisitSpan({
+      arrivalAt: ARRIVAL,
+      departureAt: DEPARTURE,
+      laborHours: 6,
+      crewSize: 1,
+    })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.fields?.laborHours).toContain('could work between the arrival and departure')
+  })
+
+  it('accepts those same hours once the headcount explains them', () => {
+    // 45 minutes x 8 people = 6.0 worker-hours
+    const result = validateVisitSpan({
+      arrivalAt: ARRIVAL,
+      departureAt: DEPARTURE,
+      laborHours: 6,
+      crewSize: 8,
+    })
+    expect(result.ok).toBe(true)
+  })
+
+  it('accepts zero labor hours with a zero-length span (the 4-minute salt pass)', () => {
+    // The span grace allows this: 0 minutes + (5/60) hours = 5 minutes x 2 = 0.166 hours max.
+    // 0.13 labor hours is within that.
+    const result = validateVisitSpan({
+      arrivalAt: ARRIVAL,
+      departureAt: ARRIVAL,
+      laborHours: 0.13,
+      crewSize: 2,
+    })
+    expect(result.ok).toBe(true)
+  })
+
+  it('returns field errors for multiple problems at once', () => {
+    const result = validateVisitSpan({
+      arrivalAt: DEPARTURE,
+      departureAt: ARRIVAL,
+      laborHours: -2,
+      crewSize: 0,
+    })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(Object.keys(result.error.fields ?? {}).sort()).toEqual([
+      'crewSize',
+      'departureAt',
+      'laborHours',
+    ])
+  })
+
+  it('is called by resolveCompletion, so completion still validates identically', () => {
+    // REGRESSION TEST. The extraction must not change completion behavior.
+    const tooManyHours = transitionVisitStatus('in_progress', {
+      to: 'complete',
+      completion: completion({ laborHours: 6, crewSize: 1 }),
+    })
+    expect(tooManyHours.ok).toBe(false)
+    if (tooManyHours.ok) return
+    expect(tooManyHours.error.fields?.laborHours).toContain(
+      'could work between the arrival and departure',
+    )
+
+    const validHours = transitionVisitStatus('in_progress', {
+      to: 'complete',
+      completion: completion({ laborHours: 6, crewSize: 8 }),
+    })
+    expect(validHours.ok).toBe(true)
+  })
+
+  it('SPAN_GRACE_HOURS is exported and unchanged, so the DB constraint can reference the same value', () => {
+    // Kept as a single definition because the comment on that constant says the schema constraint
+    // hardcodes the same 5.0/60.0 and the two must not drift. This assertion protects against a
+    // refactor changing the value accidentally.
+    expect(SPAN_GRACE_HOURS).toBe(5 / 60)
   })
 })

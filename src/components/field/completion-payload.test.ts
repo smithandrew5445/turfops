@@ -117,6 +117,61 @@ describe('the completion payload the crew screen builds', () => {
       expect(Object.hasOwn(payload, field), field).toBe(false)
     }
   })
+
+  // TIMESTAMP CORRECTION CASES (TURF-059). When the crew fills out the correction form, these values
+  // override the defaults. When untouched, the bar falls back to its existing logic.
+  it('parses with corrected timestamps from the timestamp correction form', () => {
+    // The crew selected "30 min" from the delta presets at 14:28, so arrival is 13:58.
+    const correctedArrival = '2026-08-21T13:58:00.000Z'
+    const departure = '2026-08-21T14:28:00.000Z'
+    const crewSize = 3
+    const parsed = completeVisitSchema.safeParse(
+      completionPayload({
+        arrivalAt: correctedArrival,
+        departureAt: departure,
+        crewSize,
+        laborHours: laborHoursForCrew(correctedArrival, departure, crewSize),
+      }),
+    )
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.')) ?? []).toEqual([])
+  })
+
+  it('recomputes labor hours when the correction narrows the span', () => {
+    // Original span was 58 minutes (13:30 to 14:28). Corrected to 15 minutes (14:13 to 14:28). With 2
+    // people, that is 0.5 labor hours (not 1.93).
+    const correctedArrival = '2026-08-21T14:13:00.000Z'
+    const departure = '2026-08-21T14:28:00.000Z'
+    const crewSize = 2
+    const payload = completionPayload({
+      arrivalAt: correctedArrival,
+      departureAt: departure,
+      crewSize,
+      laborHours: laborHoursForCrew(correctedArrival, departure, crewSize),
+    })
+    expect(payload.laborHours).toBe('0.5')
+  })
+
+  it('recomputes labor hours when the correction widens the span', () => {
+    // Corrected to 2 hours (12:28 to 14:28). With 3 people, that is 6.0 labor hours.
+    const correctedArrival = '2026-08-21T12:28:00.000Z'
+    const departure = '2026-08-21T14:28:00.000Z'
+    const crewSize = 3
+    const payload = completionPayload({
+      arrivalAt: correctedArrival,
+      departureAt: departure,
+      crewSize,
+      laborHours: laborHoursForCrew(correctedArrival, departure, crewSize),
+    })
+    expect(payload.laborHours).toBe('6')
+  })
+
+  it('one-tap completion path still works when correction is untouched', () => {
+    // The crew never opened the correction form, so the payload uses the existing defaults: arrival
+    // from the visit row (or tap instant), departure from tap instant. This is the MOST IMPORTANT
+    // case: correction must be optional, never required.
+    const parsed = completeVisitSchema.safeParse(completionPayload())
+    expect(parsed.success).toBe(true)
+  })
 })
 
 describe('the start payload the crew screen builds', () => {

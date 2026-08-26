@@ -106,6 +106,38 @@ const instant = z
       context.addIssue({ code: 'custom', message: 'That is not a valid time.' })
       return z.NEVER
     }
+
+    // TIMESTAMP BOUNDS (TURF-059). A future timestamp is rejected nowhere until now: `instant`
+    // checks ISO shape, calendar validity, leap seconds and offset range — nothing else. So
+    // `2031-08-26T14:00:00Z` stores clean, and so does 1926. Harmless when the value came from
+    // `new Date()` on a tablet, but a live defect once a human types it — and it lands in snow
+    // liability records and every Slice 6 span.
+    //
+    // Bounded to a window: a few hours ahead of server now for tablet clock skew, and a year back
+    // for retroactive entry. Stricter validation trains crews to lie (TURF-059).
+    const now = Date.now()
+    const CLOCK_SKEW_GRACE_MS = 4 * 3_600_000 // 4 hours
+    const YEAR_MS = 365.25 * 24 * 3_600_000
+    const min = now - YEAR_MS
+    const max = now + CLOCK_SKEW_GRACE_MS
+
+    const ts = parsed.getTime()
+    if (ts > max) {
+      context.addIssue({
+        code: 'custom',
+        message:
+          'That time is in the future. Check the device clock, or enter the time this actually happened.',
+      })
+      return z.NEVER
+    }
+    if (ts < min) {
+      context.addIssue({
+        code: 'custom',
+        message: 'That time is more than a year old. Enter the time this actually happened.',
+      })
+      return z.NEVER
+    }
+
     return parsed
   })
 
@@ -434,6 +466,28 @@ export const createVisitSchema = z.object({
   crewNote: optionalNote(),
 })
 
+/**
+ * Correct arrival/departure timestamps on a completed visit (TURF-059).
+ *
+ * THE BIGGEST TRAP (TURF-059 ticket): timestamps ALONE must be rejected. `labor_hours` was validated
+ * against the OLD span. Narrowing a span flips a passing row into a `visits_labor_hours_reconcile`
+ * violation — an opaque 500 for a crew at end of day — while WIDENING it throws nothing and silently
+ * leaves a labor figure that no longer reconciles with its own timestamps, reintroducing the
+ * unauditable number TURF-020 was written to eliminate.
+ *
+ * All four required together, so the correction re-validates.
+ */
+export const correctVisitTimestampsSchema = z.object({
+  visitId: uuidField('Visit'),
+  idempotencyKey,
+  /** The crew's local business date when they TAPPED. See `workDate`. */
+  workDate: workDate.optional(),
+  arrivalAt: instant,
+  departureAt: instant,
+  laborHours,
+  crewSize,
+})
+
 // The parsed types are what the actions and the domain layer see. Derived, never hand-written
 // alongside the schema (docs/standards.md § TypeScript).
 export type StartVisitInput = z.output<typeof startVisitSchema>
@@ -444,6 +498,7 @@ export type RescheduleVisitInput = z.output<typeof rescheduleVisitSchema>
 export type CreateVisitInput = z.output<typeof createVisitSchema>
 export type RecordVisitAssistInput = z.output<typeof recordVisitAssistSchema>
 export type RemoveVisitAssistInput = z.output<typeof removeVisitAssistSchema>
+export type CorrectVisitTimestampsInput = z.output<typeof correctVisitTimestampsSchema>
 
 // ---------------------------------------------------------------------------
 // Error translation
