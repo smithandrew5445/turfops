@@ -19,7 +19,7 @@ says so.
 | Commits unpushed | **25+** — verify with `git log --oneline origin/main..HEAD \| wc -l`; nothing pushed, by standing instruction |
 | Live demo | **https://turfops-mu.vercel.app** — running current code |
 | Nightly reset cron | **installed and verified** (`0 9 * * *`, registered and enabled) |
-| Open tickets | 25 (TURF-054 closed; TURF-046 implementation complete, audit outstanding) |
+| Open tickets | 24 (TURF-054 closed 2026-08-25; TURF-046 closed 2026-08-25) |
 
 ### The live demo URL, because this cost real time
 
@@ -36,10 +36,11 @@ from **`vercel alias ls`**. Start there.
 
 Three launch-readiness defects from TURF-041 resolved, one strict-mode violation from TURF-046,
 TURF-052 (the 12MB upload cap was unreachable), **TURF-019 at narrowed scope** (rate limiting),
-**TURF-046 e2e-on-production-build COMPLETE**, and **TURF-054 CLOSED** (outbox snapshot fresh on
-every call). **All verified green**: typecheck clean, lint clean, `npx vitest run` = **1581 passed
-/ 58 files** (baseline 1576/57), `npm run test:db` = **65 passed, 1 failed** (pre-existing
-bucket-lock failure, TURF-058), `npx playwright test` = 127 passed, `npm run build` clean.
+**TURF-046 CLOSED** (e2e-on-production-build AND assertion audit both complete), and **TURF-054
+CLOSED** (outbox snapshot fresh on every call). **All verified green**: typecheck clean, lint clean,
+`npx vitest run` = **1581 passed / 58 files** (baseline 1576/57), `npm run test:db` = **65 passed,
+1 failed** (pre-existing bucket-lock failure, TURF-058), `npx playwright test` = **127 passed** (run
+twice consecutively, both green), `npm run build` clean.
 
 ### 1. Launch-readiness defect 1 — role guard (TURF-041)
 
@@ -209,25 +210,52 @@ Also noted: the handoff's own baseline was stale: it said 1554 tests / 53 files;
 
 ## What to pick up next, in order
 
-### 1. BLOCKED — photos are broken in production (see above)
+### 1. BLOCKED — photos are broken in production (TURF-044 reopened)
 
-Needs owner action. Cannot proceed until credentials are available or objects are copied.
+**TURF-044 REOPENED 2026-08-25.** A `sentinel` pass signed in to the live demo and fetched all 14 signed
+URLs: **14/14 return 404 `NoSuchKey`**. Bucket presence probed BY KEY: `turfops-photos` has 14/14,
+`turfops-demo-photos` has 0/14 — and production points at `turfops-demo-photos`. Critically,
+`.env.vercel.production` is STALE and must not be trusted for S3: it says `S3_BUCKET=turfops-photos` on
+both duplicate lines, and its `S3_ACCESS_KEY_ID` starts `ec55e0fb` while production's live signatures
+carry `7697d9a7`.
 
-### 2. TURF-046 — the assertion audit — NEXT UNBLOCKED
+**The fix is blocked on a credential:** local `S3_*` creds get 403 on `turfops-demo-photos` (scoped to
+the other bucket), and `CLOUDFLARE_API_TOKEN` in `.env.admin` is **read-only for R2** — reads work, every
+`r2 object put` returns 403/10000.
 
-**The e2e-on-production-build work is DONE. What remains is applying the assertion audit.** Nothing from
-§ "The assertion audit" in the ticket was fixed — an agent was dispatched and the work was cancelled
-before any edit. The outstanding items are documented in the ticket at
-`docs/tickets/TURF-046-*.md` § "What remains: the assertion audit". The most urgent:
+**Owner must either:** (1) Mint an R2 token with Object Read & Write on `turfops-demo-photos`, or (2) Copy
+the 14 objects across.
 
-- Two tests that pass while asserting nothing (`crew-size.spec.ts:222-225` and `:124` — conditional
-  assertions that are false on the seeded mid-route day).
-- Day-shape dependencies that will fail on a weekday roll (`screens.spec.ts:223`, `:188`, `:181`, `:259`).
-- Stale comment (`board.spec.ts:27-28` claiming 11 stops when there are 12).
-- Seed-shape literals (table in the ticket).
+Also note: the seed's `byte_size` reconciliation needs a run with working storage creds or the 14 rows
+keep fabricated literals — the exact bug TURF-044 already fixed once.
 
-This is not urgent and can wait for the next time the e2e suite is touched for another reason, or when a
-weekday roll causes a failure.
+**The lesson worth writing into the ticket:** TURF-044's verification was CORRECT and the environment
+moved underneath it. A post-deploy check fetching one signed URL and asserting 200 would have caught this
+the day the bucket changed.
+
+### 2. NEXT UNBLOCKED — choose between small cleanups and Slice 4
+
+**TURF-046 is now CLOSED**, which clears the test-reliability blocker. The next pick depends on priorities:
+
+**Option A: Small cleanups (TURF-055, 056, 057)** — low-severity issues found during TURF-052:
+- **TURF-055:** `/api/photos` returns 400 for `PHOTO_NOT_AN_IMAGE` while `/api/info-images` returns 422.
+  Pre-existing, but AC4's text. 422 is correct and photos should change, but it is client-visible on the
+  field-facing endpoint, so `field-scout` should confirm no crew client branches on 400 first.
+- **TURF-056:** The 64KB envelope allowance is a fixed constant under a growing form. Reached with a
+  contrived 100KB filename, but the realistic path is added form fields. Low severity, real trajectory.
+- **TURF-057:** A lying `Content-Length` yields 400, not 413. Unreachable by an honest client. Low.
+
+**Option B: Slice 4 — Manual trip and arrival logging** — the next slice per `docs/roadmap.md`. Crews
+enter arrival/departure timestamps and odometer readings by hand. Schema carries `source: 'manual' |
+'geofence'` from day one, so adding automatic capture later means adding a writer to existing fields.
+Worth noting: geofencing is explicitly deferred to a later phase (battery drain, regulatory consent
+requirements vary by state).
+
+**Recommendation: Option B (Slice 4).** The small cleanups are real but low-impact. Slice 4 is the next
+significant feature, aligns with the ordered roadmap, and adds portfolio value — manual logging is
+table-stakes for job costing, and designing the schema for eventual geofencing (without building it) shows
+judgment about future extensibility. The cleanups can be picked up when touching those endpoints for
+another reason.
 
 ### 3. TURF-019 — DONE AT NARROWED SCOPE (see above)
 
@@ -311,7 +339,7 @@ Vercel invocations**, because `private` cache-control means the CDN can never ab
 runs a 2-table join. The cheap win is caching the metadata lookup in-process by image id; the row is
 immutable, which is the same fact the `immutable` header already rests on.
 
-### 3. TURF-046 — e2e-on-production-build COMPLETE; assertion audit outstanding — NEXT UNBLOCKED
+### 3. TURF-046 — CLOSED (assertion audit complete) — 2026-08-25
 
 **What shipped:**
 
@@ -358,17 +386,73 @@ reintroducing the exact `getServerSnapshot` fresh-literal bug made `screens.spec
 React warning, then restored. That proves the fixture catches a real regression and the allowlist does not
 mask it.
 
-**STILL OPEN, and this is the honest remainder:** the ASSERTION AUDIT half of TURF-046 is NOT done. Nothing
-from § "The assertion audit" was fixed in this pass — I dispatched an agent for it and the work was
-cancelled before it made any edit. So all of these remain outstanding and must be clearly listed as the
-next step: the two tests that pass while asserting nothing (`crew-size.spec.ts:222-225` and `:124`,
-conditional assertions that are false on the seeded mid-route day — "arrange the closed-out state
-deliberately or delete the test; a conditional assertion is not coverage"), the day-shape dependencies
-(`screens.spec.ts:223` access-code-in-first-three, `:188` `>10` control count, `:181`/`:259` `Complete`
-vs `/^(Complete|Start)$/`), the stale `board.spec.ts:27-28` comment claiming 11 stops when there are 12,
-and the seed-shape literals table (`photos.spec.ts:221`/`:518`, `crew-assignments.spec.ts:353`,
-`info.spec.ts:102`, `visit-scheduling.spec.ts:231,237` — with `equipment.spec.ts:229,230` explicitly LEFT
-ALONE as a code enumeration).
+**THE ASSERTION AUDIT IS NOW COMPLETE (2026-08-25).** All outstanding items fixed and verified green with
+`npx playwright test` = **127 passed** (run twice consecutively). Each fix was verified by breaking the
+production code and watching the test fail, then restoring and confirming green.
+
+**What was fixed, item by item against the audit:**
+
+- **The two tests that passed while asserting nothing** — the headline finding. `crew-size.spec.ts` "the
+  stepper is gone once the stop is closed out": was `if (await closed.isVisible().catch(() => false)) {
+  ...only assertion... }`, and on the seeded mid-route day that condition is FALSE, so it asserted nothing
+  for as long as it existed. Now ARRANGES the state: polls the action bar for a visit id, asserts the
+  stepper is present first (absent-after is meaningless without present-before), bumps the count so the
+  recorded value is one the test chose, starts the stop if the day resolved to `scheduled`, completes it,
+  and polls the COLUMN until status is `complete`. **Two wrong versions came first and the second is the
+  instructive one.** Attempt 1 asserted the stepper was absent page-wide and FAILED with the write
+  confirmed — because `/today` advances to the NEXT stop, which legitimately renders its own stepper.
+  Attempt 2 asserted the action bar had moved to a different visit id; it passed, AND IT STILL PASSED with
+  `isEditable` hardcoded to `true`, the very guard the test protects. So it was vacuous in the same way as
+  the original, just less obviously — caught only by breaking the production code and watching it not fail.
+  The structural reason: `/today` renders only `day.currentVisit`, so a completed stop is never on screen
+  as a controllable stop; "no stepper for a closed-out stop" has no observable e2e surface and is a
+  unit-level claim about `isEditable`. The final test therefore asserts what it genuinely can — `crew_size`
+  in the column equals the chosen value and status is `complete` — and says so in a comment rather than
+  overclaiming.
+
+- `crew-size.spec.ts` "the stepper is a stepper": `if (initial === 1) await expect(fewer).toBeDisabled()`
+  asserted nothing on any day the route did not start at one person. Now taps DOWN to the floor with a
+  bounded loop (not `while`, so an off-by-one reports the real defect instead of a timeout), then asserts
+  the count reads 1, `fewer` is disabled, AND still visible — a control that vanishes at the edge reflows
+  the row under a descending thumb.
+
+- **A test-isolation bug this surfaced:** `restoreSeededVisits` ran only in `afterAll`, so with two tests
+  now driving a stop to `complete`, the second started against a day the first had closed out — it passed
+  alone and failed in the file. Restore now runs in `afterEach`; it reads `src/db/seed/data.ts` rather than
+  snapshotting, so it is idempotent by design.
+
+- **Day-shape dependencies.** `screens.spec.ts` access-code flag: was
+  `upNext.getByRole('link', {name: /access code needed/i}).first()`, depending on a stop landing inside
+  `upcoming.slice(0, 3)`. Now opens the ROUTE SHEET (whole day, not a window) and asserts the invariant: at
+  least one flagged stop exists, and every flagged link is visible with the flag in its accessible name.
+  `screens.spec.ts` control count: `expect(count).toBeGreaterThan(10)` scaled with stop count. Now names
+  the controls that must exist (Complete/Start, Navigate, Route) and floors the loop at `>= 3`. Three
+  `getByRole('button', {name: 'Complete'})` locators → `/^(Complete|Start)$/`, matching what
+  `offline-queue.spec.ts` and `crew-size.spec.ts` already did correctly. `board.spec.ts` stale comment:
+  promised "11 stops on the seeded day"; corrected to **12** with the reason (11 explicit `date: TODAY`
+  rows plus one from the Hollen cadence, which is anchored to TODAY). Nothing failed because `demoCounts`
+  compares before/after — which is why it went unnoticed, and is worth saying.
+
+- **Seed-shape literals, each derived from the module the test can already import:**
+  `photos.spec.ts` `toHaveLength(14)` and `toBe(14)` → `photoRows.length`;
+  `crew-assignments.spec.ts` `toBe(10)` → `assignmentRows.length` (verified = 10);
+  `visit-scheduling.spec.ts` crew `2` / division `3` → `crewRows.length` / `divisionRows.length` (verified
+  2 and 3); `info.spec.ts` `getByText('1 article')` → a `/^\d+ articles?$/` count matcher plus
+  `infoCategoryRows.length`, because the literal was a fact about how three articles happen to be
+  distributed; `equipment.spec.ts:229,230` **LEFT ALONE** as the audit instructs — a code enumeration, not
+  seed data.
+
+**BREAK-IT-AND-WATCH-IT-FAIL, performed on each rewritten assertion** (report these as the evidence they
+are): `visit-action-bar.tsx`: `draft.crewSize ?? initialCrewSize` → `initialCrewSize` — the closed-out
+test FAILED. `crew-size-stepper.tsx`: `disabled={atMin}` → `disabled={false}` — the floor test FAILED.
+`route-list.tsx`: flag label `'access code needed'` → `'gate'` — the flag test FAILED. `today/page.tsx`:
+`isEditable` → `true` — attempt 2 did NOT fail, which is how the vacuous version was caught. Record this
+one; it is the whole argument for the practice. All restored, verified by re-running green.
+
+**ALSO worth recording as a trap:** `visits.status` is `'complete'`, NOT `'completed'`
+(src/db/schema/visits.ts:26). The button says "Complete" so the participle is the natural thing to type;
+the first poll asserted `'completed'` and timed out reporting `Received: "complete"`, which reads like a
+broken write rather than a typo in a test.
 
 ALSO record: the ticket claimed three dev-mode workarounds could now be removed. An analysis pass concluded
 **none should be**, and the reasoning is worth keeping rather than the conclusion alone — `killNetwork`
@@ -379,7 +463,14 @@ Flagged as "provably unnecessary for dev reasons, retained on merit" so nobody d
 the ticket. I did NOT independently verify these three claims — attribute them as the agent's analysis, not
 as measured fact.
 
-### 4. TURF-043 — still blocks the business instance
+### 4. TURF-058 — pre-existing integration test failure
+
+**TURF-058:** `integration/object-storage.test.ts` fails with 409 because TURF-043's bucket lock
+prevents deletion. The test needs to either target an unlocked bucket or assert the 409 as correct
+behaviour. Pre-existing, environmental. Note the irony: the test is failing because a durability
+control we added is working.
+
+### 5. TURF-043 — still blocks the business instance
 
 `sentinel`'s standing position, restated at the end of its audit: *an untested backup is not a backup,
 and it will not sign off phase 2 without a restore that has actually been run.* The scripts work and a

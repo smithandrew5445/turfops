@@ -1,6 +1,8 @@
 import postgres from 'postgres'
 import { expect, test } from './fixtures'
 
+import { photoRows } from '../src/db/seed/data'
+
 // END-TO-END FOR THE PHOTO UPLOAD PIPELINE (TURF-022): drive the real endpoint with real bytes and
 // see the row, the object, and every § 4 control behave.
 //
@@ -218,7 +220,13 @@ test.describe('photo upload pipeline', () => {
     visitId = visit.visitId
     propertyId = visit.propertyId
     // The premise of the whole spec: the demo database is in its documented state.
-    expect(seeded).toHaveLength(14)
+    //
+    // DERIVED FROM THE SEED, not typed (TURF-046). This was `toHaveLength(14)`. The count is a fact
+    // about `photoRows`, so importing it means adding a seeded photo updates this automatically
+    // instead of failing a test that was never about the number. It also fails for the RIGHT reason
+    // when the count is genuinely wrong: leftover rows from local measurement runs made this fail
+    // earlier in this session with "Received length: 35", which is real residue and worth catching.
+    expect(seeded).toHaveLength(photoRows.length)
   })
 
   test.afterAll(async ({}, testInfo) => {
@@ -514,8 +522,9 @@ test.describe('photo upload pipeline', () => {
   test('restores the seeded photo table exactly', async () => {
     const removed = await cleanUp(seeded)
     // A whole-table count is the right measure here, unlike the scoped counts above: the ticket's
-    // constraint is "14 photos, no residue", and only a total can assert that.
-    expect(await photoCount()).toBe(14)
+    // constraint is "every seeded photo and no residue", and only a total can assert that. Derived
+    // from `photoRows` rather than the literal 14 (TURF-046).
+    expect(await photoCount()).toBe(photoRows.length)
     expect(await photoIds()).toEqual(seeded)
     // Informational: it should have removed the rows the earlier tests created.
     expect(removed).toBeGreaterThanOrEqual(0)

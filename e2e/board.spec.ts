@@ -24,8 +24,15 @@ import { businessLocalDate } from '../src/lib/datetime'
 // column restore removes, so a snapshot-based version of this test would leave the demo at 72
 // visits. Deleting the whole footprint by marker cannot leave one behind.
 //
-// The counts this file promises to leave exactly as it found them: 71 visits, 185 status events, 11
+// The counts this file promises to leave exactly as it found them: 71 visits, 185 status events, 12
 // stops on the seeded day, 1 of them in_progress.
+//
+// TWELVE, NOT ELEVEN — this comment said 11 and was wrong (TURF-046). There are 11 explicit
+// `date: TODAY` rows in the seed PLUS one from the Hollen cadence, which is anchored to `TODAY` and
+// therefore always lands on the seeded day. Nothing failed, because `demoCounts` compares before
+// against after rather than against a literal, which is the right pattern and is why the error could
+// sit here unnoticed. Corrected rather than deleted because a wrong number in a comment is the raw
+// material someone later turns into an assertion.
 //
 // DESKTOP ONLY. The suite runs two authenticated projects: `office-desktop` holds the OFFICE
 // session, and `field-mobile` holds the CREW one. A crew hitting /board is redirected by policy

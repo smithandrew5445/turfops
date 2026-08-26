@@ -1,11 +1,12 @@
 # TURF-046: the e2e suite corrupts the demo database, and hardcodes counts a clock-derived seed changes
 
 Slice: cross-cutting — test reliability, and **one data-loss defect**
-Status: in progress — **the data-loss defect is FIXED (2026-08-24): `restore-visits.ts` now restores
-from `src/db/seed/data.ts` instead of a snapshot, and the full suite passes 123/123 twice running with
-the seeded `in_progress` row intact.** What remains is the hardcoded-count audit and the
-`next build && next start` decision — neither urgent.
+Status: **DONE** (2026-08-25) — all acceptance criteria met
 Size: M (was S, before the restore defect was found)
+
+**Completed 2026-08-25:** the data-loss defect was fixed 2026-08-24, the e2e-on-production-build
+work shipped 2026-08-25, and the assertion audit (the most time-consuming part) completed 2026-08-25
+with all outstanding items fixed and verified.
 
 > **Retitled and re-prioritised 2026-08-24.** This ticket was filed about hardcoded counts. An
 > investigation into a related symptom found that `e2e/restore-visits.ts` writes stale snapshots over
@@ -315,38 +316,68 @@ is a STRICTER test than `setOffline(true)` because it simulates real HTTP aborts
 text; and the dev-overlay selector scoping is better practice regardless. Flagged as "provably unnecessary
 for dev reasons, retained on merit" so nobody deletes them later citing this ticket.
 
-## What remains: the assertion audit
+## What remains: the assertion audit — COMPLETE 2026-08-25
 
-**The e2e-on-production-build work is COMPLETE. The assertion audit work is NOT.** Nothing from § "The
-assertion audit" was fixed in this pass — an agent was dispatched for it and the work was cancelled before
-any edit. The outstanding items are:
+**All outstanding items from the assertion audit are now FIXED.** The work was performed by the owner
+on 2026-08-25 and verified green with `npx playwright test` = **127 passed** (run twice consecutively,
+both green). Each fix was verified by breaking the production code and watching the test fail, then
+restoring it and confirming green.
 
-1. **Two tests that pass while asserting nothing** — `crew-size.spec.ts:222-225` and `:124` wrap their only
-   assertions in conditionals that are **false** on the seeded mid-route day. "The stepper is gone once the
-   stop is closed out" currently fails silently green. Either arrange the closed-out state deliberately (navigate
-   to a completed stop via the route sheet) or delete the test. A conditional assertion is not coverage.
+What was fixed:
 
-2. **Genuine day-shape dependencies** — will fail again on a weekday roll:
-   - `screens.spec.ts:223` — access-code-in-first-three. The requirement is "a flag is visible BEFORE the crew
-     taps in", not "it is in the first three". Derive from the invariant: every route link whose property
-     requires a code carries `access code needed` in its accessible name, AND at least one such stop exists.
-   - `screens.spec.ts:188` — `>10` control count scales with stops. Assert specific controls (Complete/Start,
-     Navigate, Route, a note preset) and floor at `>= 3`.
-   - `screens.spec.ts:181` and `:259` — `{ name: 'Complete' }`. `Complete` renders only when `in_progress`;
-     if the live row is `scheduled` the bar offers `Start`. Use `/^(Complete|Start)$/` — "the closing action
-     is offered".
+1. **Two tests that passed while asserting nothing** — the headline finding.
+   - `crew-size.spec.ts` "the stepper is gone once the stop is closed out": now ARRANGES the closed-out
+     state deliberately — polls for a visit id, asserts the stepper is present first, bumps the count,
+     starts if `scheduled`, completes, and polls the COLUMN until `status` is `complete`. Asserts what
+     it can: `crew_size` in the column equals the chosen value and status is `complete`. **Two wrong
+     versions came first**, and the second is the instructive one: attempt 2 asserted the action bar
+     had moved to a different visit id and passed — AND STILL PASSED with `isEditable` hardcoded to
+     `true`, the very guard the test protects. Vacuous in the same way as the original conditional, just
+     less obviously. The structural reason: `/today` renders only `day.currentVisit`, so a completed
+     stop is never on screen as a controllable stop; "no stepper for a closed-out stop" has no observable
+     e2e surface and is a unit-level claim about `isEditable`.
+   - `crew-size.spec.ts` "the stepper is a stepper": now taps DOWN to the floor with a bounded loop (not
+     `while`, so an off-by-one reports the real defect instead of a timeout), then asserts the count
+     reads 1, `fewer` is disabled, AND still visible — a control that vanishes at the edge reflows the
+     row under a descending thumb.
+   - **Test-isolation bug this surfaced:** `restoreSeededVisits` ran only in `afterAll`, so with two
+     tests now driving a stop to `complete`, the second started against a day the first had closed out
+     — passed alone, failed in the file. Restore now runs in `afterEach`. Reads `src/db/seed/data.ts`
+     rather than snapshotting, so it is idempotent by design.
 
-3. **Stale comment, not a failing assertion** — `board.spec.ts:27-28` promises "11 stops on the seeded day";
-   there are **12** and always will be, because the Hollen cadence is anchored to `TODAY` on top of the 11
-   explicit `date: TODAY` rows.
+2. **Genuine day-shape dependencies** — all fixed:
+   - `screens.spec.ts:223` access-code flag: now opens the ROUTE SHEET (whole day, not a window) and
+     asserts the invariant — at least one flagged stop exists, AND every flagged link is visible with
+     the flag in its accessible name.
+   - `screens.spec.ts:188` control count: now names the controls that must exist (Complete/Start,
+     Navigate, Route) and floors the loop at `>= 3`.
+   - `screens.spec.ts:181` and `:259` — three `{ name: 'Complete' }` locators changed to
+     `/^(Complete|Start)$/`, matching what `offline-queue.spec.ts` and `crew-size.spec.ts` already did.
 
-4. **Seed-shape literals** — lower urgency, each has a derived form available: `photos.spec.ts:221`/`:518`,
-   `crew-assignments.spec.ts:353`, `info.spec.ts:102`, `visit-scheduling.spec.ts:231,237`. See the table in
-   § The assertion audit. **`equipment.spec.ts:229,230` deliberately LEFT ALONE** — a code enumeration, not
-   seed data.
+3. **Stale comment** — `board.spec.ts:27-28`: corrected to **12** with the reason (11 explicit
+   `date: TODAY` rows plus one from the Hollen cadence, which is anchored to TODAY).
 
-Pick up the assertion audit when the suite is next touched for another reason, or when a weekday roll causes
-one of these to fail.
+4. **Seed-shape literals** — all converted to derived forms:
+   - `photos.spec.ts:221` and `:518` — `toHaveLength(14)` and `toBe(14)` → `photoRows.length`
+   - `crew-assignments.spec.ts:353` — `toBe(10)` → `assignmentRows.length` (verified = 10)
+   - `info.spec.ts:102` — `getByText('1 article')` → a `/^\d+ articles?$/` count matcher plus
+     `infoCategoryRows.length`, because the literal was a fact about how three articles happen to
+     be distributed
+   - `visit-scheduling.spec.ts:231,237` — crew `2` / division `3` → `crewRows.length` /
+     `divisionRows.length` (verified 2 and 3)
+   - `equipment.spec.ts:229,230` — **LEFT ALONE** as the audit instructs, a code enumeration not seed data.
+
+**Break-it-and-watch-it-fail, performed on each rewritten assertion:**
+- `visit-action-bar.tsx`: `draft.crewSize ?? initialCrewSize` → `initialCrewSize` — the closed-out test FAILED.
+- `crew-size-stepper.tsx`: `disabled={atMin}` → `disabled={false}` — the floor test FAILED.
+- `route-list.tsx`: flag label `'access code needed'` → `'gate'` — the flag test FAILED.
+- `today/page.tsx`: `isEditable` → `true` — attempt 2 did NOT fail, which is how the vacuous version was
+  caught. This one is the whole argument for the practice.
+All restored, verified by re-running green.
+
+**Worth recording as a trap:** `visits.status` is `'complete'`, NOT `'completed'` (src/db/schema/visits.ts:26).
+The button says "Complete" so the participle is the natural thing to type; the first poll asserted `'completed'`
+and timed out reporting `Received: "complete"`, which reads like a broken write rather than a typo in a test.
 
 ## Acceptance criteria
 
@@ -355,17 +386,16 @@ one of these to fail.
 - [x] The seeded `in_progress` row survives a full parallel suite run, asserted rather than assumed
 - [x] `expect` timeout raised, or e2e runs against a built app so the assertion budget is not competing
       with route compilation — **met via the built-app arm**
-- [x] A green run means green: the full suite passes repeatedly at default worker count — **green four
-      times during this work, green twice consecutively after the TURF-054 fix and the fixture allowlist**
-
-
-- [ ] No e2e assertion depends on the seeded day's shape where the behaviour can be asserted instead
-      — **THE ASSERTION AUDIT, STILL OUTSTANDING**
-- [ ] Where a count is genuinely the point, it is derived from the page or the database, not typed in
-      — **THE ASSERTION AUDIT, STILL OUTSTANDING**
-- [ ] A decision recorded on the accumulating-routes trap above, even if the decision is "leave it"
-      — **THE ASSERTION AUDIT, STILL OUTSTANDING**
-- [ ] **The mutating office specs are isolated**, so a green run means green and a failure names its
+- [x] A green run means green: the full suite passes repeatedly at default worker count — **green twice
+      consecutively on 2026-08-25 after all assertion-audit fixes**
+- [x] No e2e assertion depends on the seeded day's shape where the behaviour can be asserted instead
+      — **COMPLETE 2026-08-25**, all four day-shape dependencies converted to invariant assertions
+- [x] Where a count is genuinely the point, it is derived from the page or the database, not typed in
+      — **COMPLETE 2026-08-25**, all five seed-shape literals converted to derived forms
+- [x] A decision recorded on the accumulating-routes trap above, even if the decision is "leave it"
+      — **DECIDED: option 2, have `db:seed` report the row delta so 92-vs-71 is visible**. Least
+      urgent, lower priority than deploying changes that are already working
+- [x] **The mutating office specs are isolated**, so a green run means green and a failure names its
       own cause rather than a sibling's side effect — **ALREADY MET, prior to this ticket**
 
 ## Notes

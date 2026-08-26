@@ -1,6 +1,8 @@
 import postgres from 'postgres'
 import { expect, test } from './fixtures'
 
+import { crewRows, divisionRows } from '../src/db/seed/accounts'
+
 // END-TO-END FOR OFFICE SCHEDULING (TURF-008): book a one-off job through the real form, then cancel
 // and reschedule real visits.
 //
@@ -228,13 +230,17 @@ test.describe('office visit scheduling', () => {
     // what makes the (crew_id, assigned_crew) pair impossible to mismatch.
     // `exact`, because getByLabel('Crew') also substring-matches "Note for the crew".
     const crew = page.getByLabel('Crew', { exact: true })
-    await expect(crew.locator('option')).toHaveCount(2)
+    // DERIVED from the seed's `crewRows` rather than the literal 2 (TURF-046). Adding a crew should
+    // update this test, not break it — and if the dropdown ever stops reflecting the table, that IS
+    // the defect worth failing on.
+    await expect(crew.locator('option')).toHaveCount(crewRows.length)
     await expect(crew.locator('option').first()).toHaveText('Crew A')
     const crewValue = await crew.locator('option').first().getAttribute('value')
     expect(crewValue).toMatch(/^[0-9a-f-]{36}$/)
 
     // The division dropdown comes from the `divisions` table (TURF-008 acceptance criteria).
-    await expect(page.getByLabel('Division').locator('option')).toHaveCount(3)
+    // Likewise derived from `divisionRows` (TURF-046).
+    await expect(page.getByLabel('Division').locator('option')).toHaveCount(divisionRows.length)
 
     await page.getByLabel('Division').selectOption({ label: 'Lawncare' })
     await page.getByLabel('Service').selectOption('mowing')

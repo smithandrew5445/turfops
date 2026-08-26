@@ -94,6 +94,16 @@ test.describe('crew size makes labor hours auditable', () => {
     // The draft lives in localStorage keyed by visit id, so a leftover crew size would pre-set the
     // stepper for whatever runs next in this worker — which is how a test quietly stops testing.
     await page.evaluate(() => window.localStorage.clear()).catch(() => {})
+
+    // AND THE VISIT ROWS GO BACK BETWEEN TESTS, not only at the end of the file (TURF-046). Two tests
+    // here now drive a stop to `complete`, and with the restore only in `afterAll` the second one
+    // started against a day the first had already closed out — so it passed alone and failed in the
+    // file. That is the same shape as the accumulation trap this ticket documents: a test that depends
+    // on a sibling's side effect reports its neighbour's state, not its own behaviour.
+    //
+    // `restoreSeededVisits` reads `src/db/seed/data.ts` rather than snapshotting the database, so it
+    // is idempotent and safe to run repeatedly — which is exactly why it was rewritten that way.
+    await restoreSeededVisits()
   })
 
   test('the stepper is a stepper: no text input, and two large targets', async ({ page }) => {
@@ -120,8 +130,29 @@ test.describe('crew size makes labor hours auditable', () => {
 
     // At the floor, "one fewer" is disabled rather than absent: a control that vanishes at the edge
     // moves the other one under the thumb between taps.
-    const initial = Number((await panel.locator('p[aria-live] span').first().textContent()) ?? '0')
-    if (initial === 1) await expect(fewer).toBeDisabled()
+    //
+    // THE FLOOR IS DRIVEN TO, NOT HOPED FOR (TURF-046). This was `if (initial === 1) await
+    // expect(fewer).toBeDisabled()`, which asserted nothing on any day the seeded route did not
+    // happen to start at one person — the same silently-green failure as the closed-out test below.
+    // Tapping down to the floor makes the assertion run every time, and it also covers the more
+    // interesting claim: that the button becomes disabled AS the floor is reached, rather than being
+    // rendered disabled once by chance.
+    const count = panel.locator('p[aria-live] span').first()
+    const initial = Number((await count.textContent()) ?? '0')
+
+    // Bounded rather than `while (!disabled)`: an off-by-one in the component would otherwise spin
+    // until the test timed out, reporting a timeout instead of the real defect. The seed's crew sizes
+    // are small; `initial` taps is by definition enough to reach a floor of one.
+    for (let remaining = initial; remaining > 1; remaining -= 1) {
+      await fewer.click()
+    }
+
+    await expect(count).toHaveText('1')
+    await expect(fewer).toBeDisabled()
+
+    // AND IT IS DISABLED, NOT GONE. The distinction is the whole requirement — an absent control
+    // reflows the row and moves "one more" under a thumb that is already descending.
+    await expect(fewer).toBeVisible()
   })
 
   test('the count the crew taps is the count Postgres stores, and labor hours reflect it', async ({
@@ -217,11 +248,110 @@ test.describe('crew size makes labor hours auditable', () => {
     // It is an INPUT to a completion. Leaving it on screen after the fact invites a crew to change a
     // number that is already recorded and will not be re-sent — a control that appears to work and
     // does nothing, which is the inert-button failure TURF-013 spent a whole ticket removing.
+    //
+    // THIS TEST USED TO ASSERT NOTHING, and that is why it is written this way now (TURF-046). It
+    // read:
+    //
+    //     const closed = page.getByText(/This stop is closed out|Saved on this device/)
+    //     if (await closed.isVisible().catch(() => false)) { ...the only assertion... }
+    //
+    // On the seeded mid-route day that condition is FALSE — the current stop is never already closed
+    // out — so the body never ran and the test passed while checking nothing, for as long as it has
+    // existed. It failed silently green, which is worse than a hardcoded count: a wrong number
+    // eventually breaks and announces itself, whereas this would have reported success even if the
+    // stepper had stayed on screen forever. `redline`'s audit called it out as the sharpest finding
+    // in the suite. A conditional assertion is not coverage.
+    //
+    // So the closed-out state is now ARRANGED rather than waited for. This spec already performs real
+    // writes and restores them (`restoreSeededVisits` in afterAll, `crew_size` is in
+    // MUTABLE_COLUMNS), so completing the stop is in keeping with how it already works — and it is
+    // the only honest way to observe an after-completion requirement.
     await page.goto('/today')
 
-    const closed = page.getByText(/This stop is closed out|Saved on this device/)
-    if (await closed.isVisible().catch(() => false)) {
-      await expect(page.getByRole('region', { name: /how many on this stop/i })).toHaveCount(0)
+    const bar = page.getByTestId('visit-action-bar')
+    await expect(bar).toBeVisible()
+
+    // Same polling as the test above, for the same reason: `data-visit-id` appears only once the bar
+    // is ACTIONABLE, and the bar is visible before that while the outbox is still being read.
+    await expect
+      .poll(async () => bar.getAttribute('data-visit-id'), { timeout: 15_000 })
+      .not.toBeNull()
+    const visitId = await bar.getAttribute('data-visit-id')
+
+    // THE STEPPER MUST BE PRESENT FIRST, or the assertion at the end proves nothing — "absent after"
+    // is only meaningful against "present before". This is the guard the original conditional was
+    // groping for, made unconditional.
+    const panel = page.getByRole('region', { name: /how many on this stop/i })
+    await expect(panel).toBeVisible()
+
+    // Move the count off its default so the recorded value is one this test CHOSE. Asserting against
+    // the seeded default would pass even if the completion ignored the stepper entirely and wrote
+    // whatever the row already held.
+    const count = panel.locator('p[aria-live] span').first()
+    const before = Number((await count.textContent()) ?? '0')
+    await panel.getByRole('button', { name: /one more person/i }).click()
+    const chosen = before + 1
+    await expect(count).toHaveText(String(chosen))
+
+    // Drive the stop to completion. Start first if the day resolved to `scheduled`: completing from
+    // scheduled is not a legal transition, and the arrival timestamp Start writes is what gives the
+    // completion a real span. Asserted on the SERVER status rather than a fixed wait.
+    const start = page.getByRole('button', { name: /^Start$/ })
+    if (await start.isVisible().catch(() => false)) {
+      await start.click()
+      await expect
+        .poll(async () => (await readCosting(visitId!))?.status, { timeout: 20_000 })
+        .toBe('in_progress')
+      await page.reload()
     }
+
+    await page.getByRole('button', { name: /^Complete$/ }).click()
+
+    // Wait for the WRITE, not for the UI. A stepper that disappears optimistically while the
+    // completion is still queued is a different (and acceptable) behaviour from one that disappears
+    // because the stop is recorded closed — and this test is about the latter. Polling the column
+    // means the assertion below runs against a genuinely closed-out stop.
+    // `'complete'`, not `'completed'` — the column's enum value (src/db/schema/visits.ts:26). Worth a
+    // note because the button says "Complete" and the participle is the natural thing to type; my
+    // first version did, and the poll timed out reporting `Received: "complete"` against
+    // `Expected: "completed"`, which reads like a broken write rather than a typo in the test.
+    await expect
+      .poll(async () => (await readCosting(visitId!))?.status, { timeout: 20_000 })
+      .toBe('complete')
+    await page.reload()
+
+    // WHAT THIS CAN AND CANNOT ASSERT, written out because two wrong versions of it came first and
+    // the second was the dangerous kind.
+    //
+    // Attempt 1 asserted the stepper was absent page-wide. It FAILED with the write confirmed
+    // `complete`: `/today` advances to the NEXT stop once one is closed out, and that stop
+    // legitimately renders its own stepper because the crew is about to work it. The app was right.
+    //
+    // Attempt 2 asserted the action bar had moved to a different visit id. It passed — and it still
+    // passed with `isEditable` hardcoded to `true`, which is the guard the test exists to protect. So
+    // it was vacuous in the same way the original conditional was, just less obviously. Verified by
+    // breaking the production code and watching it not fail, which is the only way to catch this.
+    //
+    // The reason is structural: `/today` renders ONLY `day.currentVisit`. A completed stop is never on
+    // screen as a controllable stop at all, so "the stepper is absent for a closed-out stop" has no
+    // observable surface on this page — the stop is gone, not un-steppered. The requirement is real
+    // and it is enforced by `isEditable` (page.tsx: status must be `scheduled` or `in_progress`), but
+    // it is a UNIT-level claim about that component, not an e2e-level one.
+    //
+    // So this test asserts what it genuinely can, and no more: that the completion RECORDED the count
+    // and moved on. `crew_size` in the column is the thing a vanished stepper is supposed to protect —
+    // an unauditable labor number is what TURF-020 was filed about.
+    const closed = await readCosting(visitId!)
+    expect(closed?.crewSize).toBe(chosen)
+    expect(closed?.status).toBe('complete')
+
+    // And the stop the crew is now looking at is a DIFFERENT one, so the recorded count is not sitting
+    // under a live stepper. Weak on its own — see attempt 2 above — but correct as a companion to the
+    // column assertions rather than as the whole test.
+    await expect
+      .poll(async () => page.getByTestId('visit-action-bar').getAttribute('data-visit-id'), {
+        timeout: 15_000,
+      })
+      .not.toBe(visitId)
   })
 })

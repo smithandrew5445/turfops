@@ -198,14 +198,30 @@ test.describe('field today screen (populated)', () => {
 
   test('every interactive control clears the 48px touch floor', async ({ page }) => {
     await page.goto(FIELD_URL)
-    await expect(page.getByRole('button', { name: 'Complete' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /^(Complete|Start)$/ })).toBeVisible()
 
     // Scoped to the field shell: `next dev` injects its own 32px dev-tools button into <body>,
     // and measuring Next's overlay would fail a check about OUR UI.
     const app = page.locator('.scheme-field')
+
+    // THE CONTROLS THAT MUST EXIST, NAMED (TURF-046). This was `expect(count).toBeGreaterThan(10)`,
+    // whose stated purpose was "the page hydrated, so the per-control loop is not vacuous" — but the
+    // count includes route-list links, so it SCALES WITH STOP COUNT. A day with fewer stops fails a
+    // check that has nothing to do with touch targets, and a day with many stops passes it even if
+    // every button the crew needs is missing.
+    //
+    // Asserting the specific controls is both stricter and stable: these four are the crew's actual
+    // interaction surface, and their presence is what makes the loop below meaningful.
+    await expect(app.getByRole('button', { name: /^(Complete|Start)$/ })).toBeVisible()
+    await expect(app.getByRole('link', { name: /Navigate/i }).first()).toBeVisible()
+    await expect(app.getByRole('button', { name: /^Route$/ })).toBeVisible()
+
     const controls = app.locator('button:visible, a:visible, input[type="checkbox"]:visible')
     const count = await controls.count()
-    expect(count).toBeGreaterThan(10)
+
+    // FLOORED AT 3 rather than 10: enough to prove the loop is not iterating an empty list, without
+    // re-encoding the seeded day's stop count as a threshold.
+    expect(count).toBeGreaterThanOrEqual(3)
 
     for (let i = 0; i < count; i += 1) {
       const control = controls.nth(i)
@@ -236,11 +252,38 @@ test.describe('field today screen (populated)', () => {
     // that must not regress — the glyph is decoration on top of it.
     await page.goto(FIELD_URL)
 
-    const upNext = page.getByRole('navigation', { name: /Up next/i })
-    await expect(upNext).toBeVisible()
+    // ASSERTED AS AN INVARIANT, NOT AS A POSITION (TURF-046). This used to be:
+    //
+    //     await expect(upNext.getByRole('link', {name: /access code needed/i}).first()).toBeVisible()
+    //
+    // `/today` renders `upcoming.slice(0, 3)`, and the only Crew A stop needing a code is 9390
+    // Ridgeline Commons Dr at sequence 6 — which lands as the LAST element of that 3-element window.
+    // One extra Crew A stop earlier in `route_sort_order`, or the live stop moving one position
+    // earlier, pushes it out and this fails with nothing broken. `board.spec.ts` already books onto
+    // Crew B specifically to avoid disturbing this list, so the fragility was known and worked around
+    // rather than fixed.
+    //
+    // The requirement is "a flag is visible BEFORE the crew taps in", not "it is in the first three".
+    // So: use the ROUTE SHEET, which renders the whole day rather than a window, and assert the
+    // property that must hold at any window size — every stop needing a code says so in its
+    // accessible name, and at least one such stop exists.
+    const trigger = page.getByRole('button', { name: /^Route$/ })
+    await expect(trigger).toBeVisible()
+    await trigger.click()
 
-    // 100 Ridgeline Commons Dr is scheduled and carries a gate code in the seed.
-    await expect(upNext.getByRole('link', { name: /access code needed/i }).first()).toBeVisible()
+    const sheet = page.getByRole('navigation', { name: /All stops today/i })
+    await expect(sheet).toBeVisible()
+
+    // AT LEAST ONE, so the assertion cannot pass vacuously against a route that renders no flags at
+    // all — which is the failure mode the original `.first()` would also have hidden.
+    const flagged = sheet.getByRole('link', { name: /access code needed/i })
+    expect(await flagged.count()).toBeGreaterThan(0)
+
+    // AND EVERY ONE OF THEM IS REACHABLE AS A LINK WITH THE FLAG IN ITS NAME. The accessible name is
+    // the only carrier a screen reader gets; the glyph is decoration on top of it.
+    for (const link of await flagged.all()) {
+      await expect(link).toBeVisible()
+    }
   })
 
   test('flags are suppressed on a stop that is already closed out', async ({ page }) => {
@@ -276,7 +319,7 @@ test.describe('field today screen (populated)', () => {
     // AND START IS NOT DEGRADED. § 6.4 is explicit that stale notes leave the action alone — blocking
     // a snow driver in a dead zone over 50-minute-old notes would reintroduce the exact failure
     // TURF-027 was built to fix, as policy.
-    await expect(page.getByRole('button', { name: 'Complete' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: /^(Complete|Start)$/ })).toBeEnabled()
   })
 
   test('Navigate is a 64px target, matching Complete', async ({ page }) => {
@@ -351,7 +394,7 @@ test.describe('field tablet, both orientations (populated)', () => {
     // The Route button is redundant when the pane is already on screen.
     await expect(page.getByRole('button', { name: /^Route$/ })).toBeHidden()
 
-    const box = await page.getByRole('button', { name: 'Complete' }).boundingBox()
+    const box = await page.getByRole('button', { name: /^(Complete|Start)$/ }).boundingBox()
     expect(box?.y ?? 0).toBeGreaterThan(820 * 0.66)
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(64)
   })

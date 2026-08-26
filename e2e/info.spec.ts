@@ -1,5 +1,7 @@
 import { expect, test } from './fixtures'
 
+import { infoCategoryRows } from '../src/db/seed/info'
+
 // THE INFORMATION SECTION, END TO END (Slice 3).
 //
 // What these assert that unit tests structurally cannot: that the two route trees over one dataset
@@ -99,7 +101,20 @@ test.describe('office binder', () => {
   }) => {
     await page.goto('/info/categories')
     await expect(page.getByRole('heading', { name: 'Categories', level: 1 })).toBeVisible()
-    await expect(page.getByText('1 article').first()).toBeVisible()
+
+    // A COUNT IS RENDERED PER CATEGORY, not specifically "1 article" (TURF-046). The literal was a
+    // fact about how the three seeded articles happen to be distributed across categories — publish a
+    // second article into any category and this failed, with the screen working perfectly.
+    //
+    // The requirement the test name states is "counts the articles in each, so retiring one is
+    // informed", so the claim is that a number is shown and reads correctly, singular or plural. The
+    // regex covers both, which also pins the pluralisation the old literal happened to assert.
+    const counts = page.getByText(/^\d+ articles?$/)
+    expect(await counts.count()).toBeGreaterThan(0)
+
+    // ONE PER SEEDED CATEGORY. `infoCategoryRows` is the table the screen renders from, so this fails
+    // if a category stops reporting its count — the actual regression worth catching.
+    expect(await counts.count()).toBe(infoCategoryRows.length)
   })
 })
 

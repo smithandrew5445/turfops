@@ -2,6 +2,7 @@ import postgres from 'postgres'
 import { expect, test } from './fixtures'
 
 import { E2E_PREFIX, e2eName } from './test-prefix'
+import { assignmentRows } from '../src/db/seed/equipment'
 
 // END-TO-END FOR THE ASSIGNMENT HISTORY (TURF-033): move a machine between crews through the real
 // form and see BOTH spans.
@@ -349,8 +350,10 @@ test.describe('office assignment history', () => {
     // also proves the tests themselves are balanced rather than relying on teardown to hide a leak.
     await cleanUp()
     expect(await countSpans()).toBe(0)
-    // The seeded ten: 10 spans across the fleet, which is the demo the owner presents from.
-    expect(await countAllSpans()).toBe(10)
+    // The seeded spans across the fleet, which is the demo the owner presents from. DERIVED from
+    // `assignmentRows` rather than the literal 10 (TURF-046): the number is a fact about the seed, so
+    // adding a span should update this rather than break a test that was never about the count.
+    expect(await countAllSpans()).toBe(assignmentRows.length)
   })
 })
 
