@@ -5,13 +5,15 @@ import type { db } from '@/db/client'
 import { crews } from '@/db/schema/crews'
 import { customers } from '@/db/schema/customers'
 import { crewEquipmentAssignments, equipment } from '@/db/schema/equipment'
+import { equipmentDailyLogs } from '@/db/schema/equipment-logs'
 import { infoArticleImages, infoArticles, infoCategories } from '@/db/schema/info'
 import { photos } from '@/db/schema/photos'
 import { properties } from '@/db/schema/properties'
 import { visitCrewAssists, visitStatusEvents, visits } from '@/db/schema/visits'
 import { assistRows, customerRows, photoRows, propertyRows, statusEventRows, visitRows } from '@/db/seed/data'
-import { assignmentRows, equipmentRows } from '@/db/seed/equipment'
+import { assignmentRows, equipmentDailyLogRows, equipmentRows } from '@/db/seed/equipment'
 import { infoArticleRows, infoCategoryRows } from '@/db/seed/info'
+import { infoImageRows } from '@/db/seed/info-image-data'
 
 import { PURGE_ORDER } from './seeded-ids'
 
@@ -85,39 +87,24 @@ export async function resetDemoDatabase(writer: Writer): Promise<ResetReport> {
     purged.push({ table: target.name, rows })
   }
 
-  // ARTICLE IMAGES: EVERY ROW IS A VISITOR'S, so this is a purge with no keep-list (TURF-049).
+  // ARTICLE IMAGES ARE NOW IN PURGE_ORDER (TURF-065), where they previously were not.
   //
-  // Deliberately NOT in `PURGE_ORDER`, and not a `purgeStrangers` call. That function's whole shape is
-  // "delete what is not in the seeded id list", and it REFUSES an empty list — correctly, because an
-  // empty list there means the seed module failed to load rather than that the table is legitimately
-  // seed-free. Passing one would either throw or, if that guard were ever relaxed, delete everything
-  // for the wrong reason.
+  // The blanket delete that used to live here was correct when written: the seed owned no images, so
+  // deleting all of them cost nothing, and it was the ONLY way to remove a visitor-uploaded image on
+  // a SEEDED article — that case cascades from nothing the purge removes. The code stated its own
+  // exit condition: "If the seed ever DOES own images, this must become a PURGE_ORDER entry instead."
   //
-  // Here deleting everything IS the correct behaviour, and the difference is that it is stated rather
-  // than emergent: the seed writes no article images, so any row present was added through the demo's
-  // own upload UI by a visitor. Saying that in a separate function keeps the dangerous input away from
-  // the function that must keep refusing it.
+  // TURF-049 seeded 2 binder images, so that condition is now met. The table is in PURGE_ORDER with
+  // its seeded ids, and a visitor's image on a seeded article is correctly purged while the seed's
+  // own images are kept and restored below. The blanket delete would now delete the seed's images on
+  // every reset, which was the defect this ticket fixed.
   //
-  // WHY THIS NOW EXISTS. `seeded-ids.ts` and its test both carried a note saying to revisit when the
-  // upload path shipped, naming the exact gap: an image attached to a SEEDED article survives a reset,
-  // because it does not cascade from anything the purge removes. That is no longer hypothetical — the
-  // upload path is this ticket, and testing it left four images on a seeded article that
-  // `db:reset-demo` reported cleaning while leaving them in place. Same shape as TURF-044's finding:
-  // the reset cannot fix what it does not know about.
-  //
-  // If the seed ever DOES own images, this must become a `PURGE_ORDER` entry instead. The test in
-  // `seeded-ids.test.ts` enforces that every table is in one list or explicitly exempt, so the
-  // exemption entry is where that decision stays visible.
-  // THE OBJECTS ARE NOT DELETED, and that is a stated limit rather than an oversight. This function
-  // takes a database writer and has no storage adapter — giving it one would mean the nightly cron
-  // route could delete R2 objects, which is a much larger blast radius for a convenience. So a reset
-  // leaves the image objects orphaned in the bucket: unreferenced, ~150KB each, and invisible.
-  // Acceptable because the demo bucket is small and the objects are regenerable, but it does mean
-  // storage grows slowly with demo traffic. Filed rather than hidden — see TURF-049's notes.
-  const purgedImages = await writer
-    .delete(infoArticleImages)
-    .returning({ id: infoArticleImages.id })
-  purged.push({ table: 'info_article_images', rows: purgedImages.length })
+  // THE OBJECTS ARE STILL NOT DELETED, and that limit is unchanged. This function takes a database
+  // writer and has no storage adapter — giving it one would mean the nightly cron route could delete
+  // R2 objects, which is a much larger blast radius for a convenience. So a reset leaves orphaned
+  // image objects in the bucket: unreferenced, ~80KB each, and invisible. Acceptable because the demo
+  // bucket is small and the objects are regenerable, but it does mean storage grows slowly with demo
+  // traffic. Filed rather than hidden — see TURF-049's notes.
 
   // Crew ids on a migrated database are the MIGRATION's random uuids, not the seed's derived ones
   // (see `upsertCrews` in src/db/seed/index.ts), so every crew-bearing row the restore writes has to
@@ -171,6 +158,27 @@ export async function resetDemoDatabase(writer: Writer): Promise<ResetReport> {
     // visitor edited, and the shop binder is now one of the most editable surfaces on the demo.
     { name: 'info_categories', table: infoCategories, rows: infoCategoryRows },
     { name: 'info_articles', table: infoArticles, rows: infoArticleRows },
+    // TURF-049 seeded 2 images onto "Stringing the weed eater". They are now in PURGE_ORDER with their
+    // seeded ids, so a visitor's image on a seeded article is correctly deleted while the seed's own
+    // images are kept. The restore puts them back if they were defaced (alt text overwritten, sort
+    // order changed) or somehow deleted outright.
+    { name: 'info_article_images', table: infoArticleImages, rows: infoImageRows },
+
+    /**
+     * Slice 4 (TURF-060). AFTER `equipment`, because the composite FK
+     * `(equipment_id, equipment_category) → equipment (id, category)` needs the machine to exist.
+     *
+     * PURGEABLE WITHOUT BEING RESTORABLE WAS THE BUG THIS CLOSES, and it is the same shape as the
+     * images one directly above: `seeded-ids.ts` lists this table in `PURGE_ORDER`, so a reset removes
+     * a stranger's reading correctly — but with no entry here, a seeded reading that a visitor edited
+     * or deleted stayed edited or deleted forever. On a table whose entire purpose is being a tax
+     * record, "the demo silently lost five days of mileage and never got them back" is the worst
+     * version of that.
+     *
+     * Found by checking this list against `PURGE_ORDER` after fixing the images, rather than by
+     * hitting it: the two lists have to agree, and nothing enforces that they do.
+     */
+    { name: 'equipment_daily_logs', table: equipmentDailyLogs, rows: equipmentDailyLogRows },
   ]
 
   for (const { name, table, rows, preserve } of restoreOrder) {

@@ -44,11 +44,25 @@ export const dynamic = 'force-dynamic'
 // screen: a working owner runs a route, and route-policy.ts allows office there deliberately.
 // Dead links removed per TURF-041: /schedule, /quotes, /invoices and /settings are unbuilt, so
 // four of nine nav items 404'd — a 44% failure rate on the most-clicked chrome.
+// THE INVERSE OF THAT AUDIT, found 2026-08-27 and worth naming because the first audit could not see
+// it. TURF-041 removed nav items pointing at routes that did not exist. `/equipment` was the opposite
+// case — a LIVE route, the whole of Slice 2 plus TURF-033's assignment history, with no inbound link
+// from anywhere in the app. Verified exhaustively: every `href` to `/equipment*` was inside the
+// equipment sub-tree itself, so the screens were reachable only by hand-typing a URL while the landing
+// page advertised "equipment tracking" as shipped.
+//
+// It survived because every e2e spec enters the slice with `page.goto('/equipment')` and only then
+// starts clicking, which proves intra-slice links and is blind to the entry point. Same mechanism that
+// left Slice 3's binder unreachable until a link was added to /today.
 const NAV = [
   { href: '/board', label: 'Board' },
   { href: '/properties', label: 'Properties' },
   { href: '/today', label: 'Today' },
   { href: '/customers', label: 'Customers' },
+  // Assets after the day and the book of business, before the reference material. Also the entry point
+  // for the odometer gap report (TURF-060), which is time-sensitive — a mileage reading nobody can
+  // recall is gone — so this link is what makes that report findable at all.
+  { href: '/equipment', label: 'Equipment' },
   { href: '/info', label: 'Info' },
 ] as const
 

@@ -206,11 +206,15 @@ describe('the seeded odometer readings stay honest', () => {
     }
   })
 
-  it('keeps the deliberate unlogged-miles gap, so the office report has something true to flag', () => {
-    // A chain where every start equals the previous end is a demo where the gap report is permanently
-    // clean — so it demonstrates nothing until a human makes a mistake on it. One real discontinuity
-    // is what makes that screen worth looking at. Asserted so a future "tidy up the seed" has to
-    // delete a test that explains why the gap is there.
+  it('keeps the deliberate unlogged-miles gap', () => {
+    // A chain where every start equals the previous end reads as generated. One real discrepancy is
+    // what makes it look like a log somebody actually kept. Asserted so a future "tidy up the seed"
+    // has to delete a test that explains why the gap is there.
+    //
+    // NOTE WHAT THIS DOES NOT CLAIM. The discrepancy is FORWARDS (112,131 -> 112,171), and the office
+    // gap report deliberately does not flag that direction — see `odometer-gaps.ts`. So this is
+    // realism in the seed, not coverage of the report's discontinuity rule, which
+    // `odometer-gaps.test.ts` covers directly without a database.
     const sorted = [...equipmentDailyLogRows].sort((a, b) => a.logDate.localeCompare(b.logDate))
     const discontinuities = sorted.filter((row, index) => {
       if (index === 0) return false

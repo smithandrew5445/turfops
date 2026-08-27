@@ -1,7 +1,7 @@
 # TURF-060: per-vehicle daily odometer log
 
 Slice: 4 — Manual trip and arrival logging
-Status: in progress — schema, migration and integration tests DONE (migration 0009); everything above the database remains
+Status: **done** — schema (migration 0009), Server Action, outbox extension, crew prompt, seeded readings, and the office gap report all shipped 2026-08-27
 Size: M
 
 ## NAMING DECISION — the table is `equipment_daily_logs`, not `vehicle_daily_logs`
@@ -140,13 +140,13 @@ Clean. All core Postgres. No btree_gist needed (day grain means the unique index
 - [x] Check constraints DO NOT reject: `start > yesterday.end` (soft warning only), future date (Zod only)
 - [x] Integration test: the composite FK rejects a log for `category = 'mower_zero_turn'`; the unique index makes a second insert an update
 - [x] Migration is transactional, and no seed data is inserted (table starts empty)
-- [ ] Crew screen shows the odometer banner after closing ANY stop, not only the last; banner is dismissible and does not block navigation
-- [ ] Prefill: start-of-day defaults to yesterday's end for the same truck
-- [ ] Form accepts start + end, or end only, or start only (all valid for partial logs); rejects submitting neither
-- [ ] The submission is queued in the offline outbox and replayed on reconnect, idempotently
-- [ ] Office gap report: "Trucks with no reading on [date]" lists equipment and flags `start < yesterday.end`
-- [ ] Derived crew: query joins to `crew_equipment_assignments` on date range and attributes miles to the crew who had the truck that day
-- [ ] Unit test: the derived-crew query handles the case where a truck has no assignment (Truck 2 in the seed) without failing
+- [x] Crew screen shows the odometer banner after closing ANY stop, not only the last; banner is dismissible and does not block navigation — `shouldShowOdometerPrompt`, and `e2e/odometer.spec.ts` asserts the action bar stays HIT-TESTABLE under the panel via `elementFromPoint`, not merely visible
+- [x] Prefill: start-of-day defaults to yesterday's end for the same truck — `< logDate` not `= yesterday`, so a crew that did not work Sunday prefills from Saturday
+- [x] Form accepts start + end, or end only, or start only (all valid for partial logs); rejects submitting neither
+- [x] The submission is queued in the offline outbox and replayed on reconnect, idempotently — required widening `OutboxEntry.visitId` to a discriminated `OutboxTarget`; see § Offline
+- [x] Office gap report: "Trucks with no reading on [date]" lists equipment and flags `start < yesterday.end` — `src/db/queries/odometer-gaps.ts` + `odometer-gap-panel.tsx`, mounted on `/equipment`. Defaults to YESTERDAY, not today: today's readings are legitimately incomplete until the crews park, and a report showing every truck as missing at 2pm trains the office to ignore it
+- [x] Derived crew: query joins to `crew_equipment_assignments` on date range and attributes miles to the crew who had the truck that day — both ends INCLUSIVE per the schema's own rule ("a machine handed over on the 14th worked the 14th for the new crew"). A `leftJoin`, so a machine with no assignment is still listed
+- [x] Unit test: the derived-crew query handles the case where a truck has no assignment (Truck 2 in the seed) without failing — and `e2e/odometer-gaps.spec.ts` asserts Truck 2 is PRESENT with "no crew assigned", because the failure that mattered was not a crash but a silent omission from a report whose whole purpose is naming what is missing
 
 ## Explicitly out of scope
 

@@ -476,11 +476,20 @@ export const assignmentRows: AssignmentRow[] = [
 // short one, and Sunday absent entirely because nobody worked. A perfectly even 50 miles a day would
 // read as generated the moment a trade-literate person looked at it.
 //
-// THE GAP IS DELIBERATE AND IT IS THE POINT. Between the 5-days-ago row and the 3-days-ago row, the
-// start does NOT match the previous end — 40 unlogged miles, someone moved the truck on a day nobody
-// recorded. That is what `today.start < yesterday.end`'s sibling condition looks like in real data,
-// and it gives the office gap report something true to flag rather than a screen that is always
-// clean until a human makes a mistake on it.
+// THE GAP IS DELIBERATE. Between the 5-days-ago row and the 3-days-ago row, the start does NOT match
+// the previous end — 112,131 to 112,171, so 40 unlogged miles: someone moved the truck on a day nobody
+// recorded, which is the single most common thing that happens to a paper mileage log.
+//
+// WHAT IT DOES AND DOES NOT DEMONSTRATE, corrected after building the gap report against it. The
+// discrepancy is FORWARDS, and the report deliberately does not flag that direction — unlogged miles
+// are ordinary and not something the office can act on beyond noticing. The report flags only a start
+// BELOW the previous end, which is physically impossible and therefore a transposed digit.
+//
+// So this seed exercises the report's `missing` case (Truck 2 and the skid steer have no readings at
+// all) and NOT its `discontinuity` case. That is the honest trade: seeding a backwards reading would
+// mean seeding a deliberate error into a tax record, and `odometer-gaps.test.ts` covers the
+// discontinuity rule directly with no database at all. Stated here so nobody concludes from a clean
+// report that the flag is broken.
 
 type EquipmentDailyLogRow = InferInsertModel<typeof equipmentDailyLogs>
 

@@ -2,14 +2,16 @@ import { accounts, users } from '@/db/schema/auth'
 import { customers } from '@/db/schema/customers'
 import { divisions } from '@/db/schema/divisions'
 import { crewEquipmentAssignments, equipment } from '@/db/schema/equipment'
+import { equipmentDailyLogs } from '@/db/schema/equipment-logs'
 import { infoArticleImages, infoArticles, infoCategories } from '@/db/schema/info'
 import { photos } from '@/db/schema/photos'
 import { properties } from '@/db/schema/properties'
 import { visitCrewAssists, visitStatusEvents, visits } from '@/db/schema/visits'
 import { credentialRows, divisionRows, userRows } from '@/db/seed/accounts'
 import { assistRows, customerRows, photoRows, propertyRows, statusEventRows, visitRows } from '@/db/seed/data'
-import { assignmentRows, equipmentRows } from '@/db/seed/equipment'
+import { assignmentRows, equipmentDailyLogRows, equipmentRows } from '@/db/seed/equipment'
 import { infoArticleRows, infoCategoryRows } from '@/db/seed/info'
+import { infoImageRows } from '@/db/seed/info-image-data'
 
 // WHICH ROWS THE SEED OWNS — the other half of the reset.
 //
@@ -48,10 +50,19 @@ export const SEEDED_IDS: Readonly<Record<string, readonly string[]>> = {
   crew_equipment_assignments: assignmentRows.map((row) => row.id).filter(isId),
   info_categories: infoCategoryRows.map((row) => row.id).filter(isId),
   info_articles: infoArticleRows.map((row) => row.id).filter(isId),
-  // The seed writes no article images — increment 1 ships the tables and no upload path. An empty
-  // seeded-id set means EVERY row here is a stranger's row, which is the correct reading: any image
-  // present was uploaded through the app, and on the demo that means a visitor uploaded it.
-  info_article_images: [],
+  // TURF-049 seeded 2 images onto the "Stringing the weed eater" article. Any OTHER image present
+  // was uploaded through the app, and on the demo that means a visitor uploaded it — so the keep-list
+  // is the two seeded ones, and everything else is a stranger's row.
+  info_article_images: infoImageRows.map((row) => row.id).filter(isId),
+  // TURF-060, and this entry replaces an exemption that said "seed owns none; table starts empty".
+  // That was true when the ticket was written and is no longer: the seed now writes 5 readings for
+  // Truck 1, ending YESTERDAY (src/db/seed/equipment.ts explains why it deliberately stops there).
+  //
+  // The consequence of leaving it exempt was the same shape as TURF-065 one table over. Nothing
+  // purged this table at all, so a reading written by an e2e run or by a demo visitor persisted
+  // FOREVER — permanent in a table whose whole purpose is being a tax record, and invisible because
+  // the reset reported nothing about it.
+  equipment_daily_logs: equipmentDailyLogRows.map((row) => row.id).filter(isId),
 }
 
 /** `InferInsertModel` makes `id` optional because the column defaults it; the seed always sets it,
@@ -72,6 +83,7 @@ export type PurgeTarget = {
     | typeof customers
     | typeof crewEquipmentAssignments
     | typeof equipment
+    | typeof equipmentDailyLogs
     | typeof infoArticleImages
     | typeof infoArticles
     | typeof infoCategories
@@ -109,17 +121,19 @@ export const PURGE_ORDER: readonly PurgeTarget[] = [
 
   // Slice 3, children before parents.
   //
-  // `info_article_images` is NOT here, and the reason is a real constraint rather than an oversight:
-  // `purgeStrangers` REFUSES an empty seeded-id list, because `not in ()` deletes every row. The seed
-  // writes no article images (increment 1 ships the tables with no upload path), so listing it would
-  // throw and take the whole reset with it. It is exempt in the test's `NOT_PURGEABLE` instead, and it
-  // cascades from `info_articles` anyway — a visitor's image on a visitor's article goes with it.
-  // The gap that leaves: an image on a SEEDED article survives. Revisit when the upload path ships.
-  //
   // `info_categories` is purgeable and `divisions` is not, which looks inconsistent and is not:
   // `division:write` has no Server Action call site, so no visitor can create a division. Slice 3
   // ships category authoring, so a visitor CAN create a category — and an invented category left on
   // the demo is a permanently wrong section heading in the shop binder.
+  { name: 'info_article_images', table: infoArticleImages, seededIds: SEEDED_IDS.info_article_images ?? [] },
   { name: 'info_articles', table: infoArticles, seededIds: SEEDED_IDS.info_articles ?? [] },
   { name: 'info_categories', table: infoCategories, seededIds: SEEDED_IDS.info_categories ?? [] },
+
+  // Slice 4 (TURF-060). BEFORE `equipment` would matter if equipment were purgeable — the FK is
+  // `restrict` precisely so a tax record survives its machine being retired — but `equipment` is not
+  // in this list, so ordering here is only about readability.
+  //
+  // Purged by seeded id like everything else: the 5 seeded readings stay, and a reading an e2e run or
+  // a visitor wrote is a stranger's row and goes. Without this the table was never purged at all.
+  { name: 'equipment_daily_logs', table: equipmentDailyLogs, seededIds: SEEDED_IDS.equipment_daily_logs ?? [] },
 ]

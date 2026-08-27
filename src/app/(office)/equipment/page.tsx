@@ -2,6 +2,7 @@ import { LockKeyhole, Wrench } from 'lucide-react'
 import type { Metadata } from 'next'
 
 import { EquipmentListFilters } from '@/components/office/equipment-list-filters'
+import { OdometerGapPanel } from '@/components/office/odometer-gap-panel'
 import {
   EquipmentListSummary,
   EquipmentListTable,
@@ -12,6 +13,7 @@ import { brand } from '@/config/brand'
 import { requirePermission } from '@/auth/guard'
 import { getEquipmentList, parseEquipmentListFilters } from '@/db/queries/equipment-list'
 import { getOpenAssignments } from '@/db/queries/crew-assignments'
+import { getOdometerGapReport } from '@/db/queries/odometer-gaps'
 
 // THE FLEET LIST (Slice 2, TURF-032) — the first screen in the app that reads the equipment
 // tables at all. Before this, `equipment` and `crew_equipment_assignments` were written once by
@@ -69,13 +71,21 @@ export default async function EquipmentPage({
 
   const viewer = { role: auth.data.role }
 
-  const [{ rows, counts, filters: applied }, openAssignments] = await Promise.all([
+  const [{ rows, counts, filters: applied }, openAssignments, odometerGaps] = await Promise.all([
     getEquipmentList(viewer, filters),
     // WHO HOLDS EACH MACHINE (TURF-033). One grouped statement for the whole list rather than a
     // lookup per row, and deliberately NOT joined into `getEquipmentList`: the open-row predicate
     // (`released_on is null`) is the same one the history screen reads, and keeping it in one query
     // module means the fleet list and the history cannot disagree about who has what.
     getOpenAssignments(viewer),
+    // YESTERDAY'S MILEAGE GAPS (TURF-060). Defaults to yesterday inside the query — today's readings
+    // are legitimately incomplete until the crews park, so a report defaulting to today would show
+    // every truck as missing at 2pm and train the office to ignore it.
+    //
+    // NOT FILTERED BY THE FLEET FILTERS ABOVE, deliberately. The gaps are a fixed question about all
+    // odometer-bearing machines, and narrowing them to whatever category the operator is browsing
+    // would silently hide a missing tax record behind an unrelated UI choice.
+    getOdometerGapReport(viewer),
   ])
 
   return (
@@ -91,6 +101,15 @@ export default async function EquipmentPage({
         <LinkButton href="/equipment/new" variant="accent" size="lg">
           Add a machine
         </LinkButton>
+      </div>
+
+      {/* ABOVE THE FILTERS, AND ABOVE THE TABLE (TURF-060). Mileage gaps are time-sensitive in a way
+          nothing else on this screen is — a reading nobody can recall is gone, while the fleet list is
+          equally true next week. Putting it below the table would mean it is seen only by someone who
+          scrolled past 16 machines, which on the day it matters is nobody.
+          It renders nothing when there are no odometer-bearing machines. */}
+      <div className="mt-5">
+        <OdometerGapPanel report={odometerGaps} />
       </div>
 
       {/* The filter bar renders from the filters the QUERY reported, not from the raw URL, so a
