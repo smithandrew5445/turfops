@@ -18,7 +18,23 @@ export type RouteAccess = 'allow' | 'redirect' | 'deny'
 // BEFORE the lazy db proxy opens a connection (see src/app/api/cron/reset-demo/route.ts). So
 // 'public' here means "the proxy does not shape its navigation", not "unauthenticated" — the
 // same distinction that already applies to '/api/auth', which Better Auth guards itself.
-const PUBLIC_PREFIXES = ['/sign-in', '/sign-out', '/api/auth', '/api/cron', '/calculator'] as const
+// '/api/admin' is here for EXACTLY the same reason as '/api/cron', and the reason is worth repeating
+// rather than cross-referencing: an operator calling `/api/admin/migrate` with `curl` and a bearer
+// token has no session cookie either, so the default-deny arm would 307 it to /sign-in and the
+// migration would silently never run while the deploy log looked fine. That is the failure mode this
+// endpoint was built to END, so shipping it behind a redirect would be a perfect circle.
+//
+// 'public' means "the proxy does not shape its navigation", NOT "unauthenticated". The handler
+// compares a shared secret in constant time and returns 404 — not 401 — before the lazy db proxy
+// opens a connection, so an unauthenticated caller cannot even learn the endpoint exists.
+const PUBLIC_PREFIXES = [
+  '/sign-in',
+  '/sign-out',
+  '/api/auth',
+  '/api/cron',
+  '/api/admin',
+  '/calculator',
+] as const
 
 /**
  * Public routes matched EXACTLY, with no prefix descent.

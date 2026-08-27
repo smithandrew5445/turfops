@@ -60,6 +60,19 @@ describe('isPublicPath', () => {
     }
   })
 
+  // THE SAME PROBLEM, FOR THE MIGRATE ENDPOINT. An operator running `/api/admin/migrate` with a
+  // bearer token has no session cookie either, so without the prefix the proxy would 307 it to
+  // /sign-in and the migration would silently never run while the deploy log looked clean.
+  //
+  // That is precisely the failure the endpoint exists to end — migration 0009 sat unapplied on the
+  // deployed database for four days — so shipping it behind a redirect would be a perfect circle.
+  it('lets an unauthenticated operator reach the migrate handler', () => {
+    expect(isPublicPath('/api/admin/migrate')).toBe(true)
+    for (const role of ['office', 'crew', 'customer'] as const) {
+      expect(routeAccessFor(role, '/api/admin/migrate')).toBe('allow')
+    }
+  })
+
   it('does not treat a lookalike prefix as public', () => {
     // '/sign-in-as-admin' must not inherit '/sign-in''s public status.
     expect(isPublicPath('/sign-in-as-admin')).toBe(false)
@@ -68,6 +81,11 @@ describe('isPublicPath', () => {
     // it must not inherit its exemption — the prefix match requires an exact segment boundary.
     expect(isPublicPath('/api/cronjobs')).toBe(false)
     expect(isPublicPath('/api/cron-admin')).toBe(false)
+    // '/api/admin' is newer still, and the stakes of a lookalike are higher: the real endpoint runs
+    // DDL. A route that merely LOOKS like it must not inherit the proxy exemption.
+    expect(isPublicPath('/api/administration')).toBe(false)
+    expect(isPublicPath('/api/admins')).toBe(false)
+    expect(isPublicPath('/api/admin-tools')).toBe(false)
   })
 
   // THE REGRESSION THAT MAKING '/' PUBLIC COULD CAUSE, pinned explicitly.

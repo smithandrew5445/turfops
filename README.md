@@ -62,6 +62,7 @@ There are **27 routable files under `src/app`** — 24 pages and 3 route handler
 | `/api/auth/[...all]` | Better Auth, which guards itself |
 | `/api/photos` | Multipart photo upload (TURF-022) |
 | `/api/cron/reset-demo` | The authenticated nightly demo reset (TURF-036) |
+| `/api/admin/migrate` | Authenticated, applies pending migrations. See "Applying migrations after a deploy" below |
 
 What is still missing is named in the roadmap rather than here: no weather adapter, no
 invoicing, no snow-event capture, and password reset is off (TURF-019).
@@ -70,24 +71,59 @@ invoicing, no snow-event capture, and password reset is off (TURF-019).
 is an unrelated app that owns that name. The project's alias is only visible from
 `npx vercel alias ls`; `npx vercel ls` prints protected deployment URLs that 302.
 
-### Deploying does NOT apply migrations
+### Applying migrations after a deploy
 
-**There is no automated migration step.** `build` is `next build`, and `vercel.json` carries only
-the demo-reset cron — so a deploy ships code that may expect a table the database does not have.
-This is not hypothetical: migration 0009 sat on `main` for four days while the deployed database had
-nine of ten applied, and every test passed the whole time (the integration suite replays migrations
-into a *scratch* database, so the schema was proven correct while being absent from the real one).
+**A deploy does not migrate by itself, deliberately** — but there is now one command that does it,
+and it works identically on Vercel and on a phase-2 VPS.
 
-So after merging anything under `drizzle/`:
+Why this matters, because it already bit: migration 0009 sat on `main` for four days while the
+deployed database had nine of ten applied. Every check was green and truthful the whole time — the
+unit suite never opens a database, the integration suite replays migrations into a *scratch*
+database (so the schema was proven correct while being absent from the real one), and
+`drizzle-kit check` only compares `schema.ts` to the files on disk. None of them asks *"has the
+deployed database had these applied?"*, because answering that needs a connection to the real
+database. It was found when a seed run failed on a missing table.
+
+**After merging anything under `drizzle/`:**
 
 ```bash
-DATABASE_URL=<the deployed database> npm run db:migrate
-DATABASE_URL=<the deployed database> npm run db:check-applied   # confirm, read-only
+curl -X POST https://<the-deployment>/api/admin/migrate \
+  -H "Authorization: Bearer $CRON_SECRET"
 ```
 
-`npm run db:check-applied` is the guard: it compares the files in `drizzle/` against what the
-database has actually applied and names any that are missing. It applies nothing — `db:migrate`
-stays a deliberate act.
+It replies with what it did — `{"status":"already-up-to-date"}` on most deploys, or
+`{"status":"migrated","applied":["0009_equipment_daily_logs.sql"]}` when there was work. Idempotent
+by the ledger, so calling it twice is safe and calling it on every deploy is the intended usage.
+
+An **authenticated route handler**, not a build step, per the portability budget's rule 3 — the same
+shape as `/api/cron/reset-demo`. One endpoint behind a Vercel deploy hook in phase 1 and behind
+`curl` in a VPS crontab in phase 2, with no platform primitive in between. It uses
+`drizzle-orm/postgres-js/migrator` rather than the drizzle-kit CLI because `drizzle-orm` is a
+production dependency and `drizzle-kit` is dev-only; the two write the identical sha256 ledger, which
+`integration/migrate-endpoint.test.ts` asserts hash for hash so they cannot drift apart.
+
+**The local equivalents**, for a database you have a connection string to:
+
+```bash
+DATABASE_URL=<the database> npm run db:migrate        # drizzle-kit, applies
+DATABASE_URL=<the database> npm run db:check-applied  # read-only, names what is missing
+```
+
+`db:check-applied` is the guard rather than the fix: it compares `drizzle/` against what the database
+has actually applied and names any that are missing, and it applies nothing.
+
+**One trap, recorded because it cost real time.** If you ever repair `drizzle.__drizzle_migrations`
+by hand, derive both the hash and `created_at` from the files — never retype them. The migrator
+selects by `max(created_at)`, so a row restored with the *previous* migration's timestamp makes the
+newest migration look unapplied, and the endpoint then tries to replay DDL that already exists. It
+fails loudly rather than corrupting anything, which is correct, but the error names a constraint
+rather than the real cause:
+
+```bash
+# hash and timestamp both derived, never typed
+shasum -a 256 drizzle/0009_*.sql
+python3 -c "import json;print([e['when'] for e in json.load(open('drizzle/meta/_journal.json'))['entries'] if e['tag']=='0009_equipment_daily_logs'][0])"
+```
 
 `/` is a real landing page as of TURF-024 — the problem statement, the demo credentials, and an
 honest status, because it is the first unauthenticated screen anyone sees. It is now declared
