@@ -66,7 +66,28 @@ There are **27 routable files under `src/app`** — 24 pages and 3 route handler
 What is still missing is named in the roadmap rather than here: no weather adapter, no
 invoicing, no snow-event capture, and password reset is off (TURF-019).
 
-**Nothing is deployed anywhere.** Everything above is verified locally against real Postgres.
+**The demo is deployed at `turfops-mu.vercel.app`** — note the `-mu`, because `turfops.vercel.app`
+is an unrelated app that owns that name. The project's alias is only visible from
+`npx vercel alias ls`; `npx vercel ls` prints protected deployment URLs that 302.
+
+### Deploying does NOT apply migrations
+
+**There is no automated migration step.** `build` is `next build`, and `vercel.json` carries only
+the demo-reset cron — so a deploy ships code that may expect a table the database does not have.
+This is not hypothetical: migration 0009 sat on `main` for four days while the deployed database had
+nine of ten applied, and every test passed the whole time (the integration suite replays migrations
+into a *scratch* database, so the schema was proven correct while being absent from the real one).
+
+So after merging anything under `drizzle/`:
+
+```bash
+DATABASE_URL=<the deployed database> npm run db:migrate
+DATABASE_URL=<the deployed database> npm run db:check-applied   # confirm, read-only
+```
+
+`npm run db:check-applied` is the guard: it compares the files in `drizzle/` against what the
+database has actually applied and names any that are missing. It applies nothing — `db:migrate`
+stays a deliberate act.
 
 `/` is a real landing page as of TURF-024 — the problem statement, the demo credentials, and an
 honest status, because it is the first unauthenticated screen anyone sees. It is now declared
@@ -355,6 +376,7 @@ Unit tests are colocated (`money.ts` beside `money.test.ts`). End-to-end tests l
 npm run db:up          # docker compose up -d db
 npm run db:generate    # drizzle-kit generate — new migration from schema changes
 npm run db:migrate     # drizzle-kit migrate — apply pending migrations
+npm run db:check-applied  # does DATABASE_URL actually have them all? read-only, applies nothing
 npm run db:seed        # load the demo dataset, idempotent — restores seeded rows, deletes nothing
 npm run db:reset-demo  # DESTRUCTIVE: deletes non-seeded rows, then restores the demo. Demo DB only
 npm run db:push        # drizzle-kit push — schema straight to DB, development only

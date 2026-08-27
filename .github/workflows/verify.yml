@@ -1,0 +1,47 @@
+name: verify
+
+# THE CHEAPEST CREDIBILITY GAP TO CLOSE (recorded in docs/session-handoff.md as an owner action).
+#
+# `npm run verify` already exists and is the only admissible evidence for a green tree — its raw tail
+# is what commit messages quote. Running it here means that claim is machine-checked on every push
+# rather than resting on whoever last ran it locally.
+#
+# WHAT THIS DELIBERATELY DOES NOT DO: run `test:db` or the Playwright suite. Both need a real
+# Postgres, and the integration harness derives its scratch connection from `DATABASE_URL` — which is
+# the LIVE demo database in this project's `.env`. Wiring a CI secret to it would point a suite that
+# creates and drops databases at the deployed one. A CI Postgres service is the right answer and is
+# its own ticket; this workflow covers typecheck, lint and the 1734-test unit suite, which is the part
+# that needs no database at all.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # `npm ci`, not `npm install`: it installs from the lockfile exactly and fails if the two have
+      # drifted, which is itself worth knowing about.
+      - run: npm ci
+
+      # DRIFT CHECK BEFORE ANYTHING ELSE, and this one is here because it was a real defect.
+      # Migration 0009 sat committed for four days while the deployed database had nine of ten
+      # applied — the integration suite replays every migration into a SCRATCH database, so the
+      # schema was proven correct while being absent from the database the app actually uses. No test
+      # could see that gap. `drizzle-kit check` at least catches the other half: a schema.ts that has
+      # drifted from the migrations on disk, which is what the landing page's "no schema drift" claim
+      # asserts to a reader.
+      - name: Check for schema drift between schema.ts and drizzle/
+        run: npx drizzle-kit check
+
+      - name: Verify — typecheck, lint, unit tests
+        run: npm run verify

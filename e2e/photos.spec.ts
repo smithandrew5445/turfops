@@ -390,7 +390,17 @@ test.describe('photo upload pipeline', () => {
       },
     )
 
-    expect(response.status).toBe(400)
+    // 422, NOT 400 (TURF-055). The request is well-formed HTTP with a valid multipart envelope and
+    // valid metadata — the syntax is fine and the CONTENT fails a semantic check, which is the
+    // definition of 422 Unprocessable Content. A 400 sends the author debugging their session
+    // instead of their file.
+    //
+    // THIS ASSERTION WAS STALE FOR FOUR DAYS. TURF-055 changed both upload routes to 422 and added
+    // `src/app/api/upload-status-parity.test.ts` to pin the mapping, but did not update this spec —
+    // so the unit suite asserted 422 while this asserted 400, and the e2e suite went red without
+    // anything being broken. The REJECTION never regressed: `photoCount()` below was always correct
+    // and no row was ever written. Only the number was wrong.
+    expect(response.status).toBe(422)
     expect(response.body.error?.code).toBe('PHOTO_NOT_AN_IMAGE')
     expect(await photoCount()).toBe(before)
   })
@@ -404,7 +414,9 @@ test.describe('photo upload pipeline', () => {
       { visitId },
       { name: 'clip.heic', mimeType: 'image/heic', buffer: mp4 },
     )
-    expect(response.status).toBe(400)
+    // 422 for the same reason as the renamed-script case above (TURF-055): well-formed request,
+    // content fails a semantic check.
+    expect(response.status).toBe(422)
     expect(response.body.error?.code).toBe('PHOTO_NOT_AN_IMAGE')
   })
 
@@ -440,6 +452,14 @@ test.describe('photo upload pipeline', () => {
 
   test('rejects a request with no file', async ({ request }) => {
     const response = await postUpload(request, { visitId }, null)
+    // 400, AND THE CONTRAST WITH THE 422 CASES ABOVE IS THE POINT. `PHOTO_EMPTY` reaches the 422
+    // branch when it comes back from `prepareImageForStorage` — a file that IS present and has zero
+    // bytes. NO FILE PART AT ALL never gets that far: it fails the route's own request validation
+    // first, which is a malformed request rather than unprocessable content, so 400 is right.
+    //
+    // Same error code, two statuses, because two different code paths produce it. Verified by running
+    // it rather than by reasoning from the constant — I assumed 422 here from the shared code and the
+    // test said otherwise.
     expect(response.status).toBe(400)
     expect(response.body.error?.code).toBe('PHOTO_EMPTY')
   })
