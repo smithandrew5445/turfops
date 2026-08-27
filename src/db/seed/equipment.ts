@@ -1,9 +1,12 @@
 import type { InferInsertModel } from 'drizzle-orm'
 
 import { crewEquipmentAssignments, equipment } from '@/db/schema/equipment'
+import { equipmentDailyLogs } from '@/db/schema/equipment-logs'
 import { dollarsToMicros, type Micros } from '@/lib/money'
 
 import { CREW_A, CREW_B, crewIdFor, DIVISION_LANDSCAPE, DIVISION_LAWNCARE, DIVISION_SNOW, USER_OFFICE } from './accounts'
+import { addDays } from './calendar'
+import { TODAY } from './data'
 import { seedId } from './ids'
 
 // Slice 2 seed — the equipment list, and a reassignment history that actually demonstrates the
@@ -443,4 +446,86 @@ export const assignmentRows: AssignmentRow[] = [
     reason: 'Sidewalk machine for the apartment accounts.',
     assignedByUserId: USER_OFFICE,
   },
+]
+
+// ---------------------------------------------------------------------------
+// Daily odometer readings (TURF-060)
+// ---------------------------------------------------------------------------
+
+// A SHORT RUN OF REAL READINGS FOR TRUCK 1, and every choice here is about not lying.
+//
+// THE TICKET ORIGINALLY SAID "NO SEED DATA", and its reasoning was sound: fabricating readings for
+// all 71 seeded visits would make the office gap report show kept records that do not exist, so the
+// owner looking at it on day 2 could not tell a bug from a real gap. That argument is respected
+// rather than overridden — what changed is the SHAPE, not the honesty:
+//
+//  1. ONE TRUCK, NOT THE FLEET. Truck 1 (`EQ_F250`) has an open Crew A assignment, so its readings
+//     derive to a crew. Truck 2 has NO open assignment — deliberately, a realistic backup truck —
+//     and giving it readings would invent the assignment history the ticket says not to invent.
+//     So Truck 2 stays empty, and the derived-crew query must handle it.
+//
+//  2. THE RUN STOPS BEFORE TODAY. The most recent row is YESTERDAY. This is the load-bearing part:
+//     today's row is absent, so the crew screen opens with a real prefill and an empty end field —
+//     the actual first-use state — and the office gap report honestly reports "no reading for Truck 1
+//     today", which is TRUE. Seeding today would make both screens demo a state that never occurs.
+//
+//  3. SIX DAYS, NOT SIX MONTHS. Enough for a prefill, a plausible weekly pattern, and one visible
+//     gap. Long enough to be a demo, short enough that nobody mistakes it for a tax record.
+//
+// THE NUMBERS ARE A WORKING WEEK, not a smooth ramp: 58 and 61 miles on full mowing days, 34 on a
+// short one, and Sunday absent entirely because nobody worked. A perfectly even 50 miles a day would
+// read as generated the moment a trade-literate person looked at it.
+//
+// THE GAP IS DELIBERATE AND IT IS THE POINT. Between the 5-days-ago row and the 3-days-ago row, the
+// start does NOT match the previous end — 40 unlogged miles, someone moved the truck on a day nobody
+// recorded. That is what `today.start < yesterday.end`'s sibling condition looks like in real data,
+// and it gives the office gap report something true to flag rather than a screen that is always
+// clean until a human makes a mistake on it.
+
+type EquipmentDailyLogRow = InferInsertModel<typeof equipmentDailyLogs>
+
+/** One reading, positioned relative to the day the seed runs. `TODAY` is clock-derived
+ *  (src/db/seed/data.ts), so these must be too — a hardcoded date would drift out of the route's
+ *  window the day after it was written. */
+function truckLog(input: {
+  daysAgo: number
+  startMiles: number
+  endMiles: number
+  note?: string
+}): EquipmentDailyLogRow {
+  const logDate = addDays(TODAY, -input.daysAgo)
+  return {
+    id: seedId('equipment-daily-log', `f250:${input.daysAgo}`),
+    equipmentId: EQ_F250,
+    // WRITTEN EXPLICITLY, because the composite FK `(equipment_id, equipment_category)` demands the
+    // pair and the CHECK only permits odometer-bearing categories. A seed that omitted it would fail
+    // at insert rather than silently.
+    equipmentCategory: 'truck',
+    logDate,
+    odometerStartMiles: input.startMiles,
+    odometerStartSource: 'manual',
+    odometerEndMiles: input.endMiles,
+    odometerEndSource: 'manual',
+    note: input.note ?? null,
+    // The office user, not a crew member: these stand in for readings transcribed from the paper log
+    // this feature replaces, which is who would have entered them.
+    recordedByUserId: USER_OFFICE,
+  }
+}
+
+export const equipmentDailyLogRows: EquipmentDailyLogRow[] = [
+  // Oldest first, so the mileage reads forward down the file the way a paper log does.
+  truckLog({ daysAgo: 6, startMiles: 112_012, endMiles: 112_070 }),
+  truckLog({ daysAgo: 5, startMiles: 112_070, endMiles: 112_131 }),
+  // THE GAP: 112,131 -> 112,171 is 40 miles nobody logged. Left in on purpose — see the note above.
+  truckLog({
+    daysAgo: 3,
+    startMiles: 112_171,
+    endMiles: 112_205,
+    note: 'Short day — rained off after the Ridgeway block.',
+  }),
+  truckLog({ daysAgo: 2, startMiles: 112_205, endMiles: 112_263 }),
+  // YESTERDAY, the last row. Today is deliberately absent: it is what the crew screen prefills from
+  // and what the gap report honestly reports as missing.
+  truckLog({ daysAgo: 1, startMiles: 112_263, endMiles: 112_340 }),
 ]

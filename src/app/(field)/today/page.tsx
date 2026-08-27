@@ -5,6 +5,7 @@ import { FieldCacheRegistrar } from '@/components/field/field-cache-registrar'
 import { LastVisitCard } from '@/components/field/last-visit-card'
 import { CrewSizeStepper } from '@/components/field/crew-size-stepper'
 import { NotePresets } from '@/components/field/note-presets'
+import { OdometerPrompt } from '@/components/field/odometer-prompt'
 import { OfflineBannerLive } from '@/components/field/offline-banner-live'
 import { RouteList } from '@/components/field/route-list'
 import { RouteSheet } from '@/components/field/route-sheet'
@@ -19,8 +20,10 @@ import { LinkButton } from '@/components/ui/button'
 import { requirePermission } from '@/auth/guard'
 import { getPinnedInfoPaths, hasVisibleInfoArticles } from '@/db/queries/info'
 import { slugsFromPinnedPaths } from '@/offline/pinned-slugs'
+import { getAssignedMachinesForCrew } from '@/db/queries/crew-equipment'
 import { getTodayForCrew } from '@/db/queries/visits'
 import { redirectTargetFor } from '@/lib/auth'
+import { businessLocalDate } from '@/lib/datetime'
 
 // TODAY — the crew screen (TURF-007).
 //
@@ -97,7 +100,7 @@ export default async function TodayPage() {
   // pictures; they cannot work one from an error page.
   // Both reads in parallel: the binder check is independent of the route, and serialising them would
   // add a round trip to the screen a crew opens fifteen times a day.
-  const [day, hasInfo, pinnedPaths] = await Promise.all([
+  const [day, hasInfo, pinnedPaths, machines] = await Promise.all([
     getTodayForCrew({ role: auth.data.role, scope: auth.data.scope }),
     hasVisibleInfoArticles({ role: auth.data.role }),
     // The binder articles the owner marked for a dead zone (Slice 3). Read here rather than on the
@@ -105,10 +108,33 @@ export default async function TodayPage() {
     // to happen before they lose it, and a crew who never opens the binder while online would
     // otherwise arrive at a dead zone with nothing cached.
     getPinnedInfoPaths({ role: auth.data.role }),
+    // The trucks this crew holds, for the odometer prompt (TURF-060). Its own query rather than the
+    // office fleet read: `equipment:read:list` carries `purchase_price_micros` and is crew-forbidden
+    // by a module-load invariant, so this one selects no money column at all. Returns [] for a crew
+    // with no open assignment, which is ordinary — a crew on foot, or a shared truck.
+    getAssignedMachinesForCrew({ role: auth.data.role, scope: auth.data.scope }),
   ])
 
   const upcoming = day.route.filter((stop) => stop.sequence > day.sequence)
   const current = day.currentVisit
+
+  // HOW MANY STOPS ARE CLOSED, which is what decides whether the odometer prompt is on screen.
+  // Derived from the route already on this page rather than counted by a second query.
+  //
+  // A SKIP COUNTS AS CLOSED. The truck drove to the address and back whether or not the work
+  // happened — a rained-off lawn is still deductible mileage — so counting only completions would
+  // hide the prompt on exactly the kind of day it matters most, a wet morning of skips.
+  const closedStopCount = day.route.filter(
+    (stop) => stop.status === 'complete' || stop.status === 'skipped',
+  ).length
+
+  // THE CREW'S BUSINESS DATE, FROM THE SCOPE — resolved on the SERVER by `requirePermission`, which
+  // is the same value `getTodayForCrew` filtered the route by. Read from here rather than computed
+  // in the browser: this date is part of the odometer row's identity (it is what
+  // `unique (equipment_id, log_date)` upserts on), so a tablet with a fast clock must not get to
+  // pick it. `kind: 'all'` is an office user running a route, who gets the server's own day.
+  const logDate =
+    auth.data.scope.kind === 'assigned_today' ? auth.data.scope.localDate : businessLocalDate()
 
   // Lookups so the action bar can summarise the draft into the completion's `crewNote` without
   // re-deriving labels a client component does not otherwise need (TURF-013).
@@ -263,6 +289,17 @@ export default async function TodayPage() {
               and "you're done" plus a non-empty outbox is how work still gets lost — so if anything
               is unsent, this says so before they park the truck and close the app. */}
           <UnsentWorkNotice />
+
+          {/* AND IT IS THE MOST LIKELY PLACE THE READING ACTUALLY GETS ENTERED (TURF-060) — the crew
+              has finished, the truck is parked, the dash is in front of them. Rendered in BOTH
+              branches rather than only here, because gating on "route empty" is the failure the
+              ticket names: a day dispatch extends at 3pm would never show it at all.
+              `closedStopCount` still guards it, so this never appears at 7am on an empty route. */}
+          <OdometerPrompt
+            machines={machines}
+            closedStopCount={closedStopCount}
+            logDate={logDate}
+          />
         </main>
       ) : (
         // ONE DRAFT PROVIDER around the stop's controls AND the action bar (TURF-013). The presets
@@ -373,6 +410,17 @@ export default async function TodayPage() {
             // be started — the exact thing the block exists to prevent. A missing prop must be a
             // type error, the same argument field-view-model.ts makes about the money fields.
             hold={current.hold}
+          />
+
+          {/* ABOVE THE ACTION BAR, and rendered here as well as in the empty branch so it survives a
+              route that dispatch extends at 3pm (TURF-060). It sits over the page rather than in the
+              scroll flow because the crew's attention at this moment is at the bottom of the screen
+              where Complete is — a prompt half a page up is one nobody scrolls to.
+              It never blocks Complete: this is a sibling of the action bar, not a step in it. */}
+          <OdometerPrompt
+            machines={machines}
+            closedStopCount={closedStopCount}
+            logDate={logDate}
           />
         </VisitDraftProvider>
       )}

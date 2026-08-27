@@ -194,7 +194,7 @@ export default function LandingPage() {
         </p>
 
         <dl className="mt-5 grid grid-cols-2 gap-5 sm:grid-cols-4">
-          <Stat value="1654" label="unit tests, 64 files" />
+          <Stat value="1734" label="unit tests, 66 files" />
           <Stat value="16" label="architecture decision records" />
           <Stat value="10" label="migrations, no schema drift" />
           <Stat value="71" label="seeded visits, idempotent" />
@@ -206,14 +206,15 @@ export default function LandingPage() {
             Auth, customer and property records with full create/edit screens, the office day board,
             equipment tracking, the crew route screen with offline support, photo uploads that
             resize and compress on the way in, and a durable offline write queue — a crew taps
-            Complete in a dead zone and the write survives a reload.
+            Complete in a dead zone and the write survives a reload. Crews log arrival and departure
+            times — the liability record on a snow push — and can correct them after the fact, plus
+            daily odometer readings per truck, which is the mileage deduction.
           </p>
           <p>
             <strong className="font-semibold text-ink">Not built:</strong> no recurring agreements
             yet (the schema carries nullable <code className="text-ink">agreement_id</code>, not
-            the UI), no invoicing or quotes, no crew-facing materials capture for snow jobs, no
-            arrival/departure logging, and no profitability dashboards — those need a season of data
-            to be anything but noise.
+            the UI), no invoicing or quotes, no crew-facing materials capture for snow jobs, and no
+            profitability dashboards — those need a season of data to be anything but noise.
           </p>
           <p>
             Not for sale, and not becoming a product: no multi-tenancy, no billing, no

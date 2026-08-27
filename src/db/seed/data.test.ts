@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
+import { addDays } from './calendar'
 import { TODAY, visitRows } from './data'
+import { equipmentDailyLogRows } from './equipment'
 
 // INVARIANTS THE SEED MUST HOLD ON EVERY DAY IT IS RUN, not just the day it was written.
 //
@@ -142,5 +144,84 @@ describe('the seeded day is shaped for the demo', () => {
       expect(visit.scheduledDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
       expect(Number.isNaN(Date.parse(visit.scheduledDate))).toBe(false)
     }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The seeded odometer readings (TURF-060)
+// ---------------------------------------------------------------------------
+
+describe('the seeded odometer readings stay honest', () => {
+  it('records nothing for TODAY, which is what makes both screens demo a real state', () => {
+    // THE LOAD-BEARING INVARIANT, and the reason the ticket originally said "no seed data" at all.
+    //
+    // With today absent, the crew prompt opens the way it actually opens on a real evening — a
+    // prefilled start from yesterday and an empty end — and the office gap report reports "no reading
+    // for Truck 1 today", which is TRUE. Seed a row for today and BOTH screens start demonstrating a
+    // state that never occurs in use, which is worse than having no demo data at all.
+    const todaysRows = equipmentDailyLogRows.filter((row) => row.logDate === TODAY)
+    expect(
+      todaysRows,
+      `The seed now writes an odometer reading for TODAY (${TODAY}). That makes the crew prompt open ` +
+        'already-filled and the office gap report show a kept record, so neither screen shows the ' +
+        'state a real evening produces. See the note in src/db/seed/equipment.ts.',
+    ).toHaveLength(0)
+  })
+
+  it('ends YESTERDAY, so there is something to prefill from', () => {
+    // The other half of the same rule: absent today, but present the day before, or the crew screen
+    // opens blank and the prefill — the whole justification for keeping a start column — is undemoed.
+    const dates = equipmentDailyLogRows.map((row) => row.logDate)
+    expect(dates).toContain(addDays(TODAY, -1))
+  })
+
+  it('leaves Truck 2 with no readings, because it has no open assignment', () => {
+    // Truck 2 (`EQ_F350`) is a realistic backup truck with no `crew_equipment_assignments` row. Giving
+    // it readings would invent the assignment history the ticket explicitly says not to invent, and it
+    // is the case the derived-crew query has to handle without failing.
+    const equipmentIds = new Set(equipmentDailyLogRows.map((row) => row.equipmentId))
+    expect(equipmentIds.size).toBe(1)
+  })
+
+  it('never runs the odometer backwards within a row', () => {
+    // Mirrors `equipment_daily_logs_end_not_before_start`. A seed that violated its own CHECK would
+    // fail every integration file at once, which reads like a harness problem rather than a data typo.
+    for (const row of equipmentDailyLogRows) {
+      const start = row.odometerStartMiles
+      const end = row.odometerEndMiles
+      if (start === null || start === undefined) continue
+      if (end === null || end === undefined) continue
+      expect(end, `${row.logDate} runs backwards: ${start} -> ${end}`).toBeGreaterThanOrEqual(start)
+    }
+  })
+
+  it('pairs every reading with its source, as the CHECK constraints require', () => {
+    // `equipment_daily_logs_start_paired` / `_end_paired`. A reading without its source cannot be
+    // audited once telematics writes to the same columns.
+    for (const row of equipmentDailyLogRows) {
+      expect((row.odometerStartMiles ?? null) === null).toBe(
+        (row.odometerStartSource ?? null) === null,
+      )
+      expect((row.odometerEndMiles ?? null) === null).toBe((row.odometerEndSource ?? null) === null)
+    }
+  })
+
+  it('keeps the deliberate unlogged-miles gap, so the office report has something true to flag', () => {
+    // A chain where every start equals the previous end is a demo where the gap report is permanently
+    // clean — so it demonstrates nothing until a human makes a mistake on it. One real discontinuity
+    // is what makes that screen worth looking at. Asserted so a future "tidy up the seed" has to
+    // delete a test that explains why the gap is there.
+    const sorted = [...equipmentDailyLogRows].sort((a, b) => a.logDate.localeCompare(b.logDate))
+    const discontinuities = sorted.filter((row, index) => {
+      if (index === 0) return false
+      const previousEnd = sorted[index - 1]?.odometerEndMiles ?? null
+      return previousEnd !== null && row.odometerStartMiles !== previousEnd
+    })
+
+    expect(
+      discontinuities.length,
+      'The seeded readings now form an unbroken chain, so the office gap report has no real ' +
+        'unlogged-miles case to surface. See src/db/seed/equipment.ts.',
+    ).toBeGreaterThan(0)
   })
 })

@@ -8,6 +8,7 @@ import { crews } from '@/db/schema/crews'
 import { customers } from '@/db/schema/customers'
 import { divisions } from '@/db/schema/divisions'
 import { crewEquipmentAssignments, equipment } from '@/db/schema/equipment'
+import { equipmentDailyLogs } from '@/db/schema/equipment-logs'
 import { infoArticleImages, infoArticles, infoCategories } from '@/db/schema/info'
 import { photos } from '@/db/schema/photos'
 import { properties } from '@/db/schema/properties'
@@ -22,7 +23,7 @@ import {
   statusEventRows,
   visitRows,
 } from './data'
-import { assignmentRows, equipmentRows } from './equipment'
+import { assignmentRows, equipmentDailyLogRows, equipmentRows } from './equipment'
 import { infoArticleRows, infoCategoryRows } from './info'
 import { infoImageRows } from './info-image-data'
 import { describeInfoImageObjectReport, uploadSeededInfoImageObjects } from './info-image-objects'
@@ -241,6 +242,13 @@ async function seed(writer: Pick<typeof db, 'insert'>): Promise<void> {
       crewEquipmentAssignments,
       withCrewIds(assignmentRows, crewIds, (row) => row.crew),
     ),
+  ])
+  // Slice 4 (TURF-060). AFTER equipment: the composite FK `(equipment_id, equipment_category)`
+  // references `equipment (id, category)`, so the machine has to exist first. Truck 1 only, ending
+  // YESTERDAY — see the long note in ./equipment.ts for why today is deliberately absent.
+  counts.push([
+    'equipment_daily_logs',
+    await upsert(writer, equipmentDailyLogs, equipmentDailyLogRows),
   ])
 
   // Slice 3. Categories before articles (FK is `restrict`), images after articles (FK cascades).

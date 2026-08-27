@@ -31,6 +31,9 @@ export type UseOutbox = {
   queuedCount: number
   blockedCount: number
   entryForVisit(visitId: string): OutboxEntry | null
+  /** The queued reading for one machine-day, if any (TURF-060). Keyed by `(equipmentId, logDate)`
+   *  because an odometer row has no visit — see `OutboxTarget`. */
+  entryForTrip(equipmentId: string, logDate: string): OutboxEntry | null
   flushNow(): void
 }
 
@@ -86,14 +89,19 @@ export function useOutbox(): UseOutbox {
 
   const flushNow = useCallback(() => void outbox.flush(), [outbox])
   const entryForVisit = useCallback((visitId: string) => outbox.entryForVisit(visitId), [outbox])
+  const entryForTrip = useCallback(
+    (equipmentId: string, logDate: string) => outbox.entryForTrip(equipmentId, logDate),
+    [outbox],
+  )
 
   return useMemo(
     () => ({
       queuedCount: snapshot.queuedCount,
       blockedCount: snapshot.blockedCount,
       entryForVisit,
+      entryForTrip,
       flushNow,
     }),
-    [snapshot.queuedCount, snapshot.blockedCount, entryForVisit, flushNow],
+    [snapshot.queuedCount, snapshot.blockedCount, entryForVisit, entryForTrip, flushNow],
   )
 }
