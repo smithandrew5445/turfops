@@ -1,7 +1,12 @@
 # TURF-058: `integration/object-storage.test.ts` fails with 409 on locked bucket
 
 Slice: Cross-cutting — test infrastructure
-Status: todo
+Status: **resolved environmentally, NOT fixed** — and the distinction is the point.
+`npm run test:db` is 88/88 green because `.env` now points `S3_BUCKET` at the UNLOCKED
+`turfops-demo-photos` rather than the locked `turfops-photos`. AC1 is unmet: the test still
+uploads-then-deletes and asserts success, so **it will fail again the day the bucket is repointed**
+— it neither targets an explicitly-unlocked bucket by design nor asserts the 409. Status corrected
+2026-08-27; do not read the green suite as this being done.
 Size: S
 Owner: `conduit` (storage adapter), `sentinel` (durability controls)
 

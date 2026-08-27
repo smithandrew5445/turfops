@@ -1,7 +1,9 @@
 # TURF-041: deploy the public demo — Vercel + Neon + R2, on accounts we own
 
 Slice: cross-cutting — deployment. This is the first time the app runs anywhere but a laptop.
-Status: **BLOCKED by TURF-051** — publishing demo credentials turns the binder image upload into a
+Status: **done** — the demo is deployed and returns 200 at `turfops-mu.vercel.app`. The blocker
+named below (TURF-051) is itself done, closed 2026-08-25. Status corrected 2026-08-27.
+<!-- Original blocker text, kept for the reasoning: BLOCKED by TURF-051 — publishing demo credentials turns the binder image upload into a
 public endpoint on a bucket whose lock rule prevents deletion for 120 days, and the article count is
 uncapped so the storage exposure is unbounded. Fix that first.
 Size: M

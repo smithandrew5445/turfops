@@ -1,6 +1,9 @@
 # TURF-065: reset-demo deletes the seeded binder images and never restores them
 
-**Status:** todo
+**Status:** **done** — 2026-08-27. `info_article_images` moved from the blanket delete into
+`PURGE_ORDER` with its seeded ids, and into the restore list, so a reset now reports
+`restored info_article_images  2 rows`. The regression case was verified explicitly: a NON-seeded
+image uploaded onto a seeded article is still purged.
 **Size:** XS
 **Filed:** 2026-08-27
 **Depends on:** None

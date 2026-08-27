@@ -1,7 +1,9 @@
 # TURF-059: crew-facing arrival/departure timestamp correction
 
 Slice: 4 — Manual trip and arrival logging
-Status: todo
+Status: **done** — shipped end to end 2026-08-26. `src/components/field/timestamp-correction.tsx`
+plus the `correctVisitTimestamps` action, with all four fields required together so the span
+re-validates against `visits_labor_hours_reconcile`. Status corrected 2026-08-27.
 Size: S
 
 ## Why

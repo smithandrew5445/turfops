@@ -1,7 +1,12 @@
 # TURF-018: The crew screen's "Property" link is a guaranteed dead end
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: **partial**, and both the old status and the 2026-08-21 amendment below are out of date.
+The dead Property button they describe as "still bounces" was DELETED in TURF-041 — see the
+comment at `src/app/(field)/today/page.tsx`. So resolution (B) was applied to the link, without
+being recorded as a decision. Still open: `property:read:for_assigned_visit` is granted to crew and
+consumed nowhere, so it remains decorative, and the (A)/(B) choice is unrecorded. Corrected
+2026-08-27.
 Size: M
 
 ## Why

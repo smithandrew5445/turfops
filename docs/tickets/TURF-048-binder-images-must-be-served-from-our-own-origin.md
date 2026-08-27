@@ -1,7 +1,12 @@
 # TURF-048: binder images must be served from our own origin, not by presigned URL
 
 Slice: 3 — a constraint on increment 3 (images), found before writing any of it
-Status: todo — **decide before the read component is written, not after**
+Status: **mostly done** — the same-origin unsigned route shipped at
+`src/app/(field)/today/info/img/[id]/route.ts`, authorized with `requirePermission`, and the render
+component takes no presigned URL. **The ADR is still unwritten**: the reasoning for diverging from
+the photo read path lives only in a route comment, and this ticket asked for it in
+`docs/decisions/`. Status corrected 2026-08-27 — the read component the old line said to decide
+*before* has been written, and the decision was in fact made.
 Size: M
 
 ## Why

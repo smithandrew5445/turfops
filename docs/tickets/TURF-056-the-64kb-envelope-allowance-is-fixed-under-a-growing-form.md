@@ -1,7 +1,12 @@
 # TURF-056: the 64KB envelope allowance is a fixed constant under a growing form
 
 Slice: cross-cutting — envelope arithmetic
-Status: todo
+Status: **partial** — a REAL multipart envelope is now measured at both endpoints
+(`api/photos/route.test.ts`, `api/info-images/route.test.ts`) and asserted against
+`MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES`. **Not met:** that envelope carries only the `file`
+part — no `visitId`, no 500-char `caption`, no `takenAt`, no `idempotencyKey` at maximum — and
+there is no <16KB threshold assertion. So the exact regression this ticket names, a NEW FORM FIELD
+pushing the envelope past 64KB, would still not fail a test. Status corrected 2026-08-27.
 Size: S
 
 ## Why

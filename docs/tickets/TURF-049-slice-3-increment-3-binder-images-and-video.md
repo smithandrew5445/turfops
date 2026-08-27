@@ -1,7 +1,11 @@
 # TURF-049: Slice 3 increment 3 — binder images, and video as a link
 
 Slice: 3 — increment 3
-Status: todo — scoped 2026-08-24, **blocked on the increment-scale decision in § The fork**
+Status: **partial** — NOT blocked. The increment-scale decision was made and the images shipped:
+the 1280px binder profile, `MAX_ARTICLE_IMAGES = 4`, migration 0008 for dimensions, required
+`altText`, two seeded rows, and the narrowed offline badge. **Outstanding:** video renders nowhere
+on `/today` (it exists only in the office authoring form), and the ADR recording the video
+rejection is unwritten. Status corrected 2026-08-27.
 Size: M (office-only images) or L (offline images)
 
 ## Scope

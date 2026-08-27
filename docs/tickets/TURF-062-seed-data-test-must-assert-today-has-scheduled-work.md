@@ -1,6 +1,9 @@
 # TURF-062: Seed data test must assert today has scheduled work
 
-**Status:** todo  
+**Status:** **done** — `src/db/seed/data.test.ts` asserts TODAY carries visits, both crews, and a
+mid-route shape. Status corrected 2026-08-27. NOTE the scope limit that TURF-064 later exposed:
+this checks the seed MODULE, so it passes while the DATABASE holds a previous day's orphans. That
+second failure is TURF-064, now also done.
 **Size:** XS  
 **Filed:** 2026-08-26  
 **Depends on:** None  

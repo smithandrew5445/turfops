@@ -1,7 +1,10 @@
 # TURF-055: `/api/photos` returns 400 while `/api/info-images` returns 422 for identical "not an image" error
 
 Slice: cross-cutting — status consistency
-Status: todo
+Status: **done** — both upload routes map `PHOTO_NOT_AN_IMAGE` to 422 and
+`src/app/api/upload-status-parity.test.ts` pins the mapping structurally. Status corrected
+2026-08-27. Note the e2e spec was NOT updated when this shipped, so `photos.spec.ts` asserted 400
+against a 422 for four days — fixed 2026-08-27.
 Size: XS
 
 ## Why

@@ -1,7 +1,10 @@
 # TURF-004: Job-costing fields on visits
 
 Slice: 1 — Property record + visit tracking
-Status: partial — columns and assists ship; crew_size missing, so labor_hours is unauditable (TURF-020)
+Status: **done** — closed by TURF-020 (2026-08-23). `crew_size` shipped and
+`visits_labor_hours_reconcile` now enforces the definition, which is the one gap the old status
+line named. Status corrected 2026-08-27 during a stale-status audit; the work landed four days
+earlier and nobody updated the line.
 Size: M
 
 ## Why
