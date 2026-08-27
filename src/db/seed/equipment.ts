@@ -504,7 +504,23 @@ function truckLog(input: {
 }): EquipmentDailyLogRow {
   const logDate = addDays(TODAY, -input.daysAgo)
   return {
-    id: seedId('equipment-daily-log', `f250:${input.daysAgo}`),
+    /**
+     * KEYED BY THE DATE, NOT BY `daysAgo` (corrected under TURF-064).
+     *
+     * It was `f250:${input.daysAgo}`, which is a STABLE id carrying a DRIFTING value — the worst of
+     * both worlds, and it broke the seed outright on the second run across a date boundary:
+     *
+     *   duplicate key value violates unique constraint "equipment_daily_logs_equipment_date_unique"
+     *
+     * Because `id` never changed, the upsert tried to MOVE row `f250:6` from the 21st to the 22nd,
+     * where row `f250:5` was already sitting. A unique index on `(equipment_id, log_date)` — the one
+     * that makes the crew's write idempotent — refused, and the whole seed transaction aborted.
+     *
+     * Keying by the date makes the id drift WITH the value it carries, so a new anchor writes new rows
+     * and the old ones become ordinary stale rows that `stale-ids.ts` can identify and remove. Same
+     * shape as the visit keys, which is the pattern this file should have followed from the start.
+     */
+    id: seedId('equipment-daily-log', `f250:${logDate}`),
     equipmentId: EQ_F250,
     // WRITTEN EXPLICITLY, because the composite FK `(equipment_id, equipment_category)` demands the
     // pair and the CHECK only permits odometer-bearing categories. A seed that omitted it would fail

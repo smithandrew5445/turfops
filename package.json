@@ -15,7 +15,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:check-applied": "tsx --env-file-if-exists=.env scripts/check-migrations-applied.ts",
-    "db:seed": "tsx --env-file-if-exists=.env src/db/seed/index.ts",
+    "db:seed": "tsx --env-file-if-exists=.env src/db/seed/run.ts",
     "db:reset-demo": "tsx --env-file-if-exists=.env src/db/destructive/reset-demo.ts",
     "db:backup": "tsx --env-file-if-exists=.env scripts/backup.ts",
     "db:restore-check": "tsx --env-file-if-exists=.env scripts/restore-check.ts",

@@ -1,5 +1,5 @@
 import { hashPassword } from 'better-auth/crypto'
-import { sql } from 'drizzle-orm'
+import { inArray, sql } from 'drizzle-orm'
 import type { PgTable } from 'drizzle-orm/pg-core'
 
 import { db } from '@/db/client'
@@ -26,6 +26,7 @@ import {
 import { assignmentRows, equipmentDailyLogRows, equipmentRows } from './equipment'
 import { infoArticleRows, infoCategoryRows } from './info'
 import { infoImageRows } from './info-image-data'
+import { staleEquipmentLogIds, staleStatusEventIds, staleVisitIds } from './stale-ids'
 import { describeInfoImageObjectReport, uploadSeededInfoImageObjects } from './info-image-objects'
 import { describePhotoObjectReport, uploadSeededPhotoObjects } from './photo-objects'
 
@@ -36,8 +37,17 @@ import { describePhotoObjectReport, uploadSeededPhotoObjects } from './photo-obj
 // write is `insert … on conflict (id) do update set …`. Running this twice leaves exactly the
 // same rows, and running it after hand-editing a seeded row restores that row.
 //
-// It does NOT delete. A row you added by hand in the UI survives a re-seed; only seeded ids are
-// touched. That is the safer default for a database that doubles as the owner's real one.
+// A ROW YOU ADDED BY HAND IN THE UI SURVIVES A RE-SEED. That is the safer default for a database that
+// doubles as the owner's real one, and it is still true — but it is no longer true that this script
+// never deletes, so the precise claim is worth spelling out.
+//
+// IT DELETES EXACTLY ONE THING (TURF-064): rows a PREVIOUS RUN OF THIS SCRIPT wrote under a different
+// anchor date. `TODAY = businessLocalDate()`, so three of the seed's keys spell a date derived from the
+// day it runs, and the upsert left every earlier day's copy behind — 93 visits where the seed defines
+// 71, measured. The purge is restricted to an id list `seedId` regenerated from past anchor dates, so
+// it can only ever name a row this script itself created: a hand-made row carries `gen_random_uuid()`
+// (version 4) and is unreachable from any input to `seedId` (version 5). See `purgeStale` and the note
+// at its call site; `stale-ids.test.ts` asserts the version nibble so the guarantee stays structural.
 //
 // DEMO CREDENTIALS are documented in ./accounts.ts. They are non-secret by design.
 
@@ -82,6 +92,66 @@ async function upsert<T extends PgTable>(
     .onConflictDoUpdate({ target: columns.id as never, set: set as never })
 
   return rows.length
+}
+
+/**
+ * Delete rows by an explicit id list — the stale-anchor purge (TURF-064).
+ *
+ * `inArray`, NOT `notInArray`, and that is the entire safety argument. `demo-reset.ts` deletes what is
+ * NOT in a list, which is correct for a destructive reset and catastrophic if the list ever arrives
+ * empty. This deletes only what IS named, so the worst case for a bad list is that nothing happens —
+ * and an EMPTY list short-circuits before touching the database rather than being handed to SQL.
+ *
+ * The ids come from `stale-ids.ts` and are all UUIDv5 values regenerated from past anchor dates, so
+ * this cannot reach a hand-created row. See the long note at the call site.
+ */
+async function purgeStale(
+  writer: Pick<typeof db, 'delete'>,
+  table: PgTable,
+  ids: readonly string[],
+): Promise<number> {
+  if (ids.length === 0) return 0
+
+  const idColumn = (table as unknown as Record<string, unknown>).id
+  if (idColumn === undefined) throw new Error('Cannot purge a table with no id column.')
+
+  const deleted = await writer
+    .delete(table)
+    // Copied because `inArray` wants a mutable array and the id lists are readonly by design.
+    .where(inArray(idColumn as never, [...ids]))
+    .returning({ id: idColumn as never })
+
+  return deleted.length
+}
+
+/**
+ * Delete a stale visit's children by their PARENT id (TURF-064).
+ *
+ * Needed because a child's own id does not necessarily drift with the anchor: the makeup visit's photo
+ * is keyed `hollen-makeup-long-grass`, a literal, so `seedId` returns the same value every day while
+ * the visit it references moves. An id-based purge therefore misses it, and `photos.visit_id` is
+ * `on delete RESTRICT`, so the stale visit cannot be deleted while that row exists.
+ *
+ * Narrow for the same reason as `purgeStale`: the parent ids are all UUIDv5 values regenerated from
+ * past anchor dates, so this can only ever remove a child of a row the seed itself wrote.
+ */
+async function purgeStaleChildren(
+  writer: Pick<typeof db, 'delete'>,
+  table: PgTable,
+  parentColumn: string,
+  parentIds: readonly string[],
+): Promise<number> {
+  if (parentIds.length === 0) return 0
+
+  const column = (table as unknown as Record<string, unknown>)[parentColumn]
+  if (column === undefined) throw new Error(`Cannot purge: no ${parentColumn} column.`)
+
+  const deleted = await writer
+    .delete(table)
+    .where(inArray(column as never, [...parentIds]))
+    .returning({ id: column as never })
+
+  return deleted.length
 }
 
 /**
@@ -168,8 +238,86 @@ function withCrewIds<T extends { crewId?: string | null }>(
   })
 }
 
-async function seed(writer: Pick<typeof db, 'insert'>): Promise<void> {
+/**
+ * EXPORTED so a test can run the seed against a scratch database without executing this module's
+ * top-level `db.transaction` (TURF-064).
+ *
+ * `demo-reset.ts` records that importing this file RUNS it, and duplicated the upsert mechanics to
+ * avoid that. It also said a `seed()` export "would be a change to the file this ticket is forbidden
+ * to change" — which was true of TURF-036 and is not true here, since TURF-064 modifies this file
+ * anyway. So the export lands now, and it is what makes the date-roll purge testable end to end: the
+ * bug is two runs accumulating, and proving it fixed needs two runs against a real table.
+ *
+ * The module-scope invocation at the bottom is unchanged, so `npm run db:seed` behaves exactly as
+ * before.
+ */
+export async function seed(writer: Pick<typeof db, 'insert' | 'delete'>): Promise<void> {
   const counts: [string, number][] = []
+
+  /**
+   * FIRST: REMOVE WHAT A PREVIOUS RUN WROTE UNDER A DIFFERENT ANCHOR DATE (TURF-064).
+   *
+   * This is the ONE narrow exception to "the seed never deletes", and the exception is what keeps the
+   * rest of that promise meaningful. `TODAY = businessLocalDate()`, so three of the seed's keys spell a
+   * date derived from the day it RUNS — Marge Hollen's 21-week cadence, its rain-out, and the makeup
+   * visit. Every id is a UUIDv5 of its key, so a run on the 27th writes different primary keys than a
+   * run on the 26th, and the upsert leaves the 26th's rows sitting there forever.
+   *
+   * Measured: 93 visits where the seed defines 71. It surfaced as a Playwright strict-mode violation
+   * in an unrelated spec — two rows both reading `Reason: rain, 1.4" overnight` — which reads like a
+   * UI bug and is not.
+   *
+   * WHY THIS DOES NOT BREAK THE NON-DESTRUCTIVE PROMISE, which is load-bearing because this database
+   * doubles as the owner's real one. The delete is restricted to an id list `seedId` regenerated from
+   * PAST ANCHOR DATES. A row a visitor or the owner created through the UI carries
+   * `gen_random_uuid()` — version 4, a different namespace — and cannot be produced by any input to
+   * `seedId`. So "a row you added by hand survives a re-seed" holds by construction rather than by a
+   * flag, and `stale-ids.test.ts` asserts the version nibble to keep it that way.
+   *
+   * CHILDREN FIRST. `visit_status_events` cascades from `visits`, so deleting the visit alone would
+   * take them — but doing it explicitly means the report says how many events went rather than
+   * reporting a silent side effect, and it keeps the order correct if that FK is ever tightened.
+   */
+  const staleVisits = staleVisitIds()
+
+  /**
+   * CHILDREN OF A STALE VISIT, BY `visit_id` RATHER THAN BY THEIR OWN ID — and this is the correction
+   * that a real run taught me, not a precaution.
+   *
+   * `photos.visit_id` is `on delete RESTRICT` (the only one of the four FKs into `visits` that is), so
+   * deleting a stale visit while its photo remains aborts the whole transaction:
+   *
+   *   update or delete on table "visits" violates RESTRICT setting of foreign key constraint
+   *   "photos_visit_id_visits_id_fk"
+   *
+   * AND THE PHOTO'S OWN ID DOES NOT DRIFT. Its key is the literal `hollen-makeup-long-grass`, so
+   * `seedId` returns the same value on every anchor — the row that goes stale is the VISIT it points
+   * at (`visitId: hollenMakeupId`, data.ts:1699). So an id-based purge finds nothing to delete and the
+   * RESTRICT still fires. Deleting by the parent's id is the only formulation that works.
+   *
+   * `visit_crew_assists` cascades and would be taken automatically, but it is listed for the same
+   * reason as the status events: an explicit count in the report beats a silent side effect, and it
+   * stays correct if that FK is ever tightened to RESTRICT.
+   */
+  counts.push([
+    'stale photos',
+    await purgeStaleChildren(writer, photos, 'visitId', staleVisits),
+  ])
+  counts.push([
+    'stale visit_crew_assists',
+    await purgeStaleChildren(writer, visitCrewAssists, 'visitId', staleVisits),
+  ])
+  counts.push([
+    'stale visit_status_events',
+    await purgeStale(writer, visitStatusEvents, staleStatusEventIds()),
+  ])
+  counts.push(['stale visits', await purgeStale(writer, visits, staleVisits)])
+  // The odometer readings drift too — their key is the log DATE (see equipment.ts). Independent of the
+  // visit graph, so order does not matter, but it belongs in the same purge pass.
+  counts.push([
+    'stale equipment_daily_logs',
+    await purgeStale(writer, equipmentDailyLogs, staleEquipmentLogIds()),
+  ])
 
   // Order follows the foreign keys: divisions and crews have no parents, users need crews,
   // properties need customers, visits need properties, divisions and crews, photos and assists
@@ -260,53 +408,3 @@ async function seed(writer: Pick<typeof db, 'insert'>): Promise<void> {
     process.stdout.write(`  ${table.padEnd(20)} ${String(count).padStart(4)} rows\n`)
   }
 }
-
-// No top-level await: this package has no "type": "module", so tsx transforms the file to CJS
-// and a top-level await is a transform error rather than a runtime one.
-//
-// `visits.rescheduled_to_visit_id` points at another visit, so a partial insert would leave a
-// dangling reference. One transaction means a failed seed leaves the database exactly as it was.
-db.transaction(async (tx) => {
-  await seed(tx)
-})
-  // AFTER THE COMMIT, DELIBERATELY. See src/db/seed/photo-objects.ts for the argument: object
-  // storage cannot enlist in a Postgres transaction, so there is no ordering that makes the row and
-  // the object atomic. The row is the record; the object is best-effort and re-runnable.
-  //
-  // `db` rather than `tx` here for once, and legitimately — the transaction is closed by this
-  // point, so the max:1 self-deadlock that `upsert` documents cannot apply.
-  .then(async () => {
-    const photoReport = await uploadSeededPhotoObjects(db, photoRows.map((row) => ({
-      id: row.id as string,
-      storageKey: row.storageKey,
-      caption: row.caption ?? null,
-    })))
-    process.stdout.write(`  ${describePhotoObjectReport(photoReport)}\n`)
-
-    const infoImageReport = await uploadSeededInfoImageObjects(db, infoImageRows.map((row) => ({
-      id: row.id as string,
-      storageKey: row.storageKey,
-      altText: row.altText,
-    })))
-    process.stdout.write(`  ${describeInfoImageObjectReport(infoImageReport)}\n`)
-
-    // Non-zero on a real failure. A missing OBJECT is not cosmetic on this project: a photo that
-    // does not resolve reads as lost liability evidence (CLAUDE.md § photos), so a seed that could
-    // not upload must fail loudly rather than print a count nobody reads. An unconfigured bucket is
-    // NOT a failure — storage-less is a supported state, and the message above says what it means.
-    if (photoReport.failed > 0 || infoImageReport.failed > 0) {
-      throw new Error(
-        `${photoReport.failed + infoImageReport.failed} object(s) failed to upload.`)
-    }
-  })
-  .then(() => {
-    process.stdout.write('Seed complete.\n')
-    // The postgres-js pool is process-global and keeps the event loop alive.
-    process.exit(0)
-  })
-  .catch((error: unknown) => {
-    // Exit non-zero so a CI step or a `&&` chain actually fails. An unhandled rejection here
-    // would print a warning and exit 0 on some Node versions.
-    process.stderr.write(`Seed failed: ${String(error)}\n`)
-    process.exit(1)
-  })

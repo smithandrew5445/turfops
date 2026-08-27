@@ -178,7 +178,13 @@ I tested a LAYER instead of the path the user takes. The binder images (tested t
 
 ### AWAITING ENFORCEMENT — tickets filed, not yet implemented
 
-17. **The seed's `TODAY` is clock-derived.** Cross a date boundary and today's route empties out; ~10 e2e tests then fail on missing data, not on code. `npm run db:seed` then `npm run db:reset-demo` — the second purges the accumulated routes (84 rows, once, this session). **TURF-062** will extend `src/db/seed/data.test.ts` to assert at least one visit exists on `TODAY`, so a date roll fails one fast unit test instead of ten slow e2e tests.
+17. ~~**The seed's `TODAY` is clock-derived.**~~ **RETIRED 2026-08-27 — now an enforced check, twice
+over.** The trap had two halves and both are closed. TURF-062 asserts `TODAY` carries a visit in
+`visitRows`, so a cadence drift fails one fast unit test. TURF-064 makes the seed SELF-CLEANING: it
+recomputes the ids a past anchor would have produced and removes them, so `db:seed` no longer needs a
+`db:reset-demo` chaser. `integration/stale-anchor-purge.test.ts` seeds twice across a simulated
+boundary and asserts the count — with the fix neutered it reports 93 visits against 71, the exact
+figure measured in production.
 
 18. **Signed URLs in HTML require unescaping BOTH `&amp;` (HTML) and `&` (RSC payload JSON escaping).** Naive extraction yields a URL with 1 query param instead of 6 and returns `400 InvalidArgument` — which looks exactly like a credential failure and is not. Check the param count (a valid signed URL has 6 `X-Amz-*` params) before believing a 400. **This trap caught me *after* being warned about it.** **TURF-063** will create an `extractSignedUrl(html)` helper with validation, so the double-unescape logic lives in one tested place. **TURF-061** (post-deploy smoke check) will use that helper, closing the gap where a bucket misconfiguration can go undetected.
 

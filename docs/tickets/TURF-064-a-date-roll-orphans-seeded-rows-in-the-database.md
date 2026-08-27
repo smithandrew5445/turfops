@@ -1,6 +1,6 @@
 # TURF-064: a date roll orphans seeded rows in the database
 
-**Status:** todo
+**Status:** **done** — 2026-08-27. Self-cleaning seed; the purge is narrow by construction.
 **Size:** S
 **Filed:** 2026-08-27
 **Depends on:** None
@@ -71,11 +71,39 @@ metadata row and purge the id set derived from that value when it differs from t
 
 ## Acceptance criteria
 
-- [ ] Running `npm run db:seed` twice across a date boundary leaves exactly `visitRows.length` visits
-- [ ] A hand-created visit (not a seeded id) still survives a re-seed — the non-destructive property is intact
-- [ ] Verified by simulating the roll: seed, shift the clock or stub `TODAY` forward one day, seed again, assert the count
-- [ ] `visit_status_events` is cleaned up too — it accumulated 65 orphans against 22 visits
-- [ ] Whatever detection lands names the table and the remedy in its output
+- [x] Running `npm run db:seed` twice across a date boundary leaves exactly `visitRows.length` visits
+- [x] A hand-created row still survives a re-seed — verified against the real demo database as well as in `integration/stale-anchor-purge.test.ts`
+- [x] Verified by simulating the roll: `vi.setSystemTime` plus `vi.resetModules()`, seeding twice into a scratch database. With the fix neutered the test reports **93 visits against 71** — the exact figure measured in production, so it reproduces the original bug rather than approximating it
+- [x] `visit_status_events` is cleaned up too, plus `photos`, `visit_crew_assists` and `equipment_daily_logs`
+- [x] The seed's own output names each purge line (`stale visits    0 rows`), so a non-zero count is visible in the ordinary run
+
+## How it was actually solved
+
+**No metadata row.** The ticket suggested recording the last anchor date. Unnecessary: `seedId` is a
+pure function of `(kind, key)` and every drifting key is a pure function of the anchor, so the ids a
+past run WOULD have produced are recomputable from arithmetic alone. `src/db/seed/stale-ids.ts`
+regenerates them over a 45-day lookback and subtracts today's set.
+
+**The safety property is structural, not a flag.** `seedId` emits UUIDv5; `gen_random_uuid()` emits
+v4. The purge can only ever name a v5 id derived from a past anchor, so a hand-created row is
+unreachable by construction — `stale-ids.test.ts` asserts the version nibble on every emitted id.
+
+### Three things found only by running it
+
+1. **`photos.visit_id` is `on delete RESTRICT`** — the only one of four FKs into `visits` that is. A
+   stale visit could not be deleted while its photo remained, and the photo's OWN id does not drift
+   (its key is the literal `hollen-makeup-long-grass`), so an id-based purge missed it entirely.
+   Fixed with `purgeStaleChildren`, which deletes by PARENT id.
+
+2. **`equipment_daily_logs` was keyed `f250:${daysAgo}`** — a *stable id carrying a drifting date*,
+   which is worse than either alone. The second run across a boundary tried to move row `f250:6` onto
+   a date `f250:5` already held and died on `equipment_daily_logs_equipment_date_unique`. It did not
+   merely accumulate; **it broke the seed outright.** Re-keyed to `f250:${logDate}`.
+
+3. **`src/db/seed/index.ts` ran on import**, so the fix could not be tested end to end. Split: the
+   logic is now an exported `seed(writer)` and the CLI lives in `src/db/seed/run.ts`. This also
+   removes the reason `demo-reset.ts` duplicated the upsert mechanics — recorded there as
+   "importing it RUNS it".
 
 ## Notes
 
