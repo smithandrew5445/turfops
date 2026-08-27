@@ -279,6 +279,33 @@ and watching the article return 503.
 
 ## Slice 4 — Manual trip and arrival logging
 
+### Status as of 2026-08-27: BUILT and deployed
+
+Both halves shipped and are live on the demo:
+
+- **Arrival / departure timestamps** — written by `completeVisit`, correctable after the fact by the
+  crew (TURF-059). `timestamp_source` carries `'manual' | 'geofence'` so a later automatic writer
+  fills the same columns.
+- **Per-vehicle daily odometer** (TURF-060) — `equipment_daily_logs` (migration 0009), a
+  `recordEquipmentLog` Server Action, a crew prompt on `/today` that appears once any stop is closed
+  and never gates anything, and an office gap report on `/equipment` naming the trucks with no
+  reading. `odometer_source` carries `'manual' | 'telematics'`.
+
+**Two things Slice 4 changed beyond its own scope**, recorded because they are load-bearing for
+later work:
+
+1. **The outbox now carries non-visit writes.** `OutboxEntry.visitId` became a discriminated
+   `OutboxTarget`, because an odometer row is keyed by `(equipment_id, log_date)` and has no visit.
+   Any future queued write that is not about a visit inherits that.
+2. **Crew gained two scoped equipment permissions** — `equipment:read:assigned` and
+   `equipment:write:daily_log`. `equipment:read:list` and `equipment:write` remain crew-forbidden by
+   the module-load invariant, because the fleet list carries `purchase_price_micros`.
+
+**Not built, deliberately:** the shop-return (third) odometer reading. Decorative, and a third field
+is what makes foremen abandon the first two.
+
+---
+
 **Decided: manual entry now; geofencing deferred to a later phase.**
 
 Crews enter these by hand:
