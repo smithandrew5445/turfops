@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  chainKeyOf,
   backoffMsForAttempt,
   classifySendOutcome,
   isResendable,
@@ -10,7 +11,11 @@ import {
   readyChainHeads,
   toSendRequest,
 } from './outbox-entry'
-import { createMemoryOutboxStore, type OutboxStore } from './outbox-store'
+import {
+  createMemoryOutboxStore,
+  upgradeLegacyRecord,
+  type OutboxStore,
+} from './outbox-store'
 import { createOutbox, type Outbox, type OutboxDeps } from './outbox'
 import type { SendOutcome, SendRequest } from './outbox-entry'
 
@@ -106,7 +111,7 @@ describe('enqueue', () => {
   it('persists the entry before any network attempt', async () => {
     const h = harness({ isOnline: false })
 
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'completeVisit', payload: completionPayload() })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'completeVisit', payload: completionPayload() })
 
     // Offline, so nothing was sent — but the write is already durable. This is the ticket's central
     // failure: a completion that lived only in React state and evaporated on force-close.
@@ -114,7 +119,7 @@ describe('enqueue', () => {
     const stored = await h.store.all()
     expect(stored).toHaveLength(1)
     expect(stored[0]?.state).toBe('pending')
-    expect(stored[0]?.visitId).toBe(VISIT_A)
+    expect(stored[0]?.target).toEqual({ kind: 'visit', visitId: VISIT_A })
   })
 
   it('sends workDate on every crew write, so a flush across midnight is not rejected', async () => {
@@ -122,7 +127,7 @@ describe('enqueue', () => {
     // local date is the 14th and the crew's own completion comes back VISIT_NOT_FOUND.
     const h = harness()
 
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'startVisit', payload: { arrivalAt: '2026-01-13T23:52:00Z' } })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'startVisit', payload: { arrivalAt: '2026-01-13T23:52:00Z' } })
     await h.advance(0)
 
     expect(h.sent).toHaveLength(1)
@@ -134,7 +139,7 @@ describe('enqueue', () => {
 
     for (const key of ['revenueMicros', 'materialsCostMicros', 'materialsBilledMicros']) {
       const result = await h.outbox.enqueue({
-        visitId: VISIT_A,
+        target: { kind: 'visit', visitId: VISIT_A },
         action: 'completeVisit',
         payload: completionPayload({ [key]: '120.00' }),
       })
@@ -155,7 +160,7 @@ describe('enqueue', () => {
     const h = harness()
 
     for (const action of ['cancelVisit', 'rescheduleVisit', 'createVisit']) {
-      const result = await h.outbox.enqueue({ visitId: VISIT_A, action, payload: {} })
+      const result = await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action, payload: {} })
       expect(result.ok).toBe(false)
       if (!result.ok) expect(result.error.code).toBe('OUTBOX_ACTION_NOT_QUEUEABLE')
     }
@@ -168,7 +173,7 @@ describe('enqueue', () => {
     const h = harness()
 
     const result = await h.outbox.enqueue({
-      visitId: VISIT_A,
+      target: { kind: 'visit', visitId: VISIT_A },
       action: 'skipVisit',
       payload: { reason: 'rain', idempotencyKey: 'caller-made-this-up' },
     })
@@ -183,7 +188,7 @@ describe('enqueue', () => {
     const h = harness({ isOnline: false })
     const payload = completionPayload()
 
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'completeVisit', payload })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'completeVisit', payload })
 
     h.setOnline(true)
     await h.advance(9 * 60 * 60 * 1000)
@@ -197,7 +202,7 @@ describe('enqueue', () => {
     const h = harness()
 
     await h.outbox.enqueue({
-      visitId: VISIT_A,
+      target: { kind: 'visit', visitId: VISIT_A },
       action: 'completeVisit',
       payload: completionPayload({ laborHours: '0' }),
     })
@@ -218,7 +223,7 @@ describe('idempotency key', () => {
       throw new Error('radio dead')
     })
 
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'startVisit', payload: { arrivalAt: '2026-01-13T23:52:00Z' } })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'startVisit', payload: { arrivalAt: '2026-01-13T23:52:00Z' } })
     await h.advance(0)
     await h.advance(2_000)
 
@@ -233,7 +238,7 @@ describe('idempotency key', () => {
     const store = createMemoryOutboxStore()
     const first = harness({ store, isOnline: false })
 
-    await first.outbox.enqueue({ visitId: VISIT_A, action: 'completeVisit', payload: completionPayload() })
+    await first.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'completeVisit', payload: completionPayload() })
     const keyBeforeReload = (await store.all())[0]?.idempotencyKey
     first.outbox.stop()
 
@@ -250,7 +255,7 @@ describe('idempotency key', () => {
     const h = harness()
     h.replies.push({ ok: true, data: { visitId: VISIT_A, wasAlreadyApplied: true } })
 
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'skipVisit', payload: { reason: 'rain' } })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'skipVisit', payload: { reason: 'rain' } })
     await h.advance(0)
 
     expect(await h.store.all()).toHaveLength(0)
@@ -266,7 +271,7 @@ describe('idempotency key', () => {
     })
     h.replies.push({ ok: true, data: { visitId: VISIT_A, wasAlreadyApplied: true } })
 
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'startVisit', payload: { arrivalAt: '2026-01-13T23:52:00Z' } })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'startVisit', payload: { arrivalAt: '2026-01-13T23:52:00Z' } })
     await h.advance(0)
     expect(await h.store.all()).toHaveLength(1)
 
@@ -314,7 +319,7 @@ describe('inflight recovery', () => {
 function interrupted(): OutboxEntry {
   return {
     id: 'entry-interrupted',
-    visitId: VISIT_A,
+    target: { kind: 'visit', visitId: VISIT_A },
     action: 'completeVisit',
     payload: completionPayload(),
     idempotencyKey: 'key-interrupted',
@@ -340,8 +345,8 @@ describe('per-visit ordering', () => {
     // as an illegal transition and permanently lost.
     const h = harness({ isOnline: false })
 
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'startVisit', payload: { arrivalAt: '2026-01-13T23:30:00Z' } })
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'completeVisit', payload: completionPayload() })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'startVisit', payload: { arrivalAt: '2026-01-13T23:30:00Z' } })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'completeVisit', payload: completionPayload() })
 
     h.setOnline(true)
     await h.outbox.flush()
@@ -354,8 +359,8 @@ describe('per-visit ordering', () => {
     // stop 4's completion forever.
     const h = harness({ isOnline: false })
 
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'completeVisit', payload: completionPayload() })
-    await h.outbox.enqueue({ visitId: VISIT_B, action: 'completeVisit', payload: completionPayload() })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'completeVisit', payload: completionPayload() })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_B }, action: 'completeVisit', payload: completionPayload() })
 
     h.replies.push({ ok: false, error: { code: 'VISIT_NOT_FOUND', message: 'gone' } })
 
@@ -363,18 +368,18 @@ describe('per-visit ordering', () => {
     await h.outbox.flush()
 
     const stored = await h.store.all()
-    const blocked = stored.find((entry) => entry.visitId === VISIT_A)
+    const blocked = stored.find((entry) => chainKeyOf(entry.target) === chainKeyOf({ kind: 'visit', visitId: VISIT_A }))
     expect(blocked?.state).toBe('blocked')
     // Visit B went through in the same pass.
-    expect(stored.some((entry) => entry.visitId === VISIT_B)).toBe(false)
+    expect(stored.some((entry) => chainKeyOf(entry.target) === chainKeyOf({ kind: 'visit', visitId: VISIT_B }))).toBe(false)
     expect(h.sent).toHaveLength(2)
   })
 
   it('does not let a backing-off entry on one visit stall another visit', async () => {
     const h = harness({ isOnline: false })
 
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'skipVisit', payload: { reason: 'rain' } })
-    await h.outbox.enqueue({ visitId: VISIT_B, action: 'skipVisit', payload: { reason: 'rain' } })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'skipVisit', payload: { reason: 'rain' } })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_B }, action: 'skipVisit', payload: { reason: 'rain' } })
 
     h.replies.push(() => {
       throw new Error('radio dead')
@@ -385,15 +390,15 @@ describe('per-visit ordering', () => {
 
     const stored = await h.store.all()
     expect(stored).toHaveLength(1)
-    expect(stored[0]?.visitId).toBe(VISIT_A)
+    expect(stored[0]?.target).toEqual({ kind: 'visit', visitId: VISIT_A })
     expect(stored[0]?.state).toBe('pending')
   })
 
   it('selects the oldest resendable entry per visit as that visit chain head', () => {
     const entries = [
-      chainEntry({ id: 'a2', visitId: VISIT_A, seq: 4 }),
-      chainEntry({ id: 'a1', visitId: VISIT_A, seq: 2 }),
-      chainEntry({ id: 'b1', visitId: VISIT_B, seq: 3 }),
+      chainEntry({ id: 'a2', target: { kind: 'visit', visitId: VISIT_A }, seq: 4 }),
+      chainEntry({ id: 'a1', target: { kind: 'visit', visitId: VISIT_A }, seq: 2 }),
+      chainEntry({ id: 'b1', target: { kind: 'visit', visitId: VISIT_B }, seq: 3 }),
     ]
 
     expect(readyChainHeads(entries, 0).map((entry) => entry.id)).toEqual(['a1', 'b1'])
@@ -401,8 +406,8 @@ describe('per-visit ordering', () => {
 
   it('skips a blocked head and does not treat it as a wall for its own visit', () => {
     const entries = [
-      chainEntry({ id: 'a1', visitId: VISIT_A, seq: 1, state: 'blocked' }),
-      chainEntry({ id: 'a2', visitId: VISIT_A, seq: 2 }),
+      chainEntry({ id: 'a1', target: { kind: 'visit', visitId: VISIT_A }, seq: 1, state: 'blocked' }),
+      chainEntry({ id: 'a2', target: { kind: 'visit', visitId: VISIT_A }, seq: 2 }),
     ]
 
     // The Complete gets its own request and its own message, which is more informative to the crew
@@ -411,9 +416,84 @@ describe('per-visit ordering', () => {
   })
 
   it('holds a pending entry until its backoff deadline', () => {
-    const entries = [chainEntry({ id: 'a1', visitId: VISIT_A, seq: 1, nextAttemptAt: 5_000 })]
+    const entries = [chainEntry({ id: 'a1', target: { kind: 'visit', visitId: VISIT_A }, seq: 1, nextAttemptAt: 5_000 })]
     expect(readyChainHeads(entries, 4_999)).toHaveLength(0)
     expect(readyChainHeads(entries, 5_000)).toHaveLength(1)
+  })
+
+  // -------------------------------------------------------------------------
+  // TURF-060: the odometer log, the first queued action with no visit
+  // -------------------------------------------------------------------------
+
+  it('gives every machine-day its own chain, so two trucks do not serialize', () => {
+    // THE REASON `target` IS A UNION RATHER THAN A NULLABLE `visitId`. With a null key both readings
+    // would collapse into ONE chain and only one head would be returned per pass — Truck 2's reading
+    // waiting on Truck 1's, for no reason, since the two rows are independent by construction.
+    const entries = [
+      chainEntry({
+        id: 'truck-1',
+        target: { kind: 'equipmentLog', equipmentId: 'eq-1', logDate: '2026-01-13' },
+        action: 'recordEquipmentLog',
+        seq: 1,
+      }),
+      chainEntry({
+        id: 'truck-2',
+        target: { kind: 'equipmentLog', equipmentId: 'eq-2', logDate: '2026-01-13' },
+        action: 'recordEquipmentLog',
+        seq: 2,
+      }),
+    ]
+
+    expect(readyChainHeads(entries, 0).map((entry) => entry.id)).toEqual(['truck-1', 'truck-2'])
+  })
+
+  it('separates the same truck on two dates — the crew closing out after midnight', () => {
+    // `logDate` is part of the chain key, not incidental. An overnight snow crew legitimately has
+    // yesterday's and today's machine-day open at once, and one must not stall the other.
+    const entries = [
+      chainEntry({
+        id: 'yesterday',
+        target: { kind: 'equipmentLog', equipmentId: 'eq-1', logDate: '2026-01-13' },
+        action: 'recordEquipmentLog',
+        seq: 1,
+      }),
+      chainEntry({
+        id: 'today',
+        target: { kind: 'equipmentLog', equipmentId: 'eq-1', logDate: '2026-01-14' },
+        action: 'recordEquipmentLog',
+        seq: 2,
+      }),
+    ]
+
+    expect(readyChainHeads(entries, 0)).toHaveLength(2)
+  })
+
+  it('never collides a visit id with an equipment id', () => {
+    // The key is prefixed by kind. Were it the bare id, a uuid reused across the two spaces would
+    // put a visit transition and an odometer reading in one FIFO chain.
+    expect(chainKeyOf({ kind: 'visit', visitId: VISIT_A })).not.toBe(
+      chainKeyOf({ kind: 'equipmentLog', equipmentId: VISIT_A, logDate: '2026-01-13' }),
+    )
+  })
+
+  it('keeps a blocked reading from stalling the truck beside it', () => {
+    const entries = [
+      chainEntry({
+        id: 'stuck',
+        target: { kind: 'equipmentLog', equipmentId: 'eq-1', logDate: '2026-01-13' },
+        action: 'recordEquipmentLog',
+        seq: 1,
+        state: 'blocked',
+      }),
+      chainEntry({
+        id: 'fine',
+        target: { kind: 'equipmentLog', equipmentId: 'eq-2', logDate: '2026-01-13' },
+        action: 'recordEquipmentLog',
+        seq: 2,
+      }),
+    ]
+
+    expect(readyChainHeads(entries, 0).map((entry) => entry.id)).toEqual(['fine'])
   })
 })
 
@@ -466,7 +546,7 @@ describe('blocked entries', () => {
     h.replies.push({ ok: false, error: { code: 'VISIT_NOT_FOUND', message: 'canceled office-side' } })
     const payload = completionPayload()
 
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'completeVisit', payload })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'completeVisit', payload })
     await h.advance(0)
 
     const stored = await h.store.all()
@@ -485,7 +565,7 @@ describe('blocked entries', () => {
     const h = harness()
     h.replies.push({ ok: false, error: { code: 'VALIDATION_FAILED', message: 'bad' } })
 
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'skipVisit', payload: { reason: 'rain' } })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'skipVisit', payload: { reason: 'rain' } })
     await h.advance(0)
     const sentAfterBlock = h.sent.length
 
@@ -503,7 +583,7 @@ describe('blocked entries', () => {
     })
     const payload = completionPayload()
 
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'completeVisit', payload })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'completeVisit', payload })
     await h.advance(0)
 
     const stored = await h.store.all()
@@ -527,7 +607,7 @@ describe('retry', () => {
       })
     }
 
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'skipVisit', payload: { reason: 'rain' } })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'skipVisit', payload: { reason: 'rain' } })
     await h.advance(0)
 
     for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt += 1) {
@@ -546,7 +626,7 @@ describe('retry', () => {
   it('does not burn an attempt while offline', async () => {
     const h = harness({ isOnline: false })
 
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'skipVisit', payload: { reason: 'rain' } })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'skipVisit', payload: { reason: 'rain' } })
     await h.outbox.flush()
     await h.outbox.flush()
 
@@ -559,7 +639,7 @@ describe('retry', () => {
   it('records how long an entry sat queued, for later clock-skew analysis', async () => {
     const h = harness({ isOnline: false })
     await h.outbox.enqueue({
-      visitId: VISIT_A,
+      target: { kind: 'visit', visitId: VISIT_A },
       action: 'completeVisit',
       payload: completionPayload(),
       tappedAt: '2026-01-13T23:52:00Z',
@@ -575,9 +655,9 @@ describe('retry', () => {
 
   it('arms exactly one wake-up, at the soonest deadline', () => {
     const entries = [
-      chainEntry({ id: 'a', visitId: VISIT_A, seq: 1, nextAttemptAt: 9_000 }),
-      chainEntry({ id: 'b', visitId: VISIT_B, seq: 2, nextAttemptAt: 3_000 }),
-      chainEntry({ id: 'c', visitId: VISIT_B, seq: 3, state: 'blocked', nextAttemptAt: 1 }),
+      chainEntry({ id: 'a', target: { kind: 'visit', visitId: VISIT_A }, seq: 1, nextAttemptAt: 9_000 }),
+      chainEntry({ id: 'b', target: { kind: 'visit', visitId: VISIT_B }, seq: 2, nextAttemptAt: 3_000 }),
+      chainEntry({ id: 'c', target: { kind: 'visit', visitId: VISIT_B }, seq: 3, state: 'blocked', nextAttemptAt: 1 }),
     ]
     expect(nextWakeAt(entries)).toBe(3_000)
   })
@@ -597,8 +677,8 @@ describe('subscription', () => {
     const depths: number[] = []
     h.outbox.subscribe((snapshot) => depths.push(snapshot.queuedCount))
 
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'skipVisit', payload: { reason: 'rain' } })
-    await h.outbox.enqueue({ visitId: VISIT_B, action: 'skipVisit', payload: { reason: 'rain' } })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'skipVisit', payload: { reason: 'rain' } })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_B }, action: 'skipVisit', payload: { reason: 'rain' } })
 
     expect(depths.at(-1)).toBe(2)
   })
@@ -609,15 +689,15 @@ describe('subscription', () => {
     const unsubscribe = h.outbox.subscribe(() => (calls += 1))
     unsubscribe()
 
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'skipVisit', payload: { reason: 'rain' } })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'skipVisit', payload: { reason: 'rain' } })
 
     expect(calls).toBe(0)
   })
 
   it('surfaces a blocked entry for a visit ahead of its pending ones', async () => {
     const h = harness({ isOnline: false })
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'startVisit', payload: { arrivalAt: '2026-01-13T23:30:00Z' } })
-    await h.outbox.enqueue({ visitId: VISIT_A, action: 'completeVisit', payload: completionPayload() })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'startVisit', payload: { arrivalAt: '2026-01-13T23:30:00Z' } })
+    await h.outbox.enqueue({ target: { kind: 'visit', visitId: VISIT_A }, action: 'completeVisit', payload: completionPayload() })
 
     h.replies.push({ ok: false, error: { code: 'VISIT_NOT_FOUND', message: 'gone' } })
     h.setOnline(true)
@@ -638,6 +718,8 @@ describe('toSendRequest', () => {
     const request = toSendRequest(interrupted())
 
     expect(request.input).toMatchObject({
+      // `visitId` on the WIRE, not `target`. The entry stores a target; `toSendRequest` flattens it
+      // into the field the Server Action's Zod schema expects.
       visitId: VISIT_A,
       idempotencyKey: 'key-interrupted',
       workDate: '2026-01-13',
@@ -649,6 +731,145 @@ describe('toSendRequest', () => {
     expect(backoffMsForAttempt(1)).toBe(2_000)
     expect(backoffMsForAttempt(MAX_ATTEMPTS)).toBe(1_800_000)
     expect(backoffMsForAttempt(99)).toBe(1_800_000)
+  })
+
+  it('sends an odometer reading with logDate from the TARGET, not the tap date (TURF-060)', () => {
+    // THE TRAP THIS PINS. A visit action carries `workDate` — the crew's local date at tap time,
+    // which solves the midnight problem. `recordEquipmentLog` carries `logDate`, the work day the
+    // reading BELONGS to, and it is part of the row's identity: it is what
+    // `unique (equipment_id, log_date)` upserts on.
+    //
+    // The two must not be conflated. Here the entry was tapped on the 13th (`crewLocalDate`) while
+    // the reading is for the 12th — a foreman entering yesterday's dash reading this morning. Taking
+    // the tap date would file it against the wrong day and leave the 12th looking unlogged.
+    const request = toSendRequest({
+      ...interrupted(),
+      target: { kind: 'equipmentLog', equipmentId: 'eq-1', logDate: '2026-01-12' },
+      action: 'recordEquipmentLog',
+      payload: { endMiles: 112_398 },
+    })
+
+    expect(request.action).toBe('recordEquipmentLog')
+    expect(request.input).toMatchObject({
+      equipmentId: 'eq-1',
+      logDate: '2026-01-12',
+      idempotencyKey: 'key-interrupted',
+      endMiles: 112_398,
+    })
+    // And NOT the visit fields: a `visitId` here would reach a Zod schema that has no such key.
+    expect(request.input.visitId).toBeUndefined()
+    expect(request.input.workDate).toBeUndefined()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// TURF-060: queueing a reading end to end
+// ---------------------------------------------------------------------------
+
+describe('the odometer log through the queue', () => {
+  const TRUCK = 'eq-f250'
+
+  it('queues a reading offline and sends it on reconnect', async () => {
+    const h = harness({ isOnline: false })
+
+    const result = await h.outbox.enqueue({
+      target: { kind: 'equipmentLog', equipmentId: TRUCK, logDate: '2026-01-13' },
+      action: 'recordEquipmentLog',
+      payload: { startMiles: 112_340, endMiles: 112_398 },
+    })
+
+    expect(result.ok).toBe(true)
+    expect(h.sent).toHaveLength(0)
+    // Durable before any attempt — the same guarantee a visit write gets. A dash reading entered at
+    // 6pm in a dead spot must survive the drive back.
+    expect(await h.store.all()).toHaveLength(1)
+
+    h.setOnline(true)
+    await h.advance(0)
+
+    expect(h.sent).toHaveLength(1)
+    expect(h.sent[0]?.action).toBe('recordEquipmentLog')
+    expect(h.sent[0]?.input).toMatchObject({ equipmentId: TRUCK, logDate: '2026-01-13' })
+    expect(await h.store.all()).toHaveLength(0)
+  })
+
+  it('refuses a payload carrying equipmentId or logDate — the outbox owns both', async () => {
+    // Both come from the TARGET. A payload copy could disagree with it, which would upsert a
+    // different row than the chain is keyed by — so a replay would write a SECOND reading instead of
+    // updating the first, defeating the unique index that makes this safe to queue at all.
+    const h = harness()
+
+    for (const key of ['equipmentId', 'logDate']) {
+      const result = await h.outbox.enqueue({
+        target: { kind: 'equipmentLog', equipmentId: TRUCK, logDate: '2026-01-13' },
+        action: 'recordEquipmentLog',
+        payload: { endMiles: 112_398, [key]: 'something-else' },
+      })
+
+      expect(result.ok).toBe(false)
+      if (result.ok) throw new Error('expected a refusal')
+      expect(result.error.code).toBe('OUTBOX_RESERVED_FIELD')
+    }
+
+    expect(await h.store.all()).toHaveLength(0)
+  })
+
+  it('treats a permanent equipment rejection as blocked rather than retrying it', async () => {
+    // A reading for a machine the crew does not hold will never succeed on a retry, and six attempts
+    // over 40 minutes on a tablet radio is the cost of guessing wrong.
+    const h = harness()
+    h.replies.push({
+      ok: false,
+      error: { code: 'EQUIPMENT_NOT_FOUND', message: 'That equipment could not be found.' },
+    })
+
+    await h.outbox.enqueue({
+      target: { kind: 'equipmentLog', equipmentId: TRUCK, logDate: '2026-01-13' },
+      action: 'recordEquipmentLog',
+      payload: { endMiles: 112_398 },
+    })
+    await h.advance(0)
+
+    const stored = await h.store.all()
+    expect(stored[0]?.state).toBe('blocked')
+    expect(stored[0]?.blockedReason).toBe('rejected')
+    expect(h.sent).toHaveLength(1)
+  })
+
+  it('finds the queued reading by machine and date, and only that one', async () => {
+    const h = harness({ isOnline: false })
+
+    await h.outbox.enqueue({
+      target: { kind: 'equipmentLog', equipmentId: TRUCK, logDate: '2026-01-13' },
+      action: 'recordEquipmentLog',
+      payload: { endMiles: 112_398 },
+    })
+
+    expect(h.outbox.entryForTrip(TRUCK, '2026-01-13')?.action).toBe('recordEquipmentLog')
+    // A different day and a different truck are different rows, so neither may match.
+    expect(h.outbox.entryForTrip(TRUCK, '2026-01-14')).toBeNull()
+    expect(h.outbox.entryForTrip('eq-f350', '2026-01-13')).toBeNull()
+    // And the visit lookup must not see it: the banner and the stop cards read different keys.
+    expect(h.outbox.entryForVisit(TRUCK)).toBeNull()
+  })
+
+  it('accepts a reading without a visit ever being involved', async () => {
+    // The whole point of the target union: a truck's miles are not a per-stop fact, and the crew
+    // recording them may have closed no stop at all on a plowing-only night.
+    const h = harness({ isOnline: false })
+
+    await h.outbox.enqueue({
+      target: { kind: 'equipmentLog', equipmentId: TRUCK, logDate: '2026-01-13' },
+      action: 'recordEquipmentLog',
+      payload: { endMiles: 112_398 },
+    })
+
+    const stored = await h.store.all()
+    expect(stored[0]?.target).toEqual({
+      kind: 'equipmentLog',
+      equipmentId: TRUCK,
+      logDate: '2026-01-13',
+    })
   })
 })
 
@@ -675,5 +896,60 @@ describe('memory store', () => {
     Object.assign(first, { state: 'blocked' })
 
     expect((await store.all())[0]?.state).toBe('inflight')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// TURF-060: entries written by the PRE-TURF-060 app
+// ---------------------------------------------------------------------------
+
+// WHY THIS IS TESTED AT ALL, given `fake-indexeddb` is deliberately not a dependency. The rest of the
+// IndexedDB read path is inspectable-by-reading; this function is the one piece whose failure mode is
+// a SILENTLY DISCARDED CREW WRITE. A tablet that force-closes during a deploy, or is simply offline
+// across one, holds entries in the old `visitId` shape — and dropping them would be data loss caused
+// by our own refactor, in the exact records (arrival and departure times) the outbox exists to keep.
+
+describe('legacy entry upgrade', () => {
+  const legacy = {
+    id: 'entry-old',
+    visitId: VISIT_A,
+    action: 'completeVisit',
+    payload: { arrivalAt: '2026-01-13T23:30:00Z' },
+    idempotencyKey: 'key-old',
+    tappedAt: '2026-01-13T23:52:00Z',
+    crewLocalDate: '2026-01-13',
+    attempts: 1,
+    lastError: null,
+    state: 'inflight',
+    blockedReason: null,
+    queuedDurationMs: null,
+    nextAttemptAt: null,
+    seq: 3,
+  }
+
+  it('converts a bare visitId into a visit target, keeping everything else', () => {
+    const upgraded = upgradeLegacyRecord(legacy) as Record<string, unknown>
+
+    expect(upgraded.target).toEqual({ kind: 'visit', visitId: VISIT_A })
+    // The idempotency key above all: it is what makes the replay create one row rather than two.
+    expect(upgraded.idempotencyKey).toBe('key-old')
+    expect(upgraded.seq).toBe(3)
+    expect(upgraded.state).toBe('inflight')
+    // And the old field is gone rather than left to disagree with the target.
+    expect('visitId' in upgraded).toBe(false)
+  })
+
+  it('leaves a current-shape entry untouched', () => {
+    const current = interrupted()
+    expect(upgradeLegacyRecord(current)).toBe(current)
+  })
+
+  it('does not invent a target for an entry that has neither', () => {
+    // Genuinely corrupt input still gets skipped by `isEntryRecord` — the upgrade must not manufacture
+    // a target and smuggle a malformed entry into the flush.
+    const { visitId, ...withoutVisit } = legacy
+    void visitId
+    const result = upgradeLegacyRecord(withoutVisit) as Record<string, unknown>
+    expect(result.target).toBeUndefined()
   })
 })

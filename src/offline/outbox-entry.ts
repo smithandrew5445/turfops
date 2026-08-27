@@ -11,19 +11,76 @@
 import type { AppError } from '@/lib/result'
 
 /**
- * The ONLY three actions the outbox will carry.
+ * The ONLY four actions the outbox will carry.
  *
- * Not a subset of the six Server Actions for tidiness — a boundary. `cancelVisit`,
+ * Not a subset of the Server Actions for tidiness — a boundary. `cancelVisit`,
  * `rescheduleVisit` and `createVisit` require `visit:write:schedule`, which a crew session does
  * not hold, so queueing one would produce a FORBIDDEN at flush time: a write the crew was told
  * was saved, discovered dead an hour later. Refusing at enqueue turns that into an immediate,
  * visible programming error.
+ *
+ * `recordEquipmentLog` (TURF-060) is the fourth, and the first that is NOT KEYED BY A VISIT — a
+ * truck's miles are not a per-stop fact. See `OutboxTarget` for what that cost.
  */
-export const QUEUEABLE_ACTIONS = ['startVisit', 'completeVisit', 'skipVisit'] as const
+export const QUEUEABLE_ACTIONS = [
+  'startVisit',
+  'completeVisit',
+  'skipVisit',
+  'recordEquipmentLog',
+] as const
 export type OutboxAction = (typeof QUEUEABLE_ACTIONS)[number]
 
 export function isQueueableAction(value: string): value is OutboxAction {
   return (QUEUEABLE_ACTIONS as readonly string[]).includes(value)
+}
+
+/**
+ * THE QUEUEABLE ACTIONS THAT MOVE A VISIT'S STATUS.
+ *
+ * A distinct type from `OutboxAction` because `recordEquipmentLog` has no visit status to move, and
+ * the visit-progress view model is a TOTAL MAP over this — `Record<VisitOutboxAction, VisitStatus>`.
+ * Widening that map to all four would have forced an entry for the odometer log, and there is no
+ * honest value for it: an odometer reading does not make a stop `complete`. Narrowing the type
+ * instead means the compiler enforces that only visit actions reach the stop-status logic.
+ */
+export const VISIT_QUEUEABLE_ACTIONS = ['startVisit', 'completeVisit', 'skipVisit'] as const
+export type VisitOutboxAction = (typeof VISIT_QUEUEABLE_ACTIONS)[number]
+
+export function isVisitQueueableAction(value: string): value is VisitOutboxAction {
+  return (VISIT_QUEUEABLE_ACTIONS as readonly string[]).includes(value)
+}
+
+/**
+ * WHAT AN ENTRY IS ABOUT — a visit, or a machine on a date.
+ *
+ * WHY THIS TYPE EXISTS RATHER THAN A NULLABLE `visitId`. Before TURF-060 every entry carried a
+ * `visitId: string`, and it was load-bearing in three places: the chain key in `readyChainHeads`,
+ * the `by_visit` IndexedDB index, and the field `toSendRequest` merges into every payload. An
+ * odometer row is keyed by `(equipment_id, log_date)` and has no visit at all.
+ *
+ * The tempting shortcut is `visitId: string | null` plus null checks. That is wrong here for a
+ * specific reason: `readyChainHeads` groups by visit to get FIFO ordering per visit, and every
+ * null-keyed entry would collapse into ONE group — so two trucks' readings would serialize behind
+ * each other, and a blocked reading for Truck 1 would stall Truck 2's. A discriminated target gives
+ * each machine-day its own chain, which is what the unique index already implies.
+ */
+export type OutboxTarget =
+  | { kind: 'visit'; visitId: string }
+  /** `logDate` is part of the key, not incidental: a crew closing out after midnight legitimately
+   *  has two open machine-days for the same truck, and they must not share a chain. */
+  | { kind: 'equipmentLog'; equipmentId: string; logDate: string }
+
+/**
+ * THE CHAIN KEY — what `readyChainHeads` groups by, and the ONLY thing ordering is defined within.
+ *
+ * Prefixed by kind so a uuid can never collide across the two spaces. Ordering matters WITHIN a key
+ * and nowhere else: visit transitions are sequential (a Complete overtaking its own Start is
+ * rejected as an illegal transition), while two different machine-days are genuinely independent.
+ */
+export function chainKeyOf(target: OutboxTarget): string {
+  return target.kind === 'visit'
+    ? `visit:${target.visitId}`
+    : `equipmentLog:${target.equipmentId}:${target.logDate}`
 }
 
 /**
@@ -63,7 +120,16 @@ export type OutboxEntry = {
   /** Local entry id. Distinct from `idempotencyKey`: one intent could in principle be re-queued
    *  as a new entry, and the key is what the server dedupes on, not this. */
   id: string
-  visitId: string
+  /**
+   * What this entry is about. Replaced the bare `visitId: string` in TURF-060, when the odometer log
+   * became the first queued action with no visit.
+   *
+   * A `visitId` getter is deliberately NOT provided for compatibility. Every read site was updated
+   * instead, because a getter returning `''` or `undefined` for an equipment entry would let a visit
+   * code path silently accept one — and the failure would land at flush time, on a tablet, as a
+   * write the crew was told was saved.
+   */
+  target: OutboxTarget
   action: OutboxAction
   /** The action's fields as the crew supplied them, MINUS visitId/idempotencyKey/workDate, which
    *  the outbox owns. Timestamps in here were captured at tap and are never rewritten. */
@@ -125,10 +191,18 @@ export function backoffMsForAttempt(attempts: number): number {
 // Outcome classification — three categories, not two
 // ---------------------------------------------------------------------------
 
-/** What a send can return. Mirrors `Result<VisitMutationResult>` narrowed to the fields the
- *  outbox reads: it must not depend on the whole action module to be testable. */
+/**
+ * What a send can return, narrowed to the fields the outbox actually reads — it must not depend on
+ * the whole action module to be testable.
+ *
+ * `wasAlreadyApplied` is OPTIONAL because the two families answer the replay question differently.
+ * A visit transition reports it from a `(visit_id, idempotency_key)` unique index. `recordEquipmentLog`
+ * has no such index: it is an UPSERT on `(equipment_id, log_date)`, so a replay legitimately updates
+ * the row and reports `wasUpdate` instead — which is not the same fact and must not be read as one.
+ * Either way the classifier treats a successful response as `applied`, so the outbox does not care.
+ */
 export type SendOutcome =
-  | { ok: true; data: { visitId: string; wasAlreadyApplied: boolean } }
+  | { ok: true; data: { wasAlreadyApplied?: boolean } & Record<string, unknown> }
   | { ok: false; error: AppError }
 
 export type SendDecision =
@@ -157,6 +231,14 @@ const PERMANENT_ERROR_CODES = new Set([
   'VISIT_SKIP_NOT_BILLABLE',
   'VISIT_SKIP_BILLABILITY_REQUIRED',
   'VISIT_INVALID_REFERENCE',
+  // TURF-060, the odometer log. All three mean "this write was never legal", so a retry burns
+  // battery and delays the moment the crew learns something is wrong:
+  //   EQUIPMENT_NOT_FOUND      — absent, soft-deleted, or not this crew's machine.
+  //   EQUIPMENT_HAS_NO_ODOMETER — a category the CHECK constraint refuses.
+  //   EQUIPMENT_NOT_IN_SERVICE  — sold or retired; nobody drove it.
+  'EQUIPMENT_NOT_FOUND',
+  'EQUIPMENT_HAS_NO_ODOMETER',
+  'EQUIPMENT_NOT_IN_SERVICE',
 ])
 
 /**
@@ -181,7 +263,7 @@ export function classifySendOutcome(outcome: SendOutcome): SendDecision {
     // `wasAlreadyApplied` is a SUCCESS, not a warning. It is the idempotency key doing its job
     // after a force-close or a lost response, and it must be removed silently — a crew shown
     // "already saved" reads it as an error and taps again.
-    return { kind: 'applied', wasAlreadyApplied: outcome.data.wasAlreadyApplied }
+    return { kind: 'applied', wasAlreadyApplied: outcome.data.wasAlreadyApplied ?? false }
   }
 
   const { code, message } = outcome.error
@@ -244,17 +326,18 @@ export function isResendable(entry: OutboxEntry, now: number): boolean {
  * informative to the crew than a silent stall, and costs one request.
  */
 export function readyChainHeads(entries: readonly OutboxEntry[], now: number): OutboxEntry[] {
-  const byVisit = new Map<string, OutboxEntry>()
+  const byChain = new Map<string, OutboxEntry>()
 
   for (const entry of entries) {
     if (!isResendable(entry, now)) continue
-    const current = byVisit.get(entry.visitId)
-    if (current === undefined || entry.seq < current.seq) byVisit.set(entry.visitId, entry)
+    const key = chainKeyOf(entry.target)
+    const current = byChain.get(key)
+    if (current === undefined || entry.seq < current.seq) byChain.set(key, entry)
   }
 
-  // Oldest tap first across visits, so a stop the crew left twenty minutes ago is not starved by
+  // Oldest tap first across chains, so a stop the crew left twenty minutes ago is not starved by
   // one they just finished.
-  return [...byVisit.values()].sort((a, b) => a.seq - b.seq)
+  return [...byChain.values()].sort((a, b) => a.seq - b.seq)
 }
 
 /**
@@ -271,21 +354,44 @@ export function nextWakeAt(entries: readonly OutboxEntry[]): number | null {
   return soonest
 }
 
-/** What the flusher hands the sender. `visitId`, `idempotencyKey` and `workDate` are merged over
- *  the stored payload here — one place, so no call site can forget `workDate`. */
+/** What the flusher hands the sender. The target's own fields, `idempotencyKey` and the date are
+ *  merged over the stored payload here — one place, so no call site can forget them. */
 export type SendRequest = {
   action: OutboxAction
   input: Record<string, unknown>
 }
 
+/**
+ * THE TWO ACTION FAMILIES TAKE DIFFERENT DATE FIELDS, and conflating them was the trap here.
+ *
+ * A visit action takes `workDate` — the crew's local date at TAP time, which `authorizeVisitRow`
+ * uses to solve the midnight problem (a snow push tapped at 11:52pm and flushed at 12:07am).
+ *
+ * `recordEquipmentLog` takes `logDate`, which is the WORK DAY THE READING BELONGS TO and part of
+ * the row's identity — it is what `unique (equipment_id, log_date)` dedupes on. It is read from the
+ * TARGET, not from `crewLocalDate`, and the difference is load-bearing: a reading for yesterday
+ * entered this morning must upsert yesterday's row, and taking the tap date would file it today.
+ */
 export function toSendRequest(entry: OutboxEntry): SendRequest {
+  if (entry.target.kind === 'visit') {
+    return {
+      action: entry.action,
+      input: {
+        ...entry.payload,
+        visitId: entry.target.visitId,
+        idempotencyKey: entry.idempotencyKey,
+        workDate: entry.crewLocalDate,
+      },
+    }
+  }
+
   return {
     action: entry.action,
     input: {
       ...entry.payload,
-      visitId: entry.visitId,
+      equipmentId: entry.target.equipmentId,
+      logDate: entry.target.logDate,
       idempotencyKey: entry.idempotencyKey,
-      workDate: entry.crewLocalDate,
     },
   }
 }

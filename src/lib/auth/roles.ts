@@ -75,6 +75,23 @@ export const PERMISSIONS = [
   'equipment:read:list',
   'equipment:write',
 
+  // TURF-060. The crew-scoped equipment surface this file's note above predicted: "there is no
+  // `:for_assigned_visit` read scope yet ... and it needs its own query with the price column absent
+  // from the select rather than a redaction pass over the office one." That is exactly what these
+  // two are, and why `equipment:read:list` stays crew-forbidden.
+  //
+  // `equipment:read:assigned` — the machines a crew currently holds, via the open
+  // `crew_equipment_assignments` row. Served by its own query that never SELECTs
+  // `purchase_price_micros`, so the acquisition fact cannot reach a tablet even by accident. The
+  // crew needs this only to LABEL the reading they are entering ("Truck 1 — F-250"): an odometer
+  // box with no truck on it is how a reading lands on the wrong machine.
+  'equipment:read:assigned',
+  // `equipment:write:daily_log` — write an odometer/hour-meter reading for a machine they hold.
+  // Deliberately NOT `equipment:write`, which is the fleet record: make/model/year/purchase price.
+  // A crew recording a dash reading must not be able to edit what the truck COST. Separate
+  // permissions because they are separate capabilities on the same table.
+  'equipment:write:daily_log',
+
   // The information section — shop processes and tutorials (Slice 3).
   //
   // `info:read` is the FIRST crew read permission that is not scoped to today's assigned work, and
@@ -103,6 +120,11 @@ const CREW_PERMISSIONS: readonly Permission[] = [
   'property:read:for_assigned_visit',
   'photo:write',
   'photo:read:for_assigned_visit',
+  // TURF-060: the odometer banner on /today. Read the machines this crew holds (no price column in
+  // the query) and write a daily reading for one. Both are narrower than their office counterparts,
+  // which remain forbidden below.
+  'equipment:read:assigned',
+  'equipment:write:daily_log',
   // Read the shop binder. Authoring is office-only — a crew member writing a shop procedure on a
   // phone in a truck is not a use case anyone asked for, and `info:write` in crew hands is a
   // stored-content write path onto every other crew's tablet.
@@ -171,6 +193,14 @@ export const CREW_FORBIDDEN_PERMISSIONS: readonly Permission[] = [
   // The fleet list carries every machine's purchase price, and the whole point of the record is
   // that the office maintains it. A crew tablet holding either of these is the same class of
   // leak as holding the book of business.
+  //
+  // TURF-060 NARROWED, IT DID NOT WEAKEN, THIS RULE. Crew now holds `equipment:read:assigned` and
+  // `equipment:write:daily_log`, which are absent from this list deliberately — they are the scoped
+  // pair, not these. The distinction is the whole point: `:read:assigned` is served by a query that
+  // never SELECTs `purchase_price_micros`, and `:write:daily_log` writes a dash reading rather than
+  // the fleet record. If a future change makes `:read:assigned` select the price column, this
+  // invariant will NOT catch it — `assertNoRestrictedFields` is what catches that, and the
+  // crew-scoped query is wired to it.
   'equipment:read:list',
   'equipment:write',
   'photo:read:all',

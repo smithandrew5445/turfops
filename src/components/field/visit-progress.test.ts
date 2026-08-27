@@ -22,7 +22,7 @@ const VISIT = 'a2b0f66c-0f4d-4e2b-9c22-2a9f2c1d4e55'
 function entry(overrides: Partial<OutboxEntry> = {}): OutboxEntry {
   return {
     id: 'entry-1',
-    visitId: VISIT,
+    target: { kind: 'visit', visitId: VISIT },
     action: 'completeVisit',
     payload: { arrivalAt: '2026-08-21T14:22:00Z', departureAt: '2026-08-21T15:04:00Z' },
     idempotencyKey: 'key-1',
@@ -65,6 +65,26 @@ describe('deriveVisitProgress — no outbox entry', () => {
     expect(deriveVisitProgress('complete', null).available).toEqual([])
     expect(deriveVisitProgress('skipped', null).available).toEqual([])
     expect(deriveVisitProgress('canceled', null).available).toEqual([])
+  })
+
+  it('ignores an odometer entry rather than moving the stop with it (TURF-060)', () => {
+    // The outbox carries `recordEquipmentLog` since TURF-060, and it has NO visit status: a dash
+    // reading must not make a stop read `complete`. Were this entry taken as a visit action, the
+    // optimistic lookup would be `undefined` and the stop would render with no status at all.
+    const progress = deriveVisitProgress(
+      'in_progress',
+      entry({
+        target: { kind: 'equipmentLog', equipmentId: 'eq-1', logDate: '2026-08-27' },
+        action: 'recordEquipmentLog',
+        payload: { endMiles: 112_398 },
+      }),
+    )
+
+    expect(progress.status).toBe('in_progress')
+    expect(progress.marker).toBe('none')
+    // And the crew keeps their action bar: an odometer reading in the queue must not close the stop
+    // they are standing at.
+    expect(progress.available).toEqual(['completeVisit', 'skipVisit'])
   })
 })
 

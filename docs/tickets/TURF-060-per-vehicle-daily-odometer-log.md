@@ -1,8 +1,29 @@
 # TURF-060: per-vehicle daily odometer log
 
 Slice: 4 — Manual trip and arrival logging
-Status: todo
+Status: in progress — schema, migration and integration tests DONE (migration 0009); everything above the database remains
 Size: M
+
+## NAMING DECISION — the table is `equipment_daily_logs`, not `vehicle_daily_logs`
+
+**Owner decision, 2026-08-26.** This ticket was written specifying `vehicle_daily_logs` and the
+implementation deliberately overrode it. The reason is in this ticket's own § The design and § Notes:
+the narrow name "would force a rename migration or an inaccurate name", and `equipment.ts:82-84`
+already commits that TURF-030's hour-meter readings are "the same shape as Slice 4 odometer readings".
+Trucks get odometer columns now; hour-metered equipment gets its columns on the SAME table later, with
+no rename on a table holding tax records.
+
+**What shipped, and what the prose below still calls by the old name:**
+
+| The ticket says | Reality |
+|---|---|
+| table `vehicle_daily_logs` | **`equipment_daily_logs`** |
+| `src/db/schema/vehicle-logs.ts` | **`src/db/schema/equipment-logs.ts`** |
+| migration `0010_vehicle_daily_logs.sql` | **`drizzle/0009_equipment_daily_logs.sql`** |
+| `equipment_category` typed `text` | **the `equipment_category` enum** — `text` made the composite FK unimplementable, breaking all six integration files (see the schema file's comment) |
+
+Read every `vehicle_daily_logs` below as `equipment_daily_logs`. The design is unchanged; only the
+name is.
 
 ## Why
 
@@ -24,9 +45,9 @@ Current practice is a paper log or a photo of the dash at the shop; ~10% of oper
 
 Also: `equipment.ts:82-84` already commits that TURF-030's hour-meter readings are "the same shape as Slice 4 odometer readings", so this table generalises to hour meters by relaxing one CHECK. Naming it `vehicle_daily_logs` and then discovering it needs `equipment_daily_logs` would force a rename migration or an inaccurate name. Use the general name from the start.
 
-### Table: `vehicle_daily_logs`
+### Table: `equipment_daily_logs` — DONE
 
-New file `src/db/schema/vehicle-logs.ts`.
+Shipped as `src/db/schema/equipment-logs.ts` (see the naming decision at the top of this file).
 
 **Columns:**
 - `id` uuid primary key
@@ -81,14 +102,22 @@ Why not gate it on "route empty": that would mean it never appears on a day disp
 
 Needs a 4th queueable action beside `startVisit` / `completeVisit` / `skipVisit`, and an `entryForTrip(crew, date)` lookup beside the per-visit one, because the outbox is keyed by `visitId` today. An odometer row is keyed by `(equipment_id, log_date)` — no visit.
 
-Extend `src/lib/offline/outbox.ts` or `src/lib/offline/queue.ts` (whichever owns the action list) to handle non-visit actions. The unique index on `(equipment_id, log_date)` makes the operation idempotent, so replays are safe.
+The offline code lives at **`src/offline/`**, not `src/lib/offline/` as first written. The action list is
+`QUEUEABLE_ACTIONS` in **`src/offline/outbox-entry.ts`** (the pure core); the storage is
+`outbox-store.ts`, the flusher `outbox.ts`, the sender `outbox-sender.ts`, the React surface
+`use-outbox.ts`.
 
-### Migration
+**`visitId` is load-bearing in that core, not incidental** — it is a required field on `OutboxEntry`, it
+is the chain key in `readyChainHeads`, and `toSendRequest` merges it into every payload. So this is a
+real widening of the entry type, not a new enum member. The unique index on `(equipment_id, log_date)`
+makes the operation idempotent, so replays are safe.
 
-**ONE migration** (`0010_vehicle_daily_logs.sql`):
+### Migration — DONE
+
+**ONE migration**, shipped as `drizzle/0009_equipment_daily_logs.sql`:
 1. `create type odometer_source as enum ('manual', 'telematics')`
 2. `alter table equipment add constraint equipment_id_category_unique unique (id, category)`
-3. `create table vehicle_daily_logs ( ... )` with all columns, FKs, and checks
+3. `create table equipment_daily_logs ( ... )` with all columns, FKs, and checks
 
 Transactional. Apply in that order — the composite FK to `equipment(id, category)` requires the unique constraint to exist first.
 
@@ -102,21 +131,21 @@ Clean. All core Postgres. No btree_gist needed (day grain means the unique index
 
 ## Acceptance criteria
 
-- [ ] Table `vehicle_daily_logs` created with all columns, FKs, and check constraints as specified
-- [ ] Enum `odometer_source` created with values `['manual', 'telematics']`
-- [ ] `equipment` table has `unique (id, category)` added, and the vehicle_daily_logs composite FK references it
-- [ ] Unique index on `(equipment_id, log_date)` makes the write idempotent; submitting the same day twice updates rather than duplicates
-- [ ] Index on `(log_date, equipment_id)` supports the gap report query
-- [ ] Check constraints reject: missing paired source, both readings absent, negative daily miles, readings outside 0..2M
-- [ ] Check constraints DO NOT reject: `start > yesterday.end` (soft warning only), future date (Zod only)
+- [x] Table `equipment_daily_logs` created with all columns, FKs, and check constraints as specified
+- [x] Enum `odometer_source` created with values `['manual', 'telematics']`
+- [x] `equipment` table has `unique (id, category)` added, and the `equipment_daily_logs` composite FK references it
+- [x] Unique index on `(equipment_id, log_date)` makes the write idempotent; submitting the same day twice updates rather than duplicates
+- [x] Index on `(log_date, equipment_id)` supports the gap report query
+- [x] Check constraints reject: missing paired source, both readings absent, negative daily miles, readings outside 0..2M
+- [x] Check constraints DO NOT reject: `start > yesterday.end` (soft warning only), future date (Zod only)
+- [x] Integration test: the composite FK rejects a log for `category = 'mower_zero_turn'`; the unique index makes a second insert an update
+- [x] Migration is transactional, and no seed data is inserted (table starts empty)
 - [ ] Crew screen shows the odometer banner after closing ANY stop, not only the last; banner is dismissible and does not block navigation
 - [ ] Prefill: start-of-day defaults to yesterday's end for the same truck
 - [ ] Form accepts start + end, or end only, or start only (all valid for partial logs); rejects submitting neither
 - [ ] The submission is queued in the offline outbox and replayed on reconnect, idempotently
 - [ ] Office gap report: "Trucks with no reading on [date]" lists equipment and flags `start < yesterday.end`
 - [ ] Derived crew: query joins to `crew_equipment_assignments` on date range and attributes miles to the crew who had the truck that day
-- [ ] Migration is transactional, and no seed data is inserted (table starts empty)
-- [ ] Integration test: the composite FK to `(id, category)` rejects inserting a log for `category = 'mower_zero_turn'`; the unique index makes the second insert with the same `(equipment_id, log_date)` an update, not a duplicate
 - [ ] Unit test: the derived-crew query handles the case where a truck has no assignment (Truck 2 in the seed) without failing
 
 ## Explicitly out of scope
@@ -143,7 +172,7 @@ The LOSS: an unrecorded one-day swap (Crew A grabs Crew B's truck because theirs
 
 TURF-030 is hour-meter readings for equipment (skid steers, generators, anything with an engine-hour meter instead of an odometer). The roadmap and `equipment.ts:82-84` already commit that it is "the same shape as Slice 4 odometer readings". 
 
-This ticket names the table `vehicle_daily_logs` not `odometer_logs`, and constrains `category in ('truck', 'skid_steer')` not `= 'truck'`, because both have daily mileage/hour logs. The columns `odometer_start_miles` stay named that way — hour meters get new columns `hour_meter_start` / `hour_meter_end` on the same table, or a renamed table if that proves cleaner. Either way, the TWO generalise better than THREE separate tables (trucks, skid steers, generators).
+The table is named `equipment_daily_logs` not `odometer_logs`, and constrains `category in ('truck', 'skid_steer')` not `= 'truck'`, because both have daily mileage/hour logs. The columns `odometer_start_miles` stay named that way — hour meters get new columns `hour_meter_start` / `hour_meter_end` on the same table, or a renamed table if that proves cleaner. Either way, the TWO generalise better than THREE separate tables (trucks, skid steers, generators).
 
 Flagged here so the TURF-030 implementer knows this table exists and is deliberately named to include them.
 

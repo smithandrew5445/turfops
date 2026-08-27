@@ -160,6 +160,11 @@ const CREW_ALLOWED: readonly Permission[] = [
   // Slice 3, and the first crew grant not scoped to today's assigned work: the shop binder is content,
   // not a dispatched row, so there is nothing to scope it by. `info:write` stays office-only.
   'info:read',
+  // TURF-060, the odometer banner. The scoped equipment pair — read the machines this crew holds
+  // (a query with no price column) and write a dash reading for one. `equipment:read:list` and
+  // `equipment:write` remain forbidden; that contrast is the reason these are named separately.
+  'equipment:read:assigned',
+  'equipment:write:daily_log',
 ]
 
 describe('authorizePermission — every permission, both roles, including denials', () => {

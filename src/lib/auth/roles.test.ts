@@ -70,6 +70,13 @@ const EXPECTED_CREW_GRANTS: readonly Permission[] = [
   // deliberately, because the shop binder is content rather than a dispatched row and there is
   // nothing to scope it by. `info:write` is on the forbidden list.
   'info:read',
+  // TURF-060, the odometer banner. The SCOPED equipment pair, and the point of this entry is the
+  // contrast with the two forbidden ones: `equipment:read:list` and `equipment:write` are on the
+  // forbidden list and stay there. `:read:assigned` is the machines this crew holds, served by a
+  // query that never SELECTs `purchase_price_micros`; `:write:daily_log` writes a dash reading, not
+  // the fleet record that says what the truck cost.
+  'equipment:read:assigned',
+  'equipment:write:daily_log',
 ]
 
 describe('permission matrix — every role against every permission', () => {

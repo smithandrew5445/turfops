@@ -144,7 +144,11 @@ export function VisitActionBar({
     try {
       // No visitId / idempotencyKey / workDate in the payload: the outbox owns all three and
       // refuses an entry carrying any of them.
-      await getOutbox().enqueue({ visitId, action, payload: buildPayload(action, tapAt, extra) })
+      await getOutbox().enqueue({
+        target: { kind: 'visit', visitId },
+        action,
+        payload: buildPayload(action, tapAt, extra),
+      })
     } finally {
       setCommitting(false)
     }

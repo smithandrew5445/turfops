@@ -13,7 +13,12 @@
 // Pure and total on purpose. Every branch below is a thing a crew sees at 4am in a truck, and each
 // one is asserted in visit-progress.test.ts without a browser, an IndexedDB, or a clock.
 
-import type { BlockedReason, OutboxAction, OutboxEntry } from '@/offline/outbox-entry'
+import {
+  isVisitQueueableAction,
+  type BlockedReason,
+  type OutboxEntry,
+  type VisitOutboxAction,
+} from '@/offline/outbox-entry'
 import type { VisitStatus } from '@/components/office/property-view-model'
 
 /**
@@ -40,13 +45,13 @@ export type VisitProgress = {
    * stop is closed out as far as the crew is concerned, and offering Complete again on a stop
    * whose completion is already durable is how a double-log happens.
    */
-  available: readonly OutboxAction[]
+  available: readonly VisitOutboxAction[]
   /** The message from the server, for a `rejected` stop. Never shown for the other two reasons. */
   lastError: string | null
 }
 
 /** The status a queued action MOVES the stop to, optimistically. */
-const OPTIMISTIC_STATUS: Record<OutboxAction, VisitStatus> = {
+const OPTIMISTIC_STATUS: Record<VisitOutboxAction, VisitStatus> = {
   startVisit: 'in_progress',
   completeVisit: 'complete',
   skipVisit: 'skipped',
@@ -55,7 +60,7 @@ const OPTIMISTIC_STATUS: Record<OutboxAction, VisitStatus> = {
 /** What the crew may do from a given server status. Mirrors the domain's transition table
  *  (src/domain/visits/status.ts) narrowed to the three actions a crew session can perform —
  *  `canceled` is office-only, so it is absent. */
-const ACTIONS_FROM_STATUS: Record<VisitStatus, readonly OutboxAction[]> = {
+const ACTIONS_FROM_STATUS: Record<VisitStatus, readonly VisitOutboxAction[]> = {
   scheduled: ['startVisit', 'skipVisit'],
   // in_progress -> skipped is legal as of 9a35d4f, and it has to be: a crew who taps Start and
   // then finds ice on the slope or a car across the drive needs a legal move at 3am.
@@ -75,7 +80,12 @@ export function deriveVisitProgress(
   serverStatus: VisitStatus,
   entry: OutboxEntry | null,
 ): VisitProgress {
-  if (entry === null) {
+  // A NON-VISIT ENTRY RENDERS AS NO ENTRY, and the guard is a type narrowing rather than a runtime
+  // curiosity. Since TURF-060 the outbox also carries `recordEquipmentLog`, which has no visit
+  // status to move — an odometer reading does not make a stop `complete`. `entryForVisit` only ever
+  // returns visit-targeted entries, so this branch is unreachable in practice; it exists so that
+  // remaining true is the compiler's job rather than a caller's discipline.
+  if (entry === null || !isVisitQueueableAction(entry.action)) {
     return {
       status: serverStatus,
       marker: 'none',

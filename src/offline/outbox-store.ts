@@ -103,8 +103,11 @@ export function createIndexedDbOutboxStore(): OutboxStore {
         const db = request.result
         if (!db.objectStoreNames.contains(OUTBOX_STORE_NAME)) {
           const store = db.createObjectStore(OUTBOX_STORE_NAME, { keyPath: 'id' })
-          // Per-visit chains are read by visit, and `seq` orders within one.
-          store.createIndex('by_visit', ['visitId', 'seq'])
+          // `by_seq` ONLY. The `by_visit` index on `['visitId', 'seq']` was dropped in TURF-060
+          // when `visitId` became `target` — a discriminated union, which IndexedDB cannot index on
+          // usefully, and nothing read that index anyway: `all()` reads by `by_seq` and the chain
+          // grouping happens in `readyChainHeads` over the whole queue. The queue is bounded by a
+          // day's route (tens of entries), so there is nothing to gain from indexing the chain key.
           store.createIndex('by_seq', 'seq')
         }
       }
@@ -153,7 +156,12 @@ export function createIndexedDbOutboxStore(): OutboxStore {
 
   async function all(): Promise<OutboxEntry[]> {
     const records = await transact<unknown[]>('readonly', (store) => store.index('by_seq').getAll())
-    return records.filter(isEntryRecord).sort((a, b) => a.seq - b.seq)
+    return records
+      // Upgraded BEFORE validation, so a pre-TURF-060 entry is repaired rather than skipped. A
+      // skipped entry is a crew write silently thrown away.
+      .map(upgradeLegacyRecord)
+      .filter(isEntryRecord)
+      .sort((a, b) => a.seq - b.seq)
   }
 
   return {
@@ -195,7 +203,7 @@ function isEntryRecord(value: unknown): value is OutboxEntry {
   const record = value as Record<string, unknown>
   return (
     typeof record.id === 'string' &&
-    typeof record.visitId === 'string' &&
+    isTargetRecord(record.target) &&
     typeof record.action === 'string' &&
     typeof record.idempotencyKey === 'string' &&
     typeof record.crewLocalDate === 'string' &&
@@ -203,4 +211,42 @@ function isEntryRecord(value: unknown): value is OutboxEntry {
     typeof record.payload === 'object' &&
     record.payload !== null
   )
+}
+
+function isTargetRecord(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false
+  const target = value as Record<string, unknown>
+  if (target.kind === 'visit') return typeof target.visitId === 'string'
+  if (target.kind === 'equipmentLog') {
+    return typeof target.equipmentId === 'string' && typeof target.logDate === 'string'
+  }
+  return false
+}
+
+/**
+ * ENTRIES WRITTEN BY THE PRE-TURF-060 APP, which carried `visitId: string` and no `target`.
+ *
+ * WHY THIS FUNCTION EXISTS RATHER THAN LETTING `isEntryRecord` SKIP THEM. A skipped entry is a
+ * SILENTLY DISCARDED CREW WRITE — the arrival and departure times from a stop that is now closed on
+ * screen and absent from the office's, which is the exact failure the outbox was built to prevent
+ * (see this file's header and ADR-0003 §3). A crew tablet that force-closes during a deploy, or is
+ * simply offline across one, holds entries in the old shape; dropping them would be a data loss
+ * caused by our own refactor.
+ *
+ * So an old record is UPGRADED on read. It is not rewritten back to the store: the next `put` during
+ * a flush persists the new shape, and a read-path upgrade needs no schema version and cannot fail
+ * halfway. Deletable once no tablet can still hold a pre-TURF-060 queue — a day's route, so any
+ * deploy a week later.
+ */
+// EXPORTED FOR TEST, deliberately, unlike the rest of this file's helpers. `fake-indexeddb` is not a
+// dependency (see the header), so the IndexedDB read path has no harness — and this function is the
+// one piece of it whose failure mode is SILENT CREW DATA LOSS rather than a visible error. Left
+// private it would be the only untested guard against that, so it is reachable directly instead.
+export function upgradeLegacyRecord(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return value
+  const record = value as Record<string, unknown>
+  if ('target' in record || typeof record.visitId !== 'string') return value
+
+  const { visitId, ...rest } = record
+  return { ...rest, target: { kind: 'visit', visitId } }
 }

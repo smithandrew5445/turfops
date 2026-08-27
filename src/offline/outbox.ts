@@ -29,8 +29,10 @@ import {
   MAX_CONCURRENT_CHAINS,
   MONEY_PAYLOAD_KEYS,
   nextWakeAt,
+  chainKeyOf,
   type OutboxAction,
   type OutboxEntry,
+  type OutboxTarget,
   readyChainHeads,
   type SendOutcome,
   type SendRequest,
@@ -72,6 +74,15 @@ export type OutboxSnapshot = {
   entries: readonly OutboxEntry[]
 }
 
+/** Fields the outbox sets itself, refused in a caller's payload. See `accept`. */
+const RESERVED_FIELDS = [
+  'visitId',
+  'idempotencyKey',
+  'workDate',
+  'equipmentId',
+  'logDate',
+] as const
+
 const EMPTY_SNAPSHOT: OutboxSnapshot = {
   queuedCount: 0,
   blockedCount: 0,
@@ -80,10 +91,12 @@ const EMPTY_SNAPSHOT: OutboxSnapshot = {
 }
 
 export type EnqueueInput = {
-  visitId: string
+  /** A visit, or a machine on a date. See `OutboxTarget` for why this is a union rather than a
+   *  nullable `visitId`. */
+  target: OutboxTarget
   action: OutboxAction | string
-  /** The action's own fields. MUST NOT contain visitId, idempotencyKey or workDate — the outbox
-   *  owns all three, and a caller-supplied idempotency key is the bug this whole file guards. */
+  /** The action's own fields. MUST NOT contain any field the outbox owns — see `RESERVED_FIELDS`.
+   *  A caller-supplied idempotency key is the bug this whole file guards. */
   payload: Record<string, unknown>
   /** When the crew tapped. Defaults to now, captured HERE — at the boundary, once — so no code
    *  downstream of this call has an excuse to generate a timestamp. */
@@ -101,6 +114,15 @@ export type Outbox = {
   start(): Promise<void>
   stop(): void
   entryForVisit(visitId: string): OutboxEntry | null
+  /**
+   * The queued reading for one machine-day, if any (TURF-060).
+   *
+   * A SEPARATE LOOKUP RATHER THAN A GENERALISED `entryForTarget`, because the two call sites ask
+   * genuinely different questions and each already holds its own key: a stop card knows its visit
+   * id, and the odometer banner knows the truck and the date. Both delegate to `pickForChain`, so
+   * there is one definition of "which entry the crew would ask about".
+   */
+  entryForTrip(equipmentId: string, logDate: string): OutboxEntry | null
 }
 
 export function createOutbox(deps: OutboxDeps): Outbox {
@@ -165,7 +187,7 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     const tappedAt = input.tappedAt ?? new Date(deps.now()).toISOString()
     const entry: OutboxEntry = {
       id: deps.newId(),
-      visitId: input.visitId,
+      target: input.target,
       action: accepted.data,
       payload: { ...input.payload },
       // ONCE PER INTENT, HERE, and persisted with the entry. Never regenerated on a retry: the
@@ -220,9 +242,12 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       })
     }
 
-    // The outbox owns these three. A caller passing its own idempotency key would be generating one
-    // per render, which is the duplicate-record bug this design exists to prevent.
-    const reserved = ['visitId', 'idempotencyKey', 'workDate'].filter((key) => key in input.payload)
+    // The outbox owns all of these. A caller passing its own idempotency key would be generating one
+    // per render, which is the duplicate-record bug this design exists to prevent. `equipmentId` and
+    // `logDate` joined the list in TURF-060: both come from the entry's TARGET, and a payload copy
+    // could disagree with it — which would upsert a different row than the one the chain is keyed by,
+    // so a replay would create a second reading instead of updating the first.
+    const reserved = RESERVED_FIELDS.filter((key) => key in input.payload)
     if (reserved.length > 0) {
       return err({
         code: 'OUTBOX_RESERVED_FIELD',
@@ -361,6 +386,24 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     })
   }
 
+  /**
+   * The entry the crew would ask about, for one chain.
+   *
+   * A blocked one FIRST, because it needs a decision; otherwise the head of the chain. Not the
+   * newest — the oldest unsent one is the one whose absence from the office's screen is causing the
+   * phone call.
+   */
+  function pickForChain(key: string): OutboxEntry | null {
+    const forChain = snapshot.entries.filter((entry) => chainKeyOf(entry.target) === key)
+    return (
+      forChain.find((entry) => entry.state === 'blocked') ??
+      forChain.reduce<OutboxEntry | null>(
+        (oldest, entry) => (oldest === null || entry.seq < oldest.seq ? entry : oldest),
+        null,
+      )
+    )
+  }
+
   return {
     enqueue,
     flush,
@@ -382,17 +425,10 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       cancelWake = null
     },
     entryForVisit(visitId) {
-      // The entry the crew would ask about: a blocked one first, because it needs a decision;
-      // otherwise the head of the chain. Not the newest — the oldest unsent one is the one whose
-      // absence from the office's screen is causing the phone call.
-      const forVisit = snapshot.entries.filter((entry) => entry.visitId === visitId)
-      return (
-        forVisit.find((entry) => entry.state === 'blocked') ??
-        forVisit.reduce<OutboxEntry | null>(
-          (oldest, entry) => (oldest === null || entry.seq < oldest.seq ? entry : oldest),
-          null,
-        )
-      )
+      return pickForChain(chainKeyOf({ kind: 'visit', visitId }))
+    },
+    entryForTrip(equipmentId, logDate) {
+      return pickForChain(chainKeyOf({ kind: 'equipmentLog', equipmentId, logDate }))
     },
   }
 }
