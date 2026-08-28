@@ -229,3 +229,51 @@ describe('the seeded odometer readings stay honest', () => {
     ).toBeGreaterThan(0)
   })
 })
+
+describe('every seeded visit id is unique', () => {
+  // THE GUARD THAT WAS MISSING, and it is the cheapest one in this file.
+  //
+  // FOUND THE HARD WAY on 2026-08-28. `addScheduled({ key: 'hollen-mow-2026-08-28', … })` was a
+  // hardcoded literal, and `HOLLEN_MOW_DATES` ends ON TODAY — so the moment the clock reached that
+  // date, the cadence loop generated the same key. Same key means the same deterministic UUIDv5,
+  // which means two rows with one primary key in a single upsert, which Postgres rejects with
+  // SQLSTATE 21000. **The whole seed died.** Not a wrong row, not a drifted date: no seed at all,
+  // on the one database the public demo runs from.
+  //
+  // Every other test in this file asserts a RELATIONSHIP between dates, which is the right instinct
+  // and is why the makeup-date bomb was caught. None of them asserted the flat, structural thing —
+  // that the 71 rows are 71 distinct rows. It costs one line and it fails on the day the collision
+  // is introduced rather than on the day the calendar reaches it.
+  it('has no duplicate ids, so the upsert cannot hit SQLSTATE 21000', () => {
+    const ids = visitRows.map((row) => row.id)
+    const counts = new Map<string, number>()
+    for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1)
+    const duplicated = [...counts.entries()].filter(([, count]) => count > 1).map(([id]) => id)
+
+    expect(
+      duplicated,
+      `these visit ids appear more than once, so one seeded key collides with another — usually a hardcoded date that the derived cadence has now caught up with. Derive the key from TODAY instead: ${duplicated.join(', ')}`,
+    ).toEqual([])
+  })
+
+  it('checks a non-trivial number of rows, so it cannot pass vacuously', () => {
+    // THE GUARD ON THE GUARD. An empty `visitRows` satisfies "no duplicates" perfectly, which is the
+    // exact failure shape these structural checks exist to catch.
+    expect(visitRows.length).toBeGreaterThan(50)
+  })
+
+  it('keeps no seeded visit beyond a week past today, so the cadence cannot collide again', () => {
+    // THE ROOT CAUSE, pinned directly rather than only its symptom. The collision was possible
+    // because a FIXED future date sat inside a range the derived cadence walks through. Any seeded
+    // visit far in the future is either a literal (which will drift into the cadence) or derived
+    // from TODAY (which cannot) — and the only legitimate future row in this demo is Hollen's next
+    // weekly mow at +7. A row further out is the smell that preceded the outage.
+    const horizon = addDays(TODAY, 8)
+    const beyond = visitRows.filter((row) => row.scheduledDate > horizon)
+
+    expect(
+      beyond.map((row) => row.scheduledDate),
+      'a seeded visit sits more than a week past today. If that date is a literal it will collide with the derived cadence the moment the clock reaches it — derive it from TODAY',
+    ).toEqual([])
+  })
+})

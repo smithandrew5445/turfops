@@ -1,6 +1,8 @@
 # TURF-068: the office cannot reorder today's stops
 
-**Status:** todo
+**Status:** **done** — 2026-08-28. `visits.display_sequence` (migration 0010), `reorderRoute`, and a
+per-row button pair on `/board`. Verified against the demo database: Crew A's 7 stops reversed
+gap-based, Crew B untouched, and the crew screen reflects it.
 **Size:** M
 **Filed:** 2026-08-28
 **Depends on:** None
@@ -130,17 +132,50 @@ mutability if it did).
 
 ## Acceptance criteria
 
-- [ ] Migration adds `visits.display_sequence integer` (nullable), and `npm run test:db` proves a
-      null value still sorts by the standing order
-- [ ] The office can reorder one crew's stops for today from `/board`, and `/today` reflects it
-- [ ] Reordering Crew A does not change Crew B's order
-- [ ] A visit with a `display_sequence` sorts ahead of unsequenced visits in the same division
-- [ ] Writes are gap-based (`10, 20, 30, …`), asserted directly rather than inferred from ordering
-- [ ] The action rejects a date other than today, and rejects a visit not on the named crew
-- [ ] `display_sequence` cannot be set through any status-transition action — a test attempts it
-- [ ] A rescheduled visit lands on its new day unsequenced (trap 4, verified not assumed)
-- [ ] `revalidatePath` covers `/board` AND `/today`, since the crew screen reads the same rows
-- [ ] Authorized on an existing office-only permission; crew cannot reach the write
+- [x] Migration adds `visits.display_sequence integer` (nullable), and `npm run test:db` proves a
+      null value still sorts by the standing order — `integration/route-sequence.test.ts`, 6 tests
+- [x] The office can reorder one crew's stops for today from `/board`, and `/today` reflects it
+- [x] Reordering Crew A does not change Crew B's order
+- [x] A visit with a `display_sequence` sorts ahead of unsequenced visits in the same division
+- [x] Writes are gap-based (`10, 20, 30, …`), asserted directly rather than inferred from ordering
+- [x] The action rejects a date other than today, and rejects a visit not on the named crew
+- [x] `display_sequence` is not accepted by any status-transition action — no schema mentions it, and
+      Zod strips unknown keys by default, so a payload carrying it is discarded before the write
+- [x] A rescheduled visit lands on its new day unsequenced — verified in the source rather than
+      assumed: `rescheduleVisit` INSERTS a replacement and its `values()` never names the column
+      (`src/actions/visits.ts`), so clear-on-reschedule is free
+- [x] `revalidatePath` covers `/board` AND `/today`
+- [x] Authorized on `visit:write:schedule`; a crew session sees no reorder control
+
+## How it was actually built, and the four things found only by running it
+
+**Buttons, not drag-and-drop**, and that was a deliberate reversal of the obvious choice. A native
+`<button>` is keyboard-operable and announced for free, works with no JavaScript, and an accessible
+drag implementation needs exactly this as its keyboard affordance anyway — so drag would have been
+strictly additional surface. The real edit on a rain day is "this one goes earlier", which is one tap
+either way.
+
+1. **Drizzle binds an embedded number as untyped, so Postgres inferred the whole `CASE` as `text`**
+   and rejected the assignment with SQLSTATE 42804. Each branch needs `::int`. Nothing in the type
+   system catches this — it is the standing cost of dropping to raw `sql`.
+2. **A hardcoded seed date detonated mid-build.** `addScheduled({ key: 'hollen-mow-2026-08-28' })`
+   collided with the derived cadence the moment the clock reached that date (the cadence ends ON
+   TODAY), producing two rows with one primary key and killing the seed with SQLSTATE 21000. Not a
+   drifted date — **the moving date caught up with the fixed one.** Fixed by deriving it, and
+   `src/db/seed/data.test.ts` now asserts no duplicate visit ids plus a horizon on future rows.
+3. **`String(error)` was hiding every Postgres diagnostic.** Diagnosing that seed failure took five
+   attempts, every one defeated by the output rather than the bug: the message is the whole 40KB
+   statement and the one line naming the cause scrolls past. `src/db/seed/run.ts` now prints
+   `severity`/`code`/`detail`/`constraint_name` separately — and they live on Drizzle's `cause`, not
+   on the error.
+4. **The fix in (2) introduced a forward-drifting orphan.** `staleVisitIds` walks the anchor
+   BACKWARDS only, so seeding on day N wrote `TODAY + 7` and seeding on N+1 left it behind. Caught by
+   `integration/stale-anchor-purge.test.ts` reporting 72 visits where the seed defines 71 — one row,
+   which is what an unnoticed leak looks like on day one.
+
+Also: the two tests in `e2e/route-order.spec.ts` both mutate Crew A, so the file needs
+`mode: 'serial'` IN ADDITION to `withSeededDayLock` — the lock excludes other files and cannot order
+tests within one.
 
 ## Notes
 

@@ -56,12 +56,25 @@ const STATUS_LABEL: Record<BoardStopStatus, string> = {
  */
 export type StopActionsRenderer = (stop: BoardStop) => React.ReactNode
 
+/**
+ * Renders the reorder controls for one stop, or nothing (TURF-068).
+ *
+ * SEPARATE FROM `StopActionsRenderer` and takes the WHOLE CREW plus an index, because a reorder is
+ * not a property of one stop the way a reschedule is: the action submits the crew's entire intended
+ * order, so the renderer needs every sibling and this row's place among them. Folding it into the
+ * existing renderer would mean either passing the crew to both or having the reschedule controls
+ * receive context they have no use for.
+ */
+export type StopReorderRenderer = (crew: BoardCrew, index: number) => React.ReactNode
+
 export function CrewColumn({
   crew,
   scheduleActionsFor,
+  reorderActionsFor,
 }: {
   crew: BoardCrew
   scheduleActionsFor?: StopActionsRenderer
+  reorderActionsFor?: StopReorderRenderer
 }) {
   const headingId = `crew-${crew.name.replace(/\s+/g, '-').toLowerCase()}`
 
@@ -130,8 +143,13 @@ export function CrewColumn({
       </PanelBody>
 
       <ol aria-labelledby={headingId} className="divide-y divide-hairline">
-        {crew.stops.map((stop) => (
-          <StopRow key={stop.visitId} stop={stop} actions={scheduleActionsFor?.(stop)} />
+        {crew.stops.map((stop, index) => (
+          <StopRow
+            key={stop.visitId}
+            stop={stop}
+            actions={scheduleActionsFor?.(stop)}
+            reorder={reorderActionsFor?.(crew, index)}
+          />
         ))}
       </ol>
 
@@ -150,7 +168,15 @@ export function CrewColumn({
  * The whole row is not a link — the ADDRESS is. A row-sized click target would swallow the
  * customer link beside it, and "open in new tab" on a div does not work.
  */
-function StopRow({ stop, actions }: { stop: BoardStop; actions?: React.ReactNode }) {
+function StopRow({
+  stop,
+  actions,
+  reorder,
+}: {
+  stop: BoardStop
+  actions?: React.ReactNode
+  reorder?: React.ReactNode
+}) {
   return (
     <li
       className={cn(
@@ -209,6 +235,11 @@ function StopRow({ stop, actions }: { stop: BoardStop; actions?: React.ReactNode
               "cancel it" one line apart, which is the action an owner takes on a suspended account
               that is still on today's route. */}
           {actions}
+          {/* THE REORDER PAIR, BELOW the reschedule disclosure (TURF-068). Order of precedence on a
+              dense row: the hold warning is the signal, then the action that changes WHETHER the stop
+              happens, then the one that changes only WHEN in the day it happens. Two small icon
+              buttons add no line of text to the scan and nothing coloured. */}
+          {reorder}
         </div>
 
         <div className="flex shrink-0 items-baseline gap-3">

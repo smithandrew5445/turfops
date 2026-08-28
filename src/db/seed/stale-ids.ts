@@ -81,6 +81,20 @@ function driftingVisitKeysFor(anchor: string): string[] {
     // shape either way, which is why one list covers both.
     ...mowDates.map((date) => `hollen-mow-${date}`),
     `hollen-mow-makeup-${makeupDate}`,
+    // NEXT WEEK'S SCHEDULED MOW, and it is the one key here that drifts FORWARDS.
+    //
+    // It was `date: '2026-08-28'` hardcoded until 2026-08-28, when the cadence — which ends ON TODAY
+    // — generated the identical key and killed the seed with SQLSTATE 21000. Deriving it as
+    // `TODAY + 7` fixed that and created this second obligation: a forward-drifting key leaves an
+    // orphan behind exactly like a backward-drifting one, and `staleVisitIds` walks the anchor
+    // BACKWARDS only. Seeding on day N writes N+7; seeding again on N+1 writes N+8 and, without this
+    // entry, N+7 stays. Caught by `integration/stale-anchor-purge.test.ts` reporting 72 visits where
+    // the seed defines 71 — one row, which is exactly what an unnoticed leak looks like on day one.
+    //
+    // No special casing is needed for the direction: `staleVisitIds` subtracts everything the CURRENT
+    // anchor produces, so day N's `TODAY + 7` is only ever returned as stale by a later run whose own
+    // +7 is a different date. The set arithmetic handles both directions once the key is listed.
+    `hollen-mow-${addDays(anchor, 7)}`,
   ]
 }
 

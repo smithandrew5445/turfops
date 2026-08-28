@@ -1,0 +1,1 @@
+ALTER TABLE "visits" ADD COLUMN "display_sequence" integer;

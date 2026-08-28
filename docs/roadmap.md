@@ -406,6 +406,25 @@ revenue per hour.
 
 ---
 
+## Route sequencing — shipped 2026-08-28
+
+**The office can reorder today's stops** (TURF-068). `visits.display_sequence`, migration 0010:
+nullable, so null falls back to the standing `properties.route_sort_order`, and layered above it in
+the day's ORDER BY so today's dispatch decision wins. Written in gaps of ten; reordered from a button
+pair on each `/board` row, gated on `visit:write:schedule`.
+
+**This is one axis of dispatch, not "route management done."** It changes only TODAY, and only for one
+crew at a time. Standing route order is still written by nothing but the seed — deliberately, because
+editing it is a ~150-row bulk operation done rarely, and the trigger for a route-editor screen is that
+becoming common. Also still unbuilt: crew size on the board (TURF-020) and materials capture
+(TURF-028d), both standing Slice 1 gaps this does not touch.
+
+**ADR-0009 holds and was not superseded** — it specified this escape hatch itself ("when that need is
+real, the fix is a sequence on the visit rather than an optimizer") and a consequence was appended
+rather than the decision rewritten. No routing API, ever.
+
+---
+
 ## Accepted, not yet scheduled
 
 Work that has been ruled on and ticketed but does not belong to a numbered slice, either because

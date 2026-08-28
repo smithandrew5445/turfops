@@ -811,3 +811,72 @@ describe('correctVisitTimestampsSchema contract (TURF-059)', () => {
     expect(result.data.workDate).toBe('2026-08-25')
   })
 })
+
+describe('no visit schema accepts a route sequence (TURF-068)', () => {
+  // THE INPUT-VALIDATION SURFACE A NEW COLUMN OPENS, closed by a test rather than by reasoning.
+  //
+  // `visits.display_sequence` is writable only by `reorderRoute`, which authorizes on
+  // `visit:write:schedule` and rejects any date but today. If a status-transition schema also accepted
+  // it, a hand-crafted POST could re-sequence the route by "completing" a stop — a crew-reachable
+  // permission (`visit:write:field_progress`) reaching an office-only decision.
+  //
+  // Zod strips unknown keys by default, so this passes today. It is worth pinning because
+  // `.looseObject()` or `.passthrough()` added to any of these for an unrelated reason would silently
+  // open the hole.
+  //
+  // EACH PAYLOAD MUST ACTUALLY VALIDATE, and this is the correction that made the test real. My first
+  // version parsed `{ visitId, displaySequence }` against every schema: all six REJECTED it for
+  // missing required fields, so `parsed.data` was undefined, so `expect(data).not.toHaveProperty(...)`
+  // passed against an empty object. It stayed green when I loosened `completeVisitSchema` to
+  // `looseObject` to check it — which is what a vacuous test looks like from the outside.
+  // Fixtures duplicated from the describes above rather than hoisted: each of those blocks owns its
+  // own `valid`, and lifting four of them to module scope to serve one test would couple five
+  // describes together. The guard below catches any that goes stale.
+  //
+  // DATES DERIVED, NOT LITERAL. `instant` rejects anything more than a year old (TURF-059), so a
+  // hardcoded timestamp here would start failing a year after it was written — the same time-bomb
+  // shape that broke the seed on 2026-08-28.
+  const today = new Date()
+  const isoDay = today.toISOString().slice(0, 10)
+  const hourAgo = new Date(today.getTime() - 3_600_000).toISOString()
+  const halfHourAgo = new Date(today.getTime() - 1_800_000).toISOString()
+
+  const CASES = [
+    [
+      'complete',
+      completeVisitSchema,
+      {
+        visitId: VISIT_ID,
+        idempotencyKey: KEY,
+        assignedCrew: 'Crew 2',
+        arrivalAt: hourAgo,
+        departureAt: halfHourAgo,
+        laborHours: '0.50',
+        crewSize: 1,
+      },
+    ],
+    ['skip', skipVisitSchema, { visitId: VISIT_ID, idempotencyKey: KEY, reason: 'rain' }],
+    ['start', startVisitSchema, { visitId: VISIT_ID, idempotencyKey: KEY, arrivalAt: hourAgo }],
+    [
+      'reschedule',
+      rescheduleVisitSchema,
+      { visitId: VISIT_ID, scheduledDate: isoDay, reason: 'rain' },
+    ],
+  ] as const
+
+  for (const [name, schema, valid] of CASES) {
+    it(`${name} parses successfully and still drops displaySequence`, () => {
+      const parsed = schema.safeParse({ ...valid, displaySequence: 999, display_sequence: 999 })
+
+      // THE GUARD ON THE GUARD. If the fixture stops validating, this fails loudly instead of making
+      // the assertions below vacuous.
+      expect(parsed.success, `${name} fixture must be valid for this test to mean anything`).toBe(
+        true,
+      )
+      const data = (parsed.success ? parsed.data : {}) as Record<string, unknown>
+
+      expect(data).not.toHaveProperty('displaySequence')
+      expect(data).not.toHaveProperty('display_sequence')
+    })
+  }
+})

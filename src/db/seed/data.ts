@@ -987,12 +987,31 @@ addSkipped({
   note: 'Measured 1.1" at the drive. Below the 2" trigger, drove past.',
 })
 
+/**
+ * HOLLEN'S NEXT MOW — next week, DERIVED from the cadence rather than a fixed date.
+ *
+ * IT WAS `date: '2026-08-28'`, hardcoded, and that broke the seed outright on 2026-08-28.
+ * `HOLLEN_MOW_DATES` ends ON TODAY (line ~803), so once the clock reached the hardcoded date the
+ * cadence loop generated `hollen-mow-2026-08-28` too — the same `key`, therefore the same
+ * deterministic UUIDv5 id, therefore two rows with one primary key inside a single upsert. Postgres
+ * rejects that with SQLSTATE 21000 ("cannot affect row a second time"), so the whole seed died and
+ * the demo could not be re-seeded at all.
+ *
+ * Note the shape of the bug rather than just the fix: the literal was not wrong when written and
+ * did not drift. **The moving date caught up with it.** A fixed date colliding with a derived
+ * cadence is invisible until the one day it is not, which is the third instance of this class in
+ * this file — see the `HOLLEN_RAIN_DATE` and `HOLLEN_MAKEUP_DATE` comments above, both of which
+ * argue for exactly this rule.
+ *
+ * +7 from today keeps the story ("mowed this morning, back next week") and cannot collide: the
+ * cadence never runs past TODAY.
+ */
 addScheduled({
-  key: 'hollen-mow-2026-08-28',
+  key: `hollen-mow-${addDays(TODAY, 7)}`,
   property: 'hollen-ridgeway',
   division: DIVISION_LAWNCARE,
   serviceType: 'mowing',
-  date: '2026-08-28',
+  date: addDays(TODAY, 7),
   crew: CREW_A,
 })
 

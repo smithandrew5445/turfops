@@ -236,6 +236,16 @@ export async function getRouteForDate(
     .where(and(...conditions))
     .orderBy(
       asc(divisions.sortOrder),
+      // TODAY'S DISPATCH DECISION BEATS THE STANDING ROUTE (TURF-068), and it is placed FIRST
+      // among the property-level keys rather than last.
+      //
+      // `nulls last` is load-bearing: Postgres defaults ASC to NULLS LAST, but stating it means a
+      // future reader — or a future `desc()` — cannot silently invert it. A null here means "the
+      // office has not placed this stop today", so it must fall to the standing order BELOW every
+      // stop that was placed. The inverse (nulls first) would let five freshly-created visits push
+      // a deliberately-placed stop from position 3 to position 8, which is exactly the shuffle the
+      // column exists to prevent.
+      sql`${visits.displaySequence} asc nulls last`,
       asc(properties.routeSortOrder),
       // Two properties sharing a sort order (a newly added stop defaults to 0) would otherwise
       // shuffle between page loads, and a crew re-reading a shuffled route loses their place.

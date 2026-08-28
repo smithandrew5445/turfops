@@ -57,6 +57,16 @@ being captured for job costing.
   order, not a per-day sequence. That is sufficient today because routes are stable and
   neighborhood-clustered. It will not express "today crew 2 takes the north half in reverse".
   When that need is real, the fix is a sequence on the visit rather than an optimizer.
+
+  **TAKEN UP 2026-08-28 (TURF-068), and this decision holds rather than being superseded.**
+  `visits.display_sequence` (migration 0010) is that per-visit sequence: nullable, so null falls back
+  to the standing order below, and layered ABOVE `route_sort_order` in the day's ORDER BY so today's
+  dispatch decision beats the standing route. Written in gaps of ten, which is the gap-based ordering
+  the next bullet already argued for — a reorder UI is what made reordering frequent.
+
+  The standing order is still written by nothing but the seed, deliberately: editing it is a ~150-row
+  bulk operation done rarely, and the trigger for a route-editor screen is standing-order edits
+  becoming common, not this.
 - `default 0` means new properties all land at position zero and need placing. A gap-based or
   fractional ordering would make drag-and-drop reordering cheaper (no renumbering of the rows
   in between). Worth revisiting if reordering becomes frequent; not worth pre-solving.

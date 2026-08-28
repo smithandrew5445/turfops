@@ -63,5 +63,28 @@ db.transaction(async (tx) => {
     // Exit non-zero so a CI step or a `&&` chain actually fails. An unhandled rejection here
     // would print a warning and exit 0 on some Node versions.
     process.stderr.write(`Seed failed: ${String(error)}\n`)
+
+    // THE FIELDS THAT ACTUALLY SAY WHAT WENT WRONG, printed separately.
+    //
+    // `String(error)` on a postgres-js error yields the ENTIRE failed statement — for the visits
+    // upsert that is 1,298 bind parameters and ~40KB of text — and the one line naming the
+    // violated constraint scrolls away above it. Measured 2026-08-28: diagnosing a single seed
+    // failure took five attempts, every one of them defeated by the output rather than the bug.
+    //
+    // These are postgres-js's own properties on a `PostgresError` (severity, code, detail,
+    // constraint_name, table_name, column_name). Read defensively rather than by importing the
+    // class: an error thrown before the driver is reached is a plain Error and must still print.
+    // ON THE `cause`, NOT ON THE ERROR ITSELF. Drizzle wraps the driver's error in its own
+    // `DrizzleQueryError`, whose message is the statement text and which carries none of these
+    // fields — so reading them off the top-level error finds nothing, silently. Fall back to the
+    // error itself for anything thrown before Drizzle is involved.
+    const wrapped = error as { cause?: unknown }
+    const fields = (wrapped.cause ?? error) as Record<string, unknown>
+    for (const key of ['severity', 'code', 'detail', 'constraint_name', 'table_name', 'column_name', 'hint']) {
+      const value = fields[key]
+      if (typeof value === 'string' && value.length > 0) {
+        process.stderr.write(`  ${key}: ${value}\n`)
+      }
+    }
     process.exit(1)
   })

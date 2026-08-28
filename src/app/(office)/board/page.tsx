@@ -2,6 +2,7 @@ import { CalendarOff, LockKeyhole } from 'lucide-react'
 import type { Metadata } from 'next'
 import { HeldAccountsPanel, UnassignedStopsPanel, UnbilledQueuePanel } from '@/components/office/day-board-attention'
 import { CrewColumn } from '@/components/office/day-board-crews'
+import { RouteOrderActions } from '@/components/office/route-order-actions'
 import { DayBoardScheduleActions } from '@/components/office/day-board-schedule-actions'
 import { LinkButton } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -149,6 +150,21 @@ export default async function BoardPage() {
 
   const hasWork = board.totalStops > 0
 
+  // CREW NAME → ID, for the reorder controls (TURF-068). `getDayBoard` groups by the crew LABEL —
+  // deliberately, because the label is what every other screen renders and what a dispatch call uses
+  // — while `reorderRoute` takes a crew ID, because an id is what scopes the write.
+  //
+  // Resolved HERE rather than added to the board query, and that is the cheaper correct answer: the
+  // page already loads `crewOptions` for the reschedule picker, so this is a Map over a list already
+  // in memory rather than a new column threaded through the view model. It cannot go stale relative
+  // to the board either — both come from the same request.
+  //
+  // The composite FK `visits_crew_fk` on `(crew_id, assigned_crew)` referencing `crews (id, name)` is
+  // what makes a name a safe key at all: a label physically cannot name a crew other than the one its
+  // id points at (src/db/schema/visits.ts).
+  const crewIdByName = new Map(crewOptions.map((crew) => [crew.name, crew.id]))
+  const boardDate = businessLocalDate()
+
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -208,6 +224,30 @@ export default async function BoardPage() {
                     ? (stop) => <DayBoardScheduleActions stop={stop} crews={crewOptions} />
                     : undefined
                 }
+                // THE REORDER PAIR (TURF-068), behind the same permission as rescheduling because it
+                // is the same kind of decision: dispatch deciding what happens when.
+                //
+                // Returns nothing when the crew's id cannot be resolved. That should be impossible —
+                // the composite FK guarantees the label names a real crew — but a retired crew is
+                // excluded from `getCrewOptions` while its historical stops remain, so rendering a
+                // control whose hidden `crewId` would be empty is a form that fails validation
+                // instead of doing nothing visible.
+                reorderActionsFor={
+                  canSchedule
+                    ? (crew, index) => {
+                        const crewId = crewIdByName.get(crew.name)
+                        if (crewId === undefined) return null
+                        return (
+                          <RouteOrderActions
+                            stops={crew.stops}
+                            index={index}
+                            scheduledDate={boardDate}
+                            crewId={crewId}
+                          />
+                        )
+                      }
+                    : undefined
+                }
               />
             ))}
           </div>
@@ -257,9 +297,10 @@ export default async function BoardPage() {
       )}
 
       <p className="mt-6 max-w-prose text-xs text-ink-subtle">
-        Stops are in manual route order, not optimised — sequencing is a `sort_order` column by
-        design. Arrival and departure times are what the crew recorded, so a scheduled stop shows
-        no time rather than an estimated one.
+        Stops follow the standing route order until you move one, and moving one changes today only
+        — next week goes back to the usual order. Nothing here is route-optimised, by design: the
+        person sequencing the day holds constraints no optimiser can see. Arrival and departure times
+        are what the crew recorded, so a scheduled stop shows no time rather than an estimated one.
       </p>
     </>
   )

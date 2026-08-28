@@ -71,6 +71,13 @@
       "when": 1787777854303,
       "tag": "0009_equipment_daily_logs",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1787930174310,
+      "tag": "0010_visit_display_sequence",
+      "breakpoints": true
     }
   ]
 }

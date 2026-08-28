@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { and, count, eq, isNull } from 'drizzle-orm'
+import { and, count, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 
 import { requirePermission } from '@/auth/guard'
 import { db } from '@/db/client'
@@ -16,6 +16,7 @@ import {
   validateVisitSpan,
 } from '@/domain/visits/status'
 import type { Authorized } from '@/lib/auth'
+import { businessLocalDate } from '@/lib/datetime'
 import { err, ok, type Result } from '@/lib/result'
 import {
   cancelVisitSchema,
@@ -26,6 +27,7 @@ import {
   fieldErrorsFrom,
   recordVisitAssistSchema,
   removeVisitAssistSchema,
+  reorderRouteSchema,
   rescheduleVisitSchema,
   skipVisitSchema,
   startVisitSchema,
@@ -1285,6 +1287,191 @@ export async function submitRemoveVisitAssistForm(
   const result = await removeVisitAssist({
     visitId: formData.get('visitId'),
     crewId: formData.get('crewId'),
+  })
+  if (!result.ok) return { result, values: stringValues(formData) }
+
+  return { result }
+}
+
+// ---------------------------------------------------------------------------
+// Route sequencing (TURF-068)
+// ---------------------------------------------------------------------------
+
+/**
+ * The gap between consecutive stops in a re-sequenced day.
+ *
+ * TEN, so a stop can be inserted between two others without renumbering everything after it —
+ * ADR-0009:60-62 names gap-based ordering as the thing worth doing "if reordering becomes
+ * frequent", and building a reorder UI is what makes it frequent.
+ *
+ * `display_sequence` IS NOT A POSITION. The dense 1-based number the crew reads ("stop 3 of 7") is
+ * derived after the ORDER BY by `getRouteForDate`; this is a sparse sort key. Conflating them
+ * reintroduces the renumber-everything problem the gaps exist to avoid.
+ */
+const SEQUENCE_GAP = 10
+
+/**
+ * PUT ONE CREW'S STOPS FOR TODAY IN A GIVEN ORDER.
+ *
+ * THE FULL ORDERED LIST IS THE INPUT, not a single move — see `reorderRouteSchema` for the three
+ * reasons, of which idempotency is the one that matters most on a board that gets double-tapped.
+ *
+ * TODAY ONLY, and this is a real restriction rather than a guard against nothing. A past day is
+ * partly a financial and liability record: the crew already drove it, `arrival_at` and
+ * `departure_at` are evidence of when, and reordering it afterwards is revisionist history that no
+ * legitimate dispatch decision needs. A FUTURE day is refused for a different reason — the standing
+ * route order is the right answer until the day arrives, and letting the office pre-sequence
+ * tomorrow invites a per-day order nobody revisits when tomorrow actually looks different.
+ *
+ * EVERY NAMED VISIT MUST BE ON THAT CREW'S DAY, verified against the database rather than trusted
+ * from the payload. This is the row authorization: without it the `crewId` field would be a label,
+ * and a caller could hand a well-formed request that reorders one crew's day by naming another's
+ * visits. It is also what makes a STALE CLIENT fail loudly — if a stop was rescheduled away between
+ * the render and the click, its id is no longer on the day and the whole call is rejected rather
+ * than half-applied.
+ */
+export async function reorderRoute(
+  input: unknown,
+): Promise<Result<{ crewId: string; reordered: number }>> {
+  // `visit:write:schedule` — the same permission that creates and reschedules a visit, because this
+  // is the same kind of decision: dispatch deciding what happens when. Crew does not hold it, which
+  // is deliberate beyond access control (the crew reads the route; it does not set it).
+  const auth = await requirePermission('visit:write:schedule')
+  if (!auth.ok) return auth
+
+  const parsed = reorderRouteSchema.safeParse(input)
+  if (!parsed.success) {
+    return err({
+      code: 'VALIDATION_FAILED',
+      message: 'Check the highlighted fields and try again.',
+      fields: fieldErrorsFrom(parsed.error),
+    })
+  }
+  const data = parsed.data
+
+  // BUSINESS-LOCAL TODAY, not the server's UTC date and not a date the caller supplies as truth.
+  // The office sequences the evening route at 9pm local, which is already tomorrow in UTC — a UTC
+  // comparison would reject the most ordinary use of this action for four hours every night
+  // (src/lib/datetime.ts).
+  const today = businessLocalDate()
+  if (data.scheduledDate !== today) {
+    return err({
+      code: 'VISIT_REORDER_NOT_TODAY',
+      message:
+        data.scheduledDate < today
+          ? 'That day is already done. Its order is part of the record now.'
+          : 'Only today can be re-sequenced. Tomorrow follows the standing route order until it arrives.',
+      fields: { scheduledDate: 'Choose today.' },
+    })
+  }
+
+  // THE DAY AS THE DATABASE HAS IT. Canceled and soft-deleted rows are excluded because they are not
+  // stops — a canceled visit still occupies a row but nobody drives to it, and including it would
+  // let a client's list disagree with the day for a reason the operator cannot see on screen.
+  const dayStops = await db
+    .select({ id: visits.id, propertyId: visits.propertyId })
+    .from(visits)
+    .where(
+      and(
+        eq(visits.scheduledDate, today),
+        eq(visits.crewId, data.crewId),
+        isNull(visits.deletedAt),
+        ne(visits.status, 'canceled'),
+      ),
+    )
+
+  const dayStopIds = new Set(dayStops.map((stop) => stop.id))
+  const unknown = data.visitIds.filter((id) => !dayStopIds.has(id))
+  if (unknown.length > 0) {
+    // ONE MESSAGE FOR BOTH CAUSES — a visit that belongs to another crew, and a visit that is no
+    // longer on the day at all. Deliberately not distinguished: telling an unauthorized caller
+    // "that visit exists but belongs to Crew B" confirms the id, and the operator's remedy is the
+    // same either way (reload and look at the real day).
+    return err({
+      code: 'VISIT_REORDER_STALE',
+      message: 'This day changed while you were looking at it. Reload and try again.',
+      fields: { visitIds: 'Reload the board.' },
+    })
+  }
+
+  // EVERY STOP ON THE DAY MUST BE ACCOUNTED FOR. A partial list is refused rather than applied to
+  // the named subset, because a stop left null falls back to the standing route order and would
+  // sort BELOW every sequenced stop — so re-sequencing three of seven stops silently pushes the
+  // other four to the end of the day. The operator sees a reorder; the crew gets a different route.
+  if (data.visitIds.length !== dayStops.length) {
+    return err({
+      code: 'VISIT_REORDER_INCOMPLETE',
+      message: 'This day changed while you were looking at it. Reload and try again.',
+      fields: { visitIds: 'Reload the board.' },
+    })
+  }
+
+  // ONE STATEMENT, via a CASE expression. The alternative — an UPDATE per stop in a transaction —
+  // is N round trips to renumber a day that is always a handful of rows, and it leaves a window
+  // where the day is half-sequenced if the connection drops mid-loop. `MAX_STOPS_PER_REORDER`
+  // bounds how large this expression can be built.
+  //
+  // `::int` ON EACH BRANCH IS REQUIRED, not defensive. Drizzle binds an embedded JS number as a
+  // parameter with no declared type, so Postgres infers the whole CASE as `text` and rejects the
+  // assignment: `column "display_sequence" is of type integer but expression is of type text`
+  // (SQLSTATE 42804). Found by running it — nothing in the type system catches a raw-SQL type
+  // mismatch, which is the standing cost of dropping to `sql` and the reason this is a comment
+  // rather than a silent cast.
+  const cases = data.visitIds.map(
+    (id, index) => sql`when ${visits.id} = ${id}::uuid then ${(index + 1) * SEQUENCE_GAP}::int`,
+  )
+
+  await db
+    .update(visits)
+    .set({ displaySequence: sql`case ${sql.join(cases, sql` `)} end` })
+    .where(
+      and(
+        eq(visits.scheduledDate, today),
+        eq(visits.crewId, data.crewId),
+        isNull(visits.deletedAt),
+        ne(visits.status, 'canceled'),
+        inArray(visits.id, data.visitIds),
+      ),
+    )
+
+  // BOTH SURFACES, and the crew screen is the one that matters. `/board` is where the office sees
+  // the change it just made; `/today` is where the crew reads the route they will actually drive,
+  // and a reorder nobody downstream sees is the whole feature failing quietly. The property record
+  // is untouched by route order, so `revalidateVisitSurfaces` is deliberately not used here.
+  revalidatePath('/board')
+  revalidatePath('/today')
+
+  return ok({ crewId: data.crewId, reordered: data.visitIds.length })
+}
+
+/**
+ * Form wrapper for the board's per-row reorder buttons.
+ *
+ * `visitIds` ARRIVES AS ONE COMMA-SEPARATED HIDDEN FIELD, not as repeated `visitIds` entries.
+ * `formData.getAll` would work for the repeated form, but a single field means one hidden input per
+ * button rather than N, on a board that renders two buttons per row across every crew — and the
+ * server splits and re-parses it through `reorderRouteSchema` either way, so nothing is trusted
+ * that would not have been.
+ *
+ * A BLANK FIELD MUST NOT BECOME `['']`. `''.split(',')` yields one empty string, which would reach
+ * the schema as a single malformed uuid and be reported as an invalid VISIT id — a confusing message
+ * for what is really a missing field. Filtered so the schema's own `min(2)` reports it instead.
+ */
+export async function submitReorderRouteForm(
+  _previous: VisitFormState,
+  formData: FormData,
+): Promise<VisitFormState> {
+  const raw = formData.get('visitIds')
+  const result = await reorderRoute({
+    scheduledDate: formData.get('scheduledDate'),
+    crewId: formData.get('crewId'),
+    visitIds:
+      typeof raw === 'string'
+        ? raw
+            .split(',')
+            .map((id) => id.trim())
+            .filter((id) => id.length > 0)
+        : [],
   })
   if (!result.ok) return { result, values: stringValues(formData) }
 

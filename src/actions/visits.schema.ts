@@ -374,6 +374,68 @@ export const rescheduleVisitSchema = z.object({
 })
 
 // ---------------------------------------------------------------------------
+// Route sequencing (TURF-068)
+// ---------------------------------------------------------------------------
+
+/**
+ * How many stops one crew's day may be re-sequenced in a single call.
+ *
+ * 200 is far above any real day — the seeded demo's biggest crew-day is 7 stops, and a two-person
+ * crew physically cannot mow 200 lawns — and it exists so a hostile caller cannot make the server
+ * build an unbounded `CASE` expression. Not a business rule; a bound on work per request.
+ */
+export const MAX_STOPS_PER_REORDER = 200
+
+/**
+ * REORDER ONE CREW'S STOPS FOR ONE DAY.
+ *
+ * THE WHOLE ORDERED LIST, NOT A SINGLE MOVE, and this is the central design decision rather than a
+ * convenience. Three reasons:
+ *
+ *  1. **It is idempotent.** Replaying "put these ids in this order" twice is a no-op. Replaying
+ *     "move stop 3 up one" twice moves it two places, and the office board is exactly the kind of
+ *     screen that gets double-clicked on a bad connection.
+ *  2. **It cannot half-apply.** A move expressed relatively depends on the client and the server
+ *     agreeing about the current order. They will not: another dispatcher may have reordered, or a
+ *     crew may have completed a stop, between the page render and the click. Sending the intended
+ *     final state makes a stale client wrong loudly (an id that is no longer on that crew's day
+ *     fails validation) rather than quietly reordering the wrong stop.
+ *  3. **The write is one statement either way.** A single move still has to renumber everything
+ *     after it, so the "smaller" payload buys no smaller write.
+ *
+ * `visitIds` IS THE ORDER. Position in the array is the intent; the server assigns the gap-based
+ * numbers. A caller never sends a `display_sequence` value, which is what stops a hand-crafted
+ * request from writing 2147483647 and pinning a stop to the end of every future day.
+ */
+export const reorderRouteSchema = z.object({
+  /** The day being sequenced. The action rejects anything but today — see `reorderRoute`. */
+  scheduledDate: calendarDate,
+  /**
+   * WHICH CREW'S DAY, as an id.
+   *
+   * NOT NULLABLE, unlike `rescheduleVisitSchema.crewId`: this names the column being reordered, and
+   * "reorder the unassigned stops" is not a dispatch decision anyone makes — an unassigned stop has
+   * no route to be third in. The action verifies every named visit belongs to this crew, so the
+   * field is also the scope check, not merely a label.
+   */
+  crewId: uuidField('Crew'),
+  /**
+   * The visit ids in their intended order, first stop first.
+   *
+   * DUPLICATES REJECTED rather than de-duplicated. A repeated id means the client's model of the
+   * day is broken, and silently collapsing it would write an order the operator never saw.
+   */
+  visitIds: z
+    .array(uuidField('Visit'))
+    .min(2, 'Reordering needs at least two stops.')
+    .max(MAX_STOPS_PER_REORDER, 'That is more stops than one crew can have in a day.')
+    .refine(
+      (ids) => new Set(ids).size === ids.length,
+      'The same stop appears twice in that order.',
+    ),
+})
+
+// ---------------------------------------------------------------------------
 // Cross-crew help (TURF-045)
 // ---------------------------------------------------------------------------
 

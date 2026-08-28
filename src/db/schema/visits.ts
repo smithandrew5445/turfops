@@ -139,6 +139,38 @@ export const visits = pgTable(
      */
     assignedCrew: text('assigned_crew'),
 
+    /**
+     * WHERE THE OFFICE PUT THIS STOP IN TODAY'S ROUTE (TURF-068).
+     *
+     * THE ESCAPE HATCH ADR-0009 SPECIFIED, taken up as written rather than superseding it:
+     *
+     *   "`route_sort_order` is per property, not per day or per crew … it will not express
+     *   'today crew 2 takes the north half in reverse'. When that need is real, the fix is a
+     *   sequence on the visit rather than an optimizer."
+     *
+     * NULLABLE IS THE WHOLE DESIGN. Null means "fall back to the property's standing
+     * `route_sort_order`", so every visit that existed before this column, and every visit
+     * created without touching the board, sorts exactly as it did. Nothing was backfilled and
+     * nothing needed to be.
+     *
+     * A SORT KEY, NOT A POSITION, and conflating the two is the trap this comment exists to
+     * prevent. `sequence` in `getRouteForDate` is a DERIVED, dense, 1-based display number
+     * assigned positionally after the ORDER BY; this is a SPARSE stored value written in gaps of
+     * ten. So there is deliberately no unique constraint (ties break on `visits.id`), no check on
+     * the range, and gaps are the normal state rather than corruption — which is what lets a stop
+     * be inserted between two others without rewriting every row after it (ADR-0009 names
+     * gap-based ordering as the thing worth doing if reordering became frequent; it has).
+     *
+     * NO INDEX. The read filters to one date and excludes deleted rows first, so a day is tens of
+     * rows and sorting them in memory beats seeking an index. Add one when a query plan asks.
+     *
+     * PER DAY, NOT STANDING, and that is the point rather than a limitation. Visits are
+     * individually mutable (CLAUDE.md) — a rained-out morning reshuffles today and must not touch
+     * the route the crew drives every other week. A stop that is ALWAYS third belongs on the
+     * property, not here.
+     */
+    displaySequence: integer('display_sequence'),
+
     // Foreman-recorded, to the nearest few minutes, often at end of route. Deliberately
     // NOT per-worker punch in/out — that is enterprise construction ceremony this trade
     // does not run (§2). Required on a snow visit for slip-and-fall defence.
