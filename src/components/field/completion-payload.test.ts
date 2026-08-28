@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { completeVisitSchema, startVisitSchema } from '@/actions/visits.schema'
 
+import { composeMaterials } from './materials'
 import { buildCrewNote, laborHoursForCrew } from './visit-progress'
 
 // THE PAYLOAD THE CREW SCREEN BUILDS MUST SATISFY THE SCHEMA IT IS SENT TO (TURF-020).
@@ -49,6 +50,8 @@ function completionPayload(overrides: Record<string, unknown> = {}): Record<stri
       scopeSkippedLabels: [],
       hasScopeSignal: true,
     }),
+    // WHAT THEY SPREAD. Null on a mowing stop, which is the untouched case and the common one.
+    materialsUsed: composeMaterials(null, null),
     ...overrides,
   }
 }
@@ -185,5 +188,56 @@ describe('the start payload the crew screen builds', () => {
       arrivalAt: '2026-08-21T13:30:00.000Z',
     })
     expect(parsed.error?.issues.map((issue) => issue.path.join('.')) ?? []).toEqual([])
+  })
+})
+
+describe('the materials line on the completion payload (TURF-028 capture)', () => {
+  // WHY THIS BELONGS IN THIS FILE SPECIFICALLY. `materials.test.ts` proves `composeMaterials` in
+  // isolation; what it cannot see is whether the string it produces SURVIVES the schema the action
+  // parses with. That is the same gap this whole file exists for — `crewSize` was internally
+  // consistent on both sides and rejected in production.
+  //
+  // The stakes are the same too. `materials_used` had no writer from the field at all, so a crew
+  // could not record that they salted, and on a snow visit that is roughly a fifth of the invoice.
+  // A payload that carries the field but fails to parse would be the same defect wearing a fix.
+
+  it('parses a composed product-and-quantity line', () => {
+    const parsed = completeVisitSchema.safeParse(
+      completionPayload({ materialsUsed: composeMaterials('bulk_salt', '~350 lb') }),
+    )
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.')) ?? []).toEqual([])
+    expect(parsed.success).toBe(true)
+    // AND THE VALUE ARRIVES INTACT. `optionalNote` trims and maps '' to null, so a passing parse is
+    // not proof the string survived — this is what pins that the office reads what the crew typed.
+    expect(parsed.success && parsed.data.materialsUsed).toBe('Bulk salt · ~350 lb')
+  })
+
+  it('parses when the crew recorded nothing, because the field is never required', () => {
+    // THE RULING BEING PINNED, not an edge case. `green-thumb` called materials mandatory for billing;
+    // `field-scout` ruled it must never block Complete, because "we salted, don't remember how much"
+    // has to be sayable and a blocked completion loses the arrival and departure timestamps travelling
+    // beside it — which on a snow visit ARE the liability record. Incomplete beats blocked.
+    const parsed = completeVisitSchema.safeParse(completionPayload({ materialsUsed: null }))
+    expect(parsed.success).toBe(true)
+    expect(parsed.success && parsed.data.materialsUsed).toBeNull()
+  })
+
+  it('parses a product with no quantity', () => {
+    const parsed = completeVisitSchema.safeParse(
+      completionPayload({ materialsUsed: composeMaterials('bagged_salt', null) }),
+    )
+    expect(parsed.success).toBe(true)
+    expect(parsed.success && parsed.data.materialsUsed).toBe('Bagged salt')
+  })
+
+  it('parses the longest line the capture can produce', () => {
+    // `composeMaterials` truncates at 500 and `materialsUsed` is `optionalNote(500)`. Those two
+    // numbers agreeing is the whole reason a stuck key does not cost a crew their timestamps — so it
+    // is asserted rather than left as two constants that happen to match today.
+    const parsed = completeVisitSchema.safeParse(
+      completionPayload({ materialsUsed: composeMaterials('bulk_salt', 'x'.repeat(900)) }),
+    )
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.')) ?? []).toEqual([])
+    expect(parsed.success).toBe(true)
   })
 })

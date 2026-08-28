@@ -34,7 +34,11 @@ async function orderFor(crewName: string): Promise<readonly string[]> {
   const sql = connect()
   try {
     const rows = await sql<{ addr: string }[]>`
-      select p.address_line1 as addr
+      -- The ADDRESS AND THE SERVICE, because an address is no longer unique on a day. 1418 Kestrel Ridge Ln
+      -- now has both a mow and a grub-control treatment today, so an address-only projection made two
+      -- distinct stops indistinguishable — and the crew-screen assertion below, which locates stops by
+      -- searching rendered text, found the same offset for both and reported the reorder as failed.
+      select p.address_line1 || ' (' || v.service_type || ')' as addr
       from visits v
       join properties p on p.id = v.property_id
       join divisions d on d.id = v.division_id
@@ -82,6 +86,16 @@ function crewList(page: import('@playwright/test').Page, crewName: string) {
  * `where display_sequence is not null` also makes this a no-op for the disabled-state test, which is
  * read-only and had no business taking write locks at all.
  */
+/** `'1418 Kestrel Ridge Ln (mowing)'` -> `'1418 Kestrel Ridge Ln'`, for matching against rendered page text. */
+function bareAddress(labelled: string): string {
+  return labelled.replace(/ \([a-z_]+\)$/, '')
+}
+
+/** `'1418 Kestrel Ridge Ln (mowing)'` -> `'mowing'`. The half that tells two stops at one address apart. */
+function serviceOf(labelled: string): string {
+  return /\(([a-z_]+)\)$/.exec(labelled)?.[1] ?? ''
+}
+
 async function clearSequences(): Promise<void> {
   await withSeededDayLock(async () => {
     const sql = connect()
@@ -129,16 +143,40 @@ test.describe('reordering today’s route', () => {
 
       await page.goto('/board')
 
-      // The FIRST stop's "later" button — the one move that is unambiguous to assert, because it
-      // swaps positions 1 and 2 and nothing else shifts.
-      await crewList(page, 'Crew A').getByRole('button', { name: 'Move this stop later' }).first().click()
+      // MOVE AT THE FIRST ADDRESS BOUNDARY, not blindly at position 1.
+      //
+      // The naive version clicked the first row's "later" button, which stopped working the day two
+      // services landed at one address: Ridgeway holds today's first two stops (a mow and a
+      // grub-control treatment), so swapping them changes the order in the database and changes
+      // NOTHING observable in the rendered route — the same address either way. That surfaced as
+      // `expected 127 to be less than 127`, which reads as a broken reorder rather than a test whose
+      // subject had moved.
+      //
+      // My first fix skipped the test in that case. That was worse: the one assertion proving the
+      // office's reorder reaches the crew screen quietly stopped covering anything, which is exactly
+      // the vacuous-pass shape this suite keeps having to defend against. So instead it finds a swap
+      // that IS observable, and fails loudly if the day contains none.
+      const boundary = before.findIndex(
+        (stop, index) => index > 0 && bareAddress(stop) !== bareAddress(before[index - 1]!),
+      )
+      expect(
+        boundary,
+        'no two ADJACENT stops on today’s route have different addresses, so no reorder is observable in rendered text',
+      ).toBeGreaterThan(0)
+
+      // `boundary - 1` is the row whose "later" button swaps it with the differing address at
+      // `boundary`. Both indices are within the crew's list by construction.
+      await crewList(page, 'Crew A')
+        .getByRole('button', { name: 'Move this stop later' })
+        .nth(boundary - 1)
+        .click()
 
       // THE DATABASE, not the rendered board. Asserting the board would pass against a component
       // that reorders its own array client-side without persisting anything.
       await expect(async () => {
         const after = await orderFor('Crew A')
-        expect(after[0]).toBe(before[1])
-        expect(after[1]).toBe(before[0])
+        expect(after[boundary - 1]).toBe(before[boundary])
+        expect(after[boundary]).toBe(before[boundary - 1])
       }).toPass({ timeout: 10_000 })
 
       // AND THE CREW SCREEN, which is the point of the feature. `/today` is a separate route with a
@@ -159,12 +197,47 @@ test.describe('reordering today’s route', () => {
         // -1s and blame the ordering rather than the wait.
         await expect(crewPage.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 20_000 })
 
-        const routeText = await crewPage.locator('body').innerText()
-        expect(routeText).toContain(swapped[0]!)
+        // THE ROUTE SHEET, AS AN ORDERED LIST — not a text-offset search, which is where two earlier
+        // versions of this assertion went wrong.
+        //
+        // `indexOf` on the page body finds the FIRST occurrence of an address anywhere, and this screen
+        // renders each stop in up to three places (the current card, "Up next", and the route sheet).
+        // So once Ridgeway had two stops today, offsets stopped corresponding to route position at all:
+        // the swap was correct in the database and the comparison still failed, blaming the feature.
+        //
+        // The sheet is the thing that actually shows route order, it is a `<nav>` of links in order,
+        // and each link names its address AND its service — which is what distinguishes two stops at
+        // one address. Comparing positions in THAT list is the assertion this test always meant.
+        // THE TOGGLE ONLY EXISTS AT NARROW WIDTHS. This context is created here rather than inherited,
+        // so it defaults to the project's DESKTOP viewport, where the route pane is pinned open and
+        // there is no `Route` button to click — clicking it hung the test to a 30s timeout, which
+        // presented as a failure of the reorder rather than of the setup.
+        //
+        // Given an explicit phone viewport (which is what a crew actually holds), the toggle is there.
+        await crewPage.setViewportSize({ width: 430, height: 900 })
+        await crewPage.reload()
+        await expect(crewPage.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 20_000 })
+        await crewPage.getByRole('button', { name: /^Route$/ }).click()
+        const sheet = crewPage.getByRole('navigation', { name: /All stops today/i })
+        await expect(sheet).toBeVisible()
+
+        const rendered = await sheet.getByRole('link').allInnerTexts()
+        const positionOf = (labelled: string): number =>
+          rendered.findIndex(
+            (text) =>
+              text.includes(bareAddress(labelled)) &&
+              text.toLowerCase().includes(serviceOf(labelled)),
+          )
+
+        const firstPosition = positionOf(swapped[boundary - 1]!)
+        const secondPosition = positionOf(swapped[boundary]!)
+        expect(firstPosition, 'the swapped stop is not in the crew route sheet').toBeGreaterThanOrEqual(
+          0,
+        )
         expect(
-          routeText.indexOf(swapped[0]!),
-          'the crew screen still lists the stops in the old order, so the reorder did not reach it',
-        ).toBeLessThan(routeText.indexOf(swapped[1]!))
+          firstPosition,
+          'the crew route sheet still lists the stops in the old order, so the reorder did not reach it',
+        ).toBeLessThan(secondPosition)
       } finally {
         await crewContext.close()
       }

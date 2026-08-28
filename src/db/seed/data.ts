@@ -1050,6 +1050,75 @@ addComplete({
   crewNote: 'Trampoline moved to the fence line, put it back after.',
 })
 
+// GRUB CONTROL, DONE THIS MORNING — the one stop on today's route that consumed MATERIALS.
+//
+// WHY A TREATMENT AND NOT A SNOW PUSH. The materials capture (TURF-028) renders only on a service type
+// that consumes materials, and every seeded snow visit is Dec–Feb, so on any summer day the control was
+// invisible — the trap this seed has hit four times now (the service hold, the access-code flag, the
+// odometer prompt, the gap report). The fix could not be a snow push in late August, which would be a
+// domain lie on a portfolio piece.
+//
+// `green-thumb` supplied the honest answer: late August is the PEAK curative grub-control window in
+// central Indiana. Grubs are feeding near the surface, and missing the window costs the lawn plus a
+// re-seed. So this is a real thing a real crew does on this date, at this latitude.
+//
+// IT ALSO DEMONSTRATES THE FEATURE BETTER THAN SNOW WOULD, because it shows the capture is not
+// snow-specific: a $105 application carrying $48 of materials is the same ~35% of the invoice that
+// salt is on a push, which is the argument for capturing it at all.
+//
+// `serviceType: 'treatment'` under the LAWNCARE division, deliberately — there is no Treatment
+// division and inventing one would be a data model change to serve a demo. `toFieldDivision` reads the
+// division NAME, so this renders as lawncare on the crew screen, which is why the materials control
+// gates on the SERVICE TYPE rather than the division.
+addComplete({
+  key: `hollen-treatment-${TODAY}`,
+  property: 'hollen-ridgeway',
+  division: DIVISION_LAWNCARE,
+  serviceType: 'treatment',
+  date: TODAY,
+  crew: CREW_A,
+  crewSize: 2,
+  startsAt: '07:05',
+  minutes: 44,
+  revenue: '105.00',
+  equipment: 'Scotts rotary spreader, re-entry flags',
+  // What a crew actually writes: the product and an approximate count, not a measured weight. The
+  // preset supplies "Grub control" and the crew types the rest, which is the shape the field control
+  // composes — `"Grub control · 2 bags Merit 0.2G, front and back"`.
+  materialsUsed: 'Grub control · 2 bags Merit 0.2G, front and back lawns',
+  materialsBilled: '48.00',
+  crewNote: 'Applied at labeled rate, watered in per label. Grubs active in the back.',
+})
+
+// A TREATMENT STILL AHEAD TODAY, on the NO-SALT property — the stop where a crew can actually USE the
+// materials capture rather than read a record of it.
+//
+// TWO SEEDED TREATMENTS, and the pair is deliberate because they demonstrate different halves. The
+// completed Hollen application above shows the office what a finished materials record looks like; the
+// crew control is gated to a workable stop (`scheduled` or `in_progress`, matching the crew-size
+// stepper), because on a closed-out visit it is a field that can no longer reach anything. So without
+// this row the CONTROL still rendered nowhere — which is the same "correct, tested, and invisible"
+// trap one row up was meant to fix, half-fixed.
+//
+// ON COFIELD SPECIFICALLY, which is the no-salt property. Its `no_salt_alternative` is
+// `customer_supplies_own`, so this stop is also the only place the no-salt comparison is reachable by
+// clicking: `conflictsWithNoSalt` has nothing to fire on anywhere else in the seeded data. Note that
+// no TREATMENT product trips it — a no-salt property has no opinion about grub control — so what this
+// stop demonstrates is the restriction being STATED to the crew, not the warning firing. The warning
+// itself is reachable only in snow season, and that is honest rather than convenient.
+//
+// LATE AUGUST FITS: a fall pre-emergent for poa annua goes down late August into early September in
+// central Indiana, on a different visit from the grub round.
+addScheduled({
+  key: `cofield-treatment-${TODAY}`,
+  property: 'cofield-birch-hollow',
+  division: DIVISION_LAWNCARE,
+  serviceType: 'treatment',
+  date: TODAY,
+  crew: CREW_A,
+  crewNote: 'Fall pre-emergent. NO SALT property — check the flag before anything else goes down.',
+})
+
 // In progress right now — the office "who is on site" view needs a live row, and the crew screen
 // needs an open visit to close out.
 const cofieldTodayId = seedId('visit', 'cofield-mow-2026-08-21')

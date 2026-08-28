@@ -321,9 +321,23 @@ test.describe('field today screen (populated)', () => {
     const sheet = page.getByRole('navigation', { name: /All stops today/i })
     await expect(sheet).toBeVisible()
 
+    // EVERY Ridgeway row, not the first one. The property now has TWO closed-out stops today — a mow
+    // and a grub-control treatment, because a property legitimately takes more than one service on a
+    // day and the materials capture needed a treatment on the route to be reachable. A strict locator
+    // therefore resolves to two links and fails, which reads like a duplicate render and is not one.
+    //
+    // Asserting ALL of them is stronger than `.first()` and is what this test actually means:
+    // suppression is a property of being closed out, so it must hold on each closed-out row rather
+    // than on whichever one happens to come first.
     const closedOut = sheet.getByRole('link', { name: /1418 Kestrel Ridge Ln/i })
-    await expect(closedOut).toBeVisible()
-    await expect(closedOut).not.toHaveAccessibleName(/access code needed|animal on site/i)
+    const count = await closedOut.count()
+    expect(count, 'Ridgeway has no rows in the route sheet, so this would pass vacuously').toBeGreaterThan(0)
+
+    for (let index = 0; index < count; index += 1) {
+      const row = closedOut.nth(index)
+      await expect(row).toBeVisible()
+      await expect(row).not.toHaveAccessibleName(/access code needed|animal on site/i)
+    }
   })
 
   test('standing notes carry their OWN date, separate from the route freshness', async ({ page }) => {

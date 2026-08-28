@@ -4,6 +4,8 @@ import { CurrentJobCard } from '@/components/field/current-job-card'
 import { FieldCacheRegistrar } from '@/components/field/field-cache-registrar'
 import { LastVisitCard } from '@/components/field/last-visit-card'
 import { CrewSizeStepper } from '@/components/field/crew-size-stepper'
+import { MaterialsCapture } from '@/components/field/materials-capture'
+import { materialPresetsFor } from '@/components/field/materials'
 import { NotePresets } from '@/components/field/note-presets'
 import { OdometerPrompt } from '@/components/field/odometer-prompt'
 import { OfflineBannerLive } from '@/components/field/offline-banner-live'
@@ -363,6 +365,23 @@ export default async function TodayPage() {
                   {current.lastVisit ? <LastVisitCard lastVisit={current.lastVisit} /> : null}
                 </div>
               </div>
+
+              {/* WHAT THEY SPREAD OR APPLIED — snow and treatment (TURF-028's capture).
+                  ABOVE the note presets and below the scope checklist, which is the order the work
+                  happens in: do the job, record what it consumed, then annotate anything unusual. A
+                  materials row on a mowing stop is a field nobody fills and everybody scrolls past,
+                  so the check is here rather than inside the component — the page is what knows which
+                  stop this is. Asked as "are there presets for this service type" rather than by
+                  listing the types, so adding a fourth materials-consuming service touches one file.
+                  Rendered while the stop can still be completed, matching the crew-size stepper: the
+                  value travels on the `completeVisit` payload, so on a closed-out stop it is a
+                  control that can no longer reach anything. */}
+              {materialPresetsFor(current.serviceType).length > 0 &&
+              (current.status === 'scheduled' || current.status === 'in_progress') ? (
+                <div className="mt-5">
+                  <MaterialsCapture property={current} serviceType={current.serviceType} />
+                </div>
+              ) : null}
 
               <div className="mt-5">
                 <NotePresets visitId={current.visitId} presets={day.notePresets} />

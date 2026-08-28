@@ -489,6 +489,11 @@ export async function getTodayForCrew(
       serviceType: current.serviceType as ServiceType,
       serviceLabel: SERVICE_LABELS[current.serviceType],
       status: current.status as VisitStatus,
+      // Passed through as DATA, not only as the derived standing note above — the materials control
+      // compares what was spread against what is permitted, and that needs the enum rather than a
+      // sentence (TURF-028's capture).
+      isNoSalt: current.isNoSalt,
+      noSaltAlternative: current.noSaltAlternative,
       // The ESTIMATE only. Average-actual is an office analysis figure; putting it in front
       // of a crew turns a planning number into a stopwatch (CORRECTION 2).
       estimatedMinutes: current.estimatedServiceMinutes,

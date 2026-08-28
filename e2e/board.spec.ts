@@ -66,7 +66,16 @@ test.describe('the office board (populated)', () => {
 
     // Stops that only exist in the seed, so this cannot pass against placeholder data. One from
     // each crew, because a bug in the grouping would drop a whole column.
-    await expect(page.getByRole('link', { name: '1418 Kestrel Ridge Ln' })).toBeVisible()
+    //
+    // `.first()` ON RIDGEWAY, and the reason is domain rather than convenience: 1418 Kestrel Ridge Ln now
+    // has TWO stops today — a mow and a grub-control treatment — because a property legitimately
+    // receives more than one service on a day, and the materials capture needed a treatment on the
+    // route to be reachable at all. So a strict locator resolves to two links and fails, which reads
+    // like a duplicate-render bug and is not one.
+    //
+    // Asserting PRESENCE rather than uniqueness is the right assertion for this test anyway: it is
+    // checking that the grouping did not drop a column, not that an address appears once.
+    await expect(page.getByRole('link', { name: '1418 Kestrel Ridge Ln' }).first()).toBeVisible()
     await expect(page.getByRole('link', { name: '7700 Quarry Rd' })).toBeVisible()
   })
 

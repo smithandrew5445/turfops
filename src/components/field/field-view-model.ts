@@ -137,6 +137,21 @@ export type CurrentVisit = {
    * it never widens what is readable, which is `scope`'s job (src/db/queries/viewer.ts).
    */
   assignedCrew: string
+  /**
+   * NO SALT ON THIS PROPERTY, and what it accepts instead (TURF-028's materials capture).
+   *
+   * ALREADY ON THE SCREEN AS A FLAG — `deriveStandingNotes` turns `isNoSalt` into a `no_salt` note
+   * in the standing panel. So why carry it again as a column: the panel carries the customer's WHY
+   * in prose, and the materials control needs the OPERATIONAL answer as data — which product is
+   * permitted, so the comparison against what was spread is a lookup rather than a string search
+   * through a note (`conflictsWithNoSalt`). The enum exists for exactly that; its own schema comment
+   * says so.
+   *
+   * NEITHER FIELD IS MONEY, so both pass `assertNoRestrictedFields` and there is still nothing on
+   * this type able to hold a price.
+   */
+  isNoSalt: boolean
+  noSaltAlternative: 'none' | 'sand_or_grit_ok' | 'pet_safe_deicer_ok' | 'customer_supplies_own'
   /** Geo URI for the native maps handoff — built by the query, not the component. */
   navigationHref: string
   crewNotes: readonly StandingCrewNote[]

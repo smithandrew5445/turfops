@@ -47,9 +47,32 @@ export type VisitDraft = {
    * still see the stale default on stop 2 if it had been written eagerly.
    */
   crewSize: number | null
+  /**
+   * WHICH PRODUCT WAS SPREAD — a `MATERIAL_PRESETS` id, or null for "not chosen" (TURF-028 capture).
+   *
+   * A SINGLE ID, NOT A LIST, unlike `presetIds`. A note preset is additive — a stop can have an
+   * irrigation problem AND debris hauled — but a stop spreads one product. Allowing a list would let
+   * "Bulk salt" and "Nothing spread" be selected together, which is a contradiction the office would
+   * have to interpret.
+   */
+  materialsPresetId: string | null
+  /**
+   * HOW MUCH, as the crew's own words: "~350 lb", "2 bags", "half a hopper".
+   *
+   * FREE TEXT AND DELIBERATELY NOT A NUMBER. Nobody runs a scale on a spreader, so a numeric field
+   * either forces false precision or goes unfilled — see `materials.ts` for the full argument. Null
+   * means untouched; the composed value that reaches the database is null too, never ''.
+   */
+  materialsQuantity: string | null
 }
 
-const EMPTY_DRAFT: VisitDraft = { presetIds: [], doneScopeIds: [], crewSize: null }
+const EMPTY_DRAFT: VisitDraft = {
+  presetIds: [],
+  doneScopeIds: [],
+  crewSize: null,
+  materialsPresetId: null,
+  materialsQuantity: null,
+}
 
 function storageKey(visitId: string): string {
   return `turfops.visit-draft.${visitId}`
@@ -74,7 +97,8 @@ function parseDraft(raw: string | null): VisitDraft | null {
   try {
     const parsed: unknown = JSON.parse(raw)
     if (typeof parsed !== 'object' || parsed === null) return null
-    const { presetIds, doneScopeIds, crewSize } = parsed as Partial<VisitDraft>
+    const { presetIds, doneScopeIds, crewSize, materialsPresetId, materialsQuantity } =
+      parsed as Partial<VisitDraft>
     return {
       // Filtered to strings rather than trusted: this value survives an app version change, and a
       // shape written by older code must degrade to an empty draft, never crash the crew screen.
@@ -86,6 +110,13 @@ function parseDraft(raw: string | null): VisitDraft | null {
       // reaches a check constraint: a draft written by an older version, or hand-edited on a shared
       // tablet, must degrade to "not set" rather than to a value the database will reject.
       crewSize: parseCrewSize(crewSize),
+      // Same degradation rule as the three above, and it matters here because both values reach a
+      // text column with a length limit: a draft written by an older version must become "not set"
+      // rather than a shape that throws on the crew screen. The preset id is NOT validated against
+      // `MATERIAL_PRESETS` here — `composeMaterials` already ignores an unknown id, so validating in
+      // two places would let them disagree about what a stale draft means.
+      materialsPresetId: typeof materialsPresetId === 'string' ? materialsPresetId : null,
+      materialsQuantity: typeof materialsQuantity === 'string' ? materialsQuantity : null,
     }
   } catch {
     return null
@@ -165,6 +196,15 @@ type VisitDraftContextValue = {
   toggleScope(id: string): void
   /** Set the headcount for this stop. The stepper already clamps to the bounds; this stores it. */
   setCrewSize(size: number): void
+  /**
+   * Choose the product spread, or clear it by re-tapping the same one.
+   *
+   * TOGGLE RATHER THAN SET, so a mis-tap is undone by tapping the same button again — there is no
+   * separate clear control, which on a 2-up grid of gloved targets would be a seventh thing to hit.
+   */
+  toggleMaterialsPreset(id: string): void
+  /** Store the typed quantity. Not debounced: localStorage is synchronous and a draft is small. */
+  setMaterialsQuantity(quantity: string): void
   clear(): void
 }
 
@@ -194,7 +234,18 @@ export function VisitDraftProvider({
     // has not touched the stepper", so the stepper falls through to whatever the server resolved on
     // THIS render. Seeding it here would pin the count to the first render of the first stop and
     // then never move, which is the stale-default bug the null is there to avoid.
-    () => ({ presetIds: [], doneScopeIds: initialDoneScopeIds, crewSize: null }),
+    () => ({
+      presetIds: [],
+      doneScopeIds: initialDoneScopeIds,
+      crewSize: null,
+      // Both null — BLANK IS THE RIGHT DEFAULT, and this is a decision rather than an omission.
+      // `green-thumb` suggested pre-filling with the last thing the crew entered; `field-scout` ruled
+      // against it and is right: a crew on 14 snow stops spreads 200 lb at the commercial lot and
+      // 50 lb at the townhouse, so pre-filling produces fourteen identical false records that get
+      // rubber-stamped. Blank forces a decision per stop, and the presets are what make that cheap.
+      materialsPresetId: null,
+      materialsQuantity: null,
+    }),
     [initialDoneScopeIds],
   )
 
@@ -230,6 +281,20 @@ export function VisitDraftProvider({
           // can actually be relied on rather than at one caller's discretion.
           ...current,
           crewSize: parseCrewSize(size) ?? current.crewSize,
+        })),
+      toggleMaterialsPreset: (id) =>
+        storeFor(visitId, initial).update((current) => ({
+          ...current,
+          // Re-tapping the chosen product clears it. A mis-tap needs an undo, and a separate clear
+          // button would be a seventh gloved target on a grid of six.
+          materialsPresetId: current.materialsPresetId === id ? null : id,
+        })),
+      setMaterialsQuantity: (quantity) =>
+        storeFor(visitId, initial).update((current) => ({
+          ...current,
+          // '' stored as null, so an emptied field is indistinguishable from an untouched one — both
+          // mean "no quantity recorded", and `composeMaterials` treats them identically.
+          materialsQuantity: quantity.trim() === '' ? null : quantity,
         })),
       clear: () => storeFor(visitId, initial).clear(),
     }),

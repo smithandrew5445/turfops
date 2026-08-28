@@ -1,8 +1,10 @@
 # TURF-028: high-stakes flags — the acknowledgement gate is declined, the flags get sharper instead
 
 Slice: 1 — Property record + visit tracking
-Status: in progress — (a), (b), (c) done and (e) resolved (2026-08-22). **Only (d) remains, and it is
-BLOCKED on a capture that does not exist** — see its entry. Everything else in this ticket has landed.
+Status: in progress — (a), (b), (c) done, (e) resolved (2026-08-22), and **(d) is UNBLOCKED as of
+2026-08-28: the materials capture it needed now exists.** (d) itself — the reason prompt when a melting
+product is recorded on a no-salt property — is still deliberately unbuilt; see its entry for what
+changed and what is left.
 Size: L (was M — the gate was one component and one column; what replaces it touches the flag
 model, the route list, and the Complete path. Item (a) alone is an **S** and is designed to ship
 on its own if nothing else in this ticket does.)
@@ -197,7 +199,59 @@ In `green-thumb`'s priority order. (a) is the one to ship first.
       already closed out, so the feature rendered nowhere a human clicking through would see it. The
       HOA main entry now carries a gate code on a `scheduled` stop. Same trap as the suspended-account
       hold (roadmap, Slice 2) — correct, tested, and invisible.
-- [ ] **(d) BLOCKED — its premise is false. There is no materials path on the crew screen.**
+- [x] **(d)'s BLOCKER IS CLEARED — 2026-08-28. The materials capture exists.**
+
+      `src/components/field/materials-capture.tsx` plus `materials.ts`, on the crew screen, in the
+      `completeVisit` payload, and verified reaching `visits.materials_used` end to end. So (d) now has
+      a real input to guard instead of a hypothetical one, which is the whole reason it was blocked.
+
+      **PRESET PLUS FREE TEXT**, which reconciles two rulings that read as opposed. `green-thumb` said
+      free text — "~350 lb bulk salt" is the crew's genuine knowledge, nobody runs a scale on a
+      spreader, and a numeric field forces false precision or gets skipped. `note-presets.tsx` says the
+      opposite — "presets are reportable, free text isn't". Both are right about different halves of the
+      same string: the PRODUCT is a closed vocabulary and the QUANTITY is not. Stored as
+      `"Bulk salt · ~350 lb"` — greppable at the front, honest at the back.
+
+      **NEVER REQUIRED**, and that is a decision rather than an omission. `green-thumb` called it
+      mandatory for billing and is right about the money; `field-scout` ruled it must not block
+      Complete, because "we salted, don't remember how much" has to be sayable and a blocked completion
+      loses the arrival and departure timestamps travelling beside it — which on a snow visit ARE the
+      liability record. Incomplete beats blocked. Enforcement belongs at office reconciliation and
+      invoice time; neither exists yet.
+
+      **THE GATE WAS TOO NARROW, and this is the correction worth recording.** I scoped it snow-only.
+      `green-thumb` corrected the DOMAIN, not just the demo: late August is the peak curative
+      grub-control window in central Indiana, and a grub treatment is ~$85–120 labour against ~$40–65
+      materials — the same ~35% of the invoice that salt is on a push, plus proof-of-application when a
+      customer calls in September, plus licensing and re-entry obligations on some products. So the gate
+      is snow OR treatment, with separate non-overlapping preset lists (`materialPresetsFor`).
+
+      **AND IT WOULD HAVE BEEN INVISIBLE.** Every seeded snow visit is Dec–Feb, so on any summer day the
+      control rendered nowhere a human clicking through would see it — the fifth instance of that trap
+      here, after the service hold, the access-code flag, the odometer prompt and the gap report. Fixed
+      honestly rather than by seeding a snow push in August, which would be a domain lie on a portfolio
+      piece: two treatments now sit on today's route, one completed (so the office sees a finished
+      materials record) and one scheduled on the NO-SALT property (so the crew control is reachable and
+      the restriction is demonstrated). `e2e/materials.spec.ts` asserts the SEED carries such a stop, so
+      a future cadence change fails by name rather than silently hiding the feature again.
+
+      `conflictsWithNoSalt` ships with it — the comparison `properties.no_salt_alternative` was created
+      for, answered from the PRESET and never from keywords in the free text, because "no salt used,
+      sanded only" contains the word "salt" and means the opposite. A crew tapping a melting product on
+      a no-salt property now sees the restriction and the permitted alternative stated; what it does NOT
+      do is gate, ask for a confirmation, or disable anything.
+
+      **WHAT IS LEFT FOR (d):** the REASON prompt. Recording the "why" as a business fact when the
+      conflict fires. It is genuinely still unbuilt, and `field-scout` designed it as a new outbox
+      blocked state (`requires_materials_justification`) rather than a Zod refinement — a schema
+      rejection would refuse the whole write and lose the timestamps with it, which is the failure
+      ADR-0003 exists to prevent.
+
+      ---
+
+      **The original blocker, for the record:**
+
+      **(d) WAS BLOCKED — its premise was false. There was no materials path on the crew screen.**
       Found 2026-08-22 while starting the item. `materials_used` has exactly **one writer**, the
       `completeVisit` action, and **the field UI never sends it**: `buildPayload` in
       `visit-action-bar.tsx` sends `assignedCrew`, `arrivalAt`, `departureAt`, `laborHours` and

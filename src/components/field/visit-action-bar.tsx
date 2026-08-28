@@ -35,6 +35,7 @@ import { brand } from '@/config/brand'
 import { getOutbox } from '@/offline/use-outbox'
 import type { VisitStatus } from '@/components/office/property-view-model'
 import { SKIP_REASON_PRESETS, type ServiceHold } from './field-view-model'
+import { composeMaterials } from './materials'
 import { useVisitDraft } from './visit-draft'
 import { STOP_STATUS_PENDING_LABEL, useVisitProgress } from './use-visit-progress'
 import { buildCrewNote, laborHoursForCrew } from './visit-progress'
@@ -202,10 +203,22 @@ export function VisitActionBar({
           // that wrong note.
           hasScopeSignal: draft.doneScopeIds.length > 0,
         }),
+        // WHAT THEY SPREAD (TURF-028's capture). Null when the crew recorded nothing, which is the
+        // untouched case on every mowing stop and a legitimate one on a snow stop — the field is
+        // never required, because a required field that cannot be answered sends a crew back to
+        // paper and a blocked Complete loses the liability timestamps travelling beside it.
+        //
+        // `composeMaterials` owns the null-vs-empty-string distinction, so this line cannot
+        // accidentally store '' and make "nobody wrote it down" look deliberate.
+        materialsUsed: composeMaterials(draft.materialsPresetId, draft.materialsQuantity),
       }
       // NO MONEY FIELD. `revenueMicros` and friends are a separate permission
       // (visit:write:job_costing) and the outbox refuses them at enqueue. Nothing here can grow one
       // without that refusal firing immediately at the call site.
+      //
+      // `materialsUsed` above is TEXT and therefore not one of them — `materials_cost_micros` and
+      // `materials_billed_micros` are the money columns and they are office-entered, because a crew
+      // knows the quantity and nobody knows the season's unit cost at 4am (ADR-0014's rule again).
     }
 
     return extra

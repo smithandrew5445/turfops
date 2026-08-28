@@ -95,6 +95,13 @@ function driftingVisitKeysFor(anchor: string): string[] {
     // anchor produces, so day N's `TODAY + 7` is only ever returned as stale by a later run whose own
     // +7 is a different date. The set arithmetic handles both directions once the key is listed.
     `hollen-mow-${addDays(anchor, 7)}`,
+    // TODAY'S GRUB TREATMENT (the materials capture's visible stop). Keyed on the anchor itself, so it
+    // drifts every single run — the most aggressive drift of anything in this list, and therefore the
+    // one that would leave an orphan per day if omitted. Listed the moment it was added rather than
+    // after `stale-anchor-purge.test.ts` caught it, which is what happened with the +7 mow above.
+    `hollen-treatment-${anchor}`,
+    // The scheduled pre-emergent on the no-salt property. Same anchor-keyed drift as the line above.
+    `cofield-treatment-${anchor}`,
   ]
 }
 
