@@ -435,6 +435,57 @@ The residual risk the reset does not cover: **a visitor can degrade the demo for
 during the window.** Accepted, and the tightest available mitigation is the reset cadence, which
 is a config change.
 
+### The person-shaped boundary — ruled 2026-08-28, enforced by a test
+
+The paragraph above deferred to a `sentinel` review of employee/crew-member PII. That review is
+closed. The ruling, and it is enforced by `src/db/destructive/person-shaped.test.ts` rather than by
+this document:
+
+**1. No person-shaped record on the public demo — permanently, not pending mitigation.** Not because
+of the hostile visitor. TURF-036 named the likelier path and it is still the operative one: *"it is
+the owner testing the feature with their real crew's real details, on the deployment whose credentials
+are printed on an indexed page."* The nightly reset does not answer it, because a reset controls
+**retention** and this is a **disclosure** problem — eight hours between an 8pm entry and a 04:00 cron
+that Vercel Hobby fires only at an approximate hour. And there is nothing to weigh against it: the
+demo's audience is a hiring manager, and a personnel screen demonstrates nothing the existing
+role/redaction work does not already demonstrate better.
+
+**2. Gate by SEED, never by flag.** When employee records ship they ship as ONE code path on both
+deployments — identical schema, identical actions, identical guards — and the demo's seed simply
+writes zero rows, so the screen renders its empty state. `src/lib/demo/demo-mode.ts` already forbids
+the alternative: a per-deployment branch "puts the untested path on the owner's own instance." The
+table would go in the purge with an empty seeded-id list, which needs a new `PURGE_ALL`
+classification, since `seeded-ids.ts` deliberately refuses an empty list today (`not in ()` deletes
+everything).
+
+**3. The field line sits after a work phone number.** Ranked by what a breach does to a person, not by
+how sensitive the word sounds:
+
+| Field | Ruling |
+|---|---|
+| First name, last name, employment type, certification + expiry, one work phone | **May exist.** Name-plus-phone sits below the threshold most US state breach statutes set — they generally require a name PLUS a protected element. |
+| Home address | **Not without a named feature that cannot work otherwise.** Beside a work schedule in this same database it is a record of when somebody is *not home*. This project already treats that as the core sensitivity for customers; an employee is owed the same. |
+| Emergency contact | **No.** It is a *third party's* details, collected from someone who never touched this system and cannot consent — the reasoning ADR-0016 used to refuse recording a consent that does not exist. It is also more use on paper in the truck, which is where an accident scene is. |
+| Pay rate on a person | **No**, and this one is not about law. A rate column becomes crew-readable the first careless join into a crew-facing screen, and CLAUDE.md's "per-worker profitability is office-only, never crew-visible" is then false. Job costing needs a cost on the LABOUR RECORD, not an attribute of a human. |
+| SSN, tax id, date of birth, driver's licence number | **Never, in this application.** Categorical. An unencrypted SSN in a breach turns a bad afternoon into a reportable incident with statutory deadlines in most states. Payroll is a third-party service whose entire job is holding that field under its own compliance regime; the correct design is to never possess it, which is free and needs no controls. |
+
+**Not verified, and flagged rather than asserted:** the specific state's breach-notification statute
+and business-record retention period. If a home-address or pay-rate field is ever proposed, that is a
+question for the owner's accountant or a lawyer, not for an agent. The point of the line above is that
+ranks 1–5 keep the question from needing to be asked.
+
+**4. Sever, don't delete.** A departing employee is not removed — job-costing history joins to them and
+equipment/visit history is a liability record. `ended_at` plus `on delete restrict`, matching
+`users.disabled_at`'s existing reasoning ("a seasonal crew member returns next spring"). Contact fields
+are nulled some months after departure; the NAME and certifications are retained, because "crew 2's
+tablet piled snow on the septic field" is not a defence and redacting the name would destroy the exact
+value the record was collected for.
+
+**A note on what that fourth point joins.** It is the third member of a family this document already
+flags: `fileStore.delete` has no caller, `revokeSessionsForUser` is unwritten, and now a personnel
+redaction sweep would be a third unimplemented deletion. **Deletion is this project's weakest area**,
+and that is worth stating plainly here rather than discovering it a third time.
+
 ### The mechanism, and where it sits
 
 Nothing in the request path. Four pieces:

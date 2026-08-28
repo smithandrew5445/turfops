@@ -123,8 +123,34 @@ were testing. Every one of those is a first impression, and the app's own README
       describes it accurately as "idempotent" and never claims to be a reset — so this is
       addition, not correction: say explicitly that it restores seeded rows and removes nothing,
       because a reader reasonably assumes a seed is a reset
-- [ ] No person-shaped record (`crew_members` or equivalent) is reachable on the public demo until
-      this ships — a hard requirement from `sentinel`'s ruling, not a preference
+- [x] **No person-shaped record (`crew_members` or equivalent) is reachable on the public demo** —
+      **discharged 2026-08-28 by `src/db/destructive/person-shaped.test.ts`**, and discharged as a
+      CHECK rather than as a decision recorded in prose. It had lived in three documents and therefore
+      depended on whoever wrote the next schema remembering it.
+
+      The test has two halves, because the criterion has two halves. A **column registry** sweeps every
+      table in the barrel for person-shaped column names — SSN, date of birth, home address, emergency
+      contact, pay rate, licence number and fourteen others — and fails on any that is not explicitly
+      allowed with a reason. A **reachability check** asserts no Server Action writes to a
+      person-shaped table, which promotes `seeded-ids.test.ts`'s `users: 'no write action'` from a
+      code comment into an assertion; that comment was load-bearing for the whole demo-safety argument
+      and sat inside the one file whose stated purpose is replacing hand-written claims with checks.
+
+      **Written before the table it guards exists**, which is the ADR-0014 move: today the registry is
+      three columns and the test is green on its first run, so it costs one file and no migration.
+      After somebody proposes `crew_members.emergency_contact_phone` it would be an argument instead
+      of a check. Both halves were proven non-vacuous by adding a violation of each and watching them
+      fail by name.
+
+      **Two things the sweep found that this ticket did not know.** First, the demo ALREADY ships two
+      person-shaped rows — `src/db/seed/accounts.ts` seeds `users` with `name: 'Andrea Whitlock'` and
+      `name: 'Luis Ordoñez'` — so the criterion cannot mean "no table carries a person's name"; read
+      that way it was violated at seed time. It means what it protects: no PATH by which a real
+      person's details can arrive, which is why the reachability half exists. Second,
+      `customers.billing_phone` is a real residual exposure: a demo visitor can type a real person's
+      number into a customer record and it survives until the next reset. Accepted, because a
+      field-service app that cannot phone the customer is not one and `customers` IS purgeable — but
+      now recorded in the registry rather than left implicit.
 
 ## Explicitly out of scope
 
