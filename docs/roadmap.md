@@ -346,6 +346,28 @@ Email + web push only — SMS is out of scope.
 Last, because it needs a season of accumulated data to be anything but noise.
 Build the capture in slices 1–2; build the dashboards here.
 
+**Increment 1 shipped 2026-08-27: `/costing`.** Equipment right-sizing and revenue per worker-hour,
+in that order, on the seeded season. Four things worth carrying forward:
+
+1. **The right-sizing figures moved** from the numbers recorded further down this section, and the
+   reason is the seed grew rather than the query changing: Crew A is now **0.168 on the 52" Toro
+   against 0.200 on the 36" walk-behind, a 19% difference** over 21 and 8 mows. The comparison still
+   only computes because the assignment row closed when the machine moved.
+2. **Assist hours are asymmetric, and getting it wrong is easy.** Hours a crew GIVES to another
+   crew's visit are added to its own denominator; hours it RECEIVES are not subtracted. Verified
+   against the live rows rather than assumed: `visits.labor_hours` is exactly `elapsed × crew_size`
+   for every assisted visit, so the helper's time was never in it and there is nothing to take out.
+   A by-hand query that ignored assists reported Crew A at **$56.48/hr**; the honest figure is
+   **$53.68**, so the gap between the crews is WIDER than the naive query said. A review refused to
+   endorse the number until it was proven, which is the only reason it was caught.
+3. **Nothing is quoted below 5 visits**, and a suppressed row is still listed with its count. The
+   threshold lives in `job-costing-view-model.ts` so a second report cannot disagree with this one.
+4. **The population is on the screen** — 51 of 53 completed visits — because a reader who cannot see
+   the denominator has to assume the report covers everything.
+
+Still unbuilt here: account keep/drop, dual-service bundling, drive-time analysis, and per-property
+revenue per hour.
+
 - Revenue per hour by crew, property, equipment, and division — drive time included. Note this is
   **revenue** per hour, which is measured. There is no cost per machine-hour to pair it with; see
   the right-sizing bullet and ADR-0014.
@@ -359,7 +381,9 @@ Build the capture in slices 1–2; build the dashboards here.
   stander versus 0.197 on the 36" walk-behind, a 13% difference, and it only computes because the
   assignment row closed when the machine moved on 5/31. **It is surfaced in no UI**: the tables have
   no readers at all, so the insight is reachable only by running SQL by hand (TURF-032, TURF-033).
-  What ships here is the screen, not the capture.
+  What ships here is the screen, not the capture. **The screen shipped 2026-08-27** — see increment 1
+  above, which also carries the corrected figures; the 0.172/0.197 pair below predates the seed's
+  current mowing history and is left as written rather than silently edited.
 
   **This ships on the speed number and the trailer-fit constraint alone.** There is deliberately no
   cost per machine-hour: `hourly_ownership_cost_micros` was dropped before migration 0002 was

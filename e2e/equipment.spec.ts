@@ -354,8 +354,24 @@ test.describe('crew cannot reach the fleet list', () => {
     await page.goto('/equipment')
 
     // Whether the proxy redirects to the crew home or the page renders its denied state, the one
-    // thing that must be true is that no machine and no money is on the screen.
-    await expect(page.locator('body')).not.toContainText('Truck 1 (F-250)')
+    // thing that must be true is that NO MONEY is on the screen. `equipment:read:list` carries every
+    // machine's purchase price, and that is what must never reach a tablet.
     await expect(page.locator('body')).not.toContainText('$38,900.00')
+
+    // NOT AN ASSERTION ON THE MACHINE'S NAME, and this is a correction rather than a relaxation. The
+    // original check was `body` not containing 'Truck 1 (F-250)', which was true when written and
+    // became wrong when TURF-060 granted crew `equipment:read:assigned`: the crew is redirected to
+    // /today, and /today's odometer prompt legitimately names the truck the crew is driving. A crew
+    // that cannot see which truck it is logging mileage for cannot log mileage.
+    //
+    // It survived as a flake rather than a failure because the prompt only renders when today's
+    // reading is absent, so the spec passed or failed depending on whether `odometer.spec.ts` had run
+    // first — which is exactly the shape of assertion this project has been bitten by before: a
+    // whole-body negative match asserts things the test was never about.
+    //
+    // So the check is scoped to the FLEET LIST itself. Absent is absent whether the route redirected
+    // or rendered a denial.
+    await expect(page.getByRole('heading', { name: 'Equipment', level: 1 })).toHaveCount(0)
+    await expect(page.getByRole('table')).toHaveCount(0)
   })
 })
