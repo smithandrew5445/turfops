@@ -147,11 +147,22 @@ Largest remaining domain area, and September is the right time to start it. Snow
 different from mowing (event-driven, overnight, compressed window, four contract types, materials and
 liability documentation) — see `CLAUDE.md` and `docs/domain-rules.md` § 6.
 
-### 4. TURF-069 — crew membership, BLOCKED on one question to the owner
+### 4. TURF-069 — crew membership, UNBLOCKED 2026-08-31 and re-scoped
 
-Is he already writing down who is on which truck? The answer decides whether this models people or
-stays a label. Do not build it before asking — and see the person-shaped ruling in
-`docs/security-baseline.md` for what may never reach the demo.
+The owner answered: he knows who takes which truck, they rarely switch, and he wants the OPTION to note
+it. `green-thumb` and `scope-warden` reviewed the re-scope and DISAGREED — one endorsed a standing
+table, the other argued it is wrong for snow. Both were put to the owner, who chose to build **both
+halves**: a standing crew-membership table (right for mowing, ~5–10 rows a year, mirrors
+`crew_equipment_assignments`) plus an optional per-visit note (right for snow, where composition differs
+every night and the driver is often a subcontractor with no row to point at).
+
+**Read the ticket before starting — three rulings and seven traps.** The load-bearing ones: staleness
+must be VISIBLE (a stale standing record fails invisibly, unlike a stale gate code); Half B must NEVER
+default from Half A, or a stale roster launders itself into a liability record; and `PURGE_ALL` must
+exist in `seeded-ids.ts` first, because gating by flag is forbidden and gating by seed needs it.
+
+A middle option — Half B alone, size S — was offered and not taken. It remains the known-good fallback
+if Half A decays as predicted.
 
 ### 5. TURF-061, TURF-063 — smaller, still open
 
