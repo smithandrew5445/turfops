@@ -653,6 +653,8 @@ type CompleteSpec = {
   accumulationInches?: string
   materialsUsed?: string
   materialsBilled?: string
+  /** Why something that melts went down where it was refused (TURF-028 (d)). A business fact. */
+  noSaltExceptionReason?: string
 }
 
 function addComplete(spec: CompleteSpec): string {
@@ -689,6 +691,7 @@ function addComplete(spec: CompleteSpec): string {
     // would fabricate the very variance the Slice 6 report is supposed to expose.
     accumulationInches: spec.accumulationInches ?? null,
     materialsUsed: spec.materialsUsed ?? null,
+    noSaltExceptionReason: spec.noSaltExceptionReason ?? null,
     materialsBilledMicros: spec.materialsBilled === undefined ? null : dollars(spec.materialsBilled),
     crewNote: spec.crewNote ?? null,
     completedAt: departureAt,
@@ -1585,6 +1588,45 @@ addComplete({
   accumulationInches: '3.0',
   materialsUsed: '~420 lb bulk salt',
   materialsBilled: '175.00',
+})
+
+// THE NO-SALT EXCEPTION — the office worklist's reason for existing (TURF-028 (d)).
+//
+// A SECOND STORM AT THE SAME PROPERTY, three weeks after the compliant one below, and the pair is the
+// whole point. On Jan 14 the crew sanded and spread nothing that melts: that is the rule being
+// followed. On Feb 4 it was freezing rain, sand does nothing on glaze ice, and walking away from a
+// sheet-ice walk to a front door is ALSO a liability — so they used the pet-safe de-icer and said why.
+//
+// WHY PET-SAFE AND NOT ROCK SALT, which matters for what this demonstrates. Cofield's
+// `no_salt_alternative` is `customer_supplies_own`, so pet-safe de-icer is NOT permitted here — the
+// customer keeps their own product in the garage. The exception is therefore real rather than a
+// technicality, and it is the honest kind: a crew making a defensible safety call with the wrong bag
+// because it was 4am and the garage was locked.
+//
+// IT CARRIES A REASON, deliberately, so the demo shows the GOOD path — a row the office can read
+// before the customer calls. The unexplained case is reachable by clearing this one field, and
+// `no-salt-exceptions.test.ts` covers it without needing a second seeded storm.
+addComplete({
+  key: 'cofield-snow-2026-02-04',
+  property: 'cofield-birch-hollow',
+  division: DIVISION_SNOW,
+  serviceType: 'snow',
+  date: '2026-02-04',
+  crew: CREW_B,
+  crewSize: 1,
+  startsAt: '05:20',
+  minutes: 26,
+  revenue: '60.00',
+  equipment: "8' straight blade, F-250",
+  accumulationInches: '0.5',
+  materialsUsed: 'Pet-safe de-icer · ~15 lb, front walk only',
+  materialsBilled: '22.00',
+  // A BUSINESS FACT: what the conditions were and what was done. Never a consent — a crew member
+  // cannot bind a customer to accepting damage to their own beds (ADR-0016), so no "customer agreed",
+  // no "acknowledged", no "override".
+  noSaltExceptionReason:
+    'Freezing rain, walk was glaze ice and sand did nothing. Garage was locked so her own product was not reachable. Kept it off the beds.',
+  crewNote: 'Called the office at 5:40 to report the de-icer before she saw it.',
 })
 
 addComplete({

@@ -314,6 +314,19 @@ export const completeVisitSchema = z.object({
     .nullish()
     .transform((value) => (value === '' || value === null || value === undefined ? null : value)),
   materialsUsed: optionalNote(500),
+  /**
+   * WHY A MELTING PRODUCT WENT DOWN ON A PROPERTY THAT REFUSED IT (TURF-028 (d)).
+   *
+   * OPTIONAL, and that is the ruling rather than an oversight. The ticket asked for a REQUIRED
+   * reason; requiring it here would reject the whole completion, which loses the arrival and
+   * departure timestamps travelling in the same payload — the snow liability record — over a
+   * missing sentence. The requirement is enforced on the office worklist instead, against an actor
+   * who can be blocked at no cost (`getNoSaltExceptions`).
+   *
+   * 300 rather than `optionalNote`'s 2,000 default: this is one sentence typed with gloves on, and a
+   * tighter bound is the honest shape of the field.
+   */
+  noSaltExceptionReason: optionalNote(300),
   /** Office-only. A crew caller supplying revenue is rejected by the action's permission check,
    *  not silently ignored — silently dropping a field a caller believes was saved is the
    *  ADR-0003 failure mode. */
@@ -433,6 +446,40 @@ export const reorderRouteSchema = z.object({
       (ids) => new Set(ids).size === ids.length,
       'The same stop appears twice in that order.',
     ),
+})
+
+/**
+ * RECORDING WHY A MELTING PRODUCT WENT DOWN, AFTER THE FACT (TURF-028 (d)).
+ *
+ * WHY THIS EXISTS AND WHAT WAS WRONG WITHOUT IT. `completeVisit` was the ONLY writer of
+ * `no_salt_exception_reason`, and `complete` is a terminal status — so the reason could only ever be
+ * typed in the seconds between tapping the preset and tapping Complete, by the crew, on that device.
+ * The office worklist then said "Ask Crew B" with nowhere to put the answer, and every unexplained row
+ * would sit on `/board` forever. That is precisely the "permanently unclearable row" the query module
+ * argues teaches the office the whole screen is noise.
+ *
+ * So the answer to the phone call has a home. The office asks, the crew remembers, and the sentence
+ * lands on the visit it belongs to.
+ *
+ * REQUIRED HERE, unlike on the completion. That asymmetry is the ticket's design, not an
+ * inconsistency: refusing a completion for a missing sentence costs the arrival and departure
+ * timestamps that ARE the snow liability record, while refusing THIS write costs an office user one
+ * retype at a desk. The requirement is enforced against the actor who can be blocked at no cost.
+ */
+export const recordNoSaltReasonSchema = z.object({
+  visitId: uuidField('Visit'),
+  /**
+   * NOT `optionalNote` — a blank submission is a validation error rather than a silent clear.
+   *
+   * Clearing an existing reason is not offered at all: the field is a record of what was said, and an
+   * office control that can erase it turns a liability record into something editable to nothing. A
+   * wrong reason is corrected by overwriting it with the right one, which leaves a reason there.
+   */
+  reason: z
+    .string()
+    .trim()
+    .min(1, 'Write what made it necessary.')
+    .max(300, 'Keep it to a sentence — 300 characters.'),
 })
 
 // ---------------------------------------------------------------------------

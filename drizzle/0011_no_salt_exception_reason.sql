@@ -1,0 +1,1 @@
+ALTER TABLE "visits" ADD COLUMN "no_salt_exception_reason" text;

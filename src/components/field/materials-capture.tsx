@@ -4,7 +4,12 @@ import { Check, Snowflake } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { MAX_MATERIALS_LENGTH, conflictsWithNoSalt, materialPresetsFor } from './materials'
+import {
+  MAX_MATERIALS_LENGTH,
+  MAX_REASON_LENGTH,
+  conflictsWithNoSalt,
+  materialPresetsFor,
+} from './materials'
 import { useVisitDraft } from './visit-draft'
 
 // WHAT THE CREW SPREAD, ON THE STOP (TURF-028 — the capture item (d) was blocked on).
@@ -48,7 +53,7 @@ export function MaterialsCapture({
   property: MaterialsProperty
   serviceType: string
 }) {
-  const { draft, toggleMaterialsPreset, setMaterialsQuantity } = useVisitDraft()
+  const { draft, toggleMaterialsPreset, setMaterialsQuantity, setNoSaltReason } = useVisitDraft()
 
   const presets = materialPresetsFor(serviceType)
   // NOTHING AT ALL for a service type that consumes no materials. Belt and braces with the caller's
@@ -115,26 +120,6 @@ export function MaterialsCapture({
         })}
       </ul>
 
-      {/* THE CONFLICT WARNING, AFTER the choice, and it is deliberately NOT a gate. It states a
-          consequence and offers the alternative; it does not ask for a confirmation and it does not
-          disable anything.
-
-          WHY NOT A GATE. ADR-0016 declined a consent tap in front of Start for reasons that apply
-          exactly here — and a crew salting a no-salt property in freezing rain is often making the
-          RIGHT call, because ice on a walk to a front door is also a liability. Blocking the record
-          would mean the app refuses to hold the truth about what happened, so the crew records nothing
-          and the office learns it from the customer's phone call instead.
-
-          TURF-028 (d) owns asking for a REASON here, recorded as a business fact and never worded as a
-          consent. It is still unbuilt on purpose: this ticket ships the capture so (d) has a real
-          input to guard rather than a hypothetical one. */}
-      {conflicts ? (
-        <p role="status" className="mt-2 text-sm text-danger-ink">
-          That melts. This property refused it — {ALTERNATIVE_COPY[alternative]} Tell the office if
-          the conditions made it necessary.
-        </p>
-      ) : null}
-
       {/* THE QUANTITY, FREE TEXT, and every attribute on this input is a decision:
 
           `inputMode="text"` NOT "decimal" — the honest answers are words. "~350 lb", "half a hopper",
@@ -165,6 +150,93 @@ export function MaterialsCapture({
           className="mt-1 block min-h-touch w-full rounded-md border-2 border-hairline bg-surface px-3 text-base text-ink placeholder:text-ink-subtle focus:border-primary focus:outline-none"
         />
       </label>
+
+      {/* THE CONFLICT WARNING, LAST IN THE SECTION and deliberately NOT a gate. It states a
+          consequence and offers the alternative; it does not ask for a confirmation and it does not
+          disable anything.
+
+          LAST, NOT DIRECTLY AFTER THE BUTTONS, and that placement is measured rather than assumed.
+          Rendered above the quantity field it pushed the quantity input down as it appeared — and on a
+          screen whose action bar is fixed to the bottom, a block that grows mid-column shifts the
+          control the crew is already reaching for. Verified in a browser at 430px: from here the
+          textarea has the whole scroll below it and nothing above it moves. */}
+      {/* WHY NOT A GATE. ADR-0016 declined a consent tap in front of Start for reasons that apply
+          exactly here — and a crew salting a no-salt property in freezing rain is often making the
+          RIGHT call, because ice on a walk to a front door is also a liability. Blocking the record
+          would mean the app refuses to hold the truth about what happened, so the crew records nothing
+          and the office learns it from the customer's phone call instead.
+
+          THE REASON FIELD BELOW IS TURF-028 (d) — a business fact, never worded as a consent. */}
+      {conflicts ? (
+        // TURF-028 (d). THE REASON, ASKED INLINE — not as a gate, not as a confirmation, and not
+        // behind a second tap.
+        //
+        // WHY IT IS NOT ENFORCED, which is a deliberate departure from the ticket's wording. (d) asked
+        // for a REQUIRED reason. That is unbuildable in the field without refusing the completion, and
+        // refusing it loses the arrival and departure timestamps travelling in the same payload — the
+        // snow liability record — over a missing sentence. Every version of that block is worse than
+        // the record it protects, which is the same argument ADR-0016 used to decline the gate before
+        // Start. So the requirement moved to the office worklist (`getNoSaltExceptions`), where a row
+        // stays on the list until someone writes a reason, and being blocked costs nobody a tap in the
+        // dark. This field is the office's INPUT QUALITY, asked at the one moment the answer is known.
+        //
+        // WORDED AS A BUSINESS FACT, never a consent. Not "acknowledge", not "confirm", not
+        // "override" — a crew member cannot bind a customer to accepting damage to their own beds, so
+        // a control that implied they had would be a false record with a UI behind it (ADR-0016).
+        //
+        // AND A CREW SALTING HERE IS OFTEN RIGHT. Freezing rain on a walk to a front door is also a
+        // liability, and the honest software response is to hold the truth about what happened rather
+        // than to argue with the person standing on the ice.
+        <div className="mt-2 rounded-md border-2 border-danger/50 bg-danger-soft p-3">
+          {/* THE LIVE REGION IS THE TWO SENTENCES, NOT THE WHOLE BLOCK. `role="status"` on the
+              container wrapped the label and the textarea inside a live region: the entire block
+              announces as one polite utterance on the tap, and some assistive tech treats a `status`
+              subtree as read-only text — which is the wrong semantic for something you type into.
+              Scoped to the advisory copy, which is what a live region is for. */}
+          <div role="status">
+            <p className="text-sm font-semibold text-danger-ink">
+              That melts, and this property refused it.
+            </p>
+            <p className="mt-1 text-sm text-danger-ink">
+              {ALTERNATIVE_COPY[alternative]} If the conditions made it necessary anyway, say what
+              they were — the office needs it before the customer calls.
+            </p>
+          </div>
+
+          <label className="mt-2.5 block">
+            <span className="text-sm text-ink-muted">What made it necessary?</span>
+            <textarea
+              // A TEXTAREA, not an input: the honest answer is a short sentence ("sheet ice on the
+              // front walk, safety call") and a single-line field that scrolls horizontally is
+              // unreadable back to the person typing it in the dark.
+              //
+              // `rows={2}` FIXED, so the box does not grow as it is typed. This sits above a
+              // bottom-fixed action bar, and a growing element would push Complete downward while the
+              // crew is already reaching for it — gloved, 18°F, dark. Reserving the height is the
+              // whole point.
+              rows={2}
+              maxLength={MAX_REASON_LENGTH}
+              autoComplete="off"
+              placeholder="Sheet ice on the front walk"
+              // POINTS AT THE CONSEQUENCE. A screen-reader user tabbing here otherwise hears only
+              // "What made it necessary?" and never "you can still finish without this" — which is the
+              // one sentence the whole unenforced design rests on.
+              aria-describedby="no-salt-reason-consequence"
+              value={draft.noSaltReason ?? ''}
+              onChange={(event) => setNoSaltReason(event.target.value)}
+              className="mt-1 block w-full resize-none rounded-md border-2 border-hairline bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-subtle focus:border-primary focus:outline-none"
+            />
+          </label>
+
+          {/* SAYS WHAT HAPPENS IF IT IS LEFT BLANK, rather than pretending it is mandatory. A field
+              labelled required that the button ignores teaches a crew that labels here are noise; a
+              field that states the consequence is one they can make a real decision about. */}
+          <p id="no-salt-reason-consequence" className="mt-1.5 text-xs text-danger-ink/80">
+            You can still finish without this. It will show up on the office list until someone
+            explains it.
+          </p>
+        </div>
+      ) : null}
 
       {/* WHY IT MATTERS, once, at the bottom. The crew knows what salt is; what is easy to miss is
           that this line is BILLED, so skipping it is not a tidiness problem. Stated as the reason

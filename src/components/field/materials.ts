@@ -116,6 +116,15 @@ const JOIN = ' · '
 /** Longest stored value, matching `materialsUsed: optionalNote(500)` in visits.schema.ts. */
 export const MAX_MATERIALS_LENGTH = 500
 
+/**
+ * Longest no-salt exception reason, matching `noSaltExceptionReason: optionalNote(300)`.
+ *
+ * TIGHTER THAN THE NOTE DEFAULT (2,000) because this is one sentence typed with gloves on, and it is
+ * bounded in BOTH places on purpose — the input stops accepting characters the action would reject,
+ * so a crew never types past a limit and then loses the tail on submit.
+ */
+export const MAX_REASON_LENGTH = 300
+
 export function materialPresetById(id: string): (typeof MATERIAL_PRESETS)[number] | undefined {
   return MATERIAL_PRESETS.find((preset) => preset.id === id)
 }
@@ -205,4 +214,34 @@ export function conflictsWithNoSalt(
     (permitted === 'customer_supplies_own' && preset.id === 'customer_own')
 
   return { conflicts: !allowed, permitted }
+}
+
+/**
+ * THE DRAFT'S MATERIALS FIELDS AFTER A PRESET IS TAPPED.
+ *
+ * PURE, AND EXTRACTED FROM THE STORE ON PURPOSE. The rule it encodes — re-tapping clears the choice,
+ * and changing the product clears the REASON — is the one place this feature can go quietly wrong, so
+ * it is testable without a browser, a provider tree or localStorage.
+ *
+ * THE DEFECT IT PREVENTS, caught in review rather than in production: a crew taps "Bulk salt" on a
+ * no-salt property, types "sheet ice on the walk", then corrects the product to "Sand or grit". The
+ * conflict is gone and the textarea unmounts — but a reason left in the draft would still travel on the
+ * payload, producing a compliant record carrying an explanation for something that did not happen.
+ *
+ * WHY NOT A COMPONENT EFFECT. The textarea is unmounted by the time the correction lands, so an
+ * effect-based clear depends on a render that has already been thrown away. Only the state transition
+ * sees every case, and this is that transition.
+ */
+export function materialsAfterPresetTap(
+  current: { materialsPresetId: string | null; noSaltReason: string | null },
+  tappedId: string,
+): { materialsPresetId: string | null; noSaltReason: string | null } {
+  return {
+    // Re-tapping the chosen product clears it. A mis-tap needs an undo, and a separate clear control
+    // would be a seventh gloved target on a grid of six.
+    materialsPresetId: current.materialsPresetId === tappedId ? null : tappedId,
+    // ALWAYS CLEARED, including on the re-tap that clears the product. The reason answers "why THIS
+    // product here", so it cannot outlive the product it explains.
+    noSaltReason: null,
+  }
 }

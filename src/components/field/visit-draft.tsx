@@ -31,6 +31,7 @@
 import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from 'react'
 
 import { parseCrewSize } from './crew-size'
+import { materialsAfterPresetTap } from './materials'
 
 export type VisitDraft = {
   /** Ids of the tapped note presets. */
@@ -64,6 +65,14 @@ export type VisitDraft = {
    * means untouched; the composed value that reaches the database is null too, never ''.
    */
   materialsQuantity: string | null
+  /**
+   * WHY SOMETHING THAT MELTS WENT DOWN ON A NO-SALT PROPERTY (TURF-028 (d)).
+   *
+   * A BUSINESS FACT, never a consent — see `visits.no_salt_exception_reason`. Null on essentially
+   * every stop: it is only ever asked for on the rare property-plus-product combination, which is
+   * what keeps it from becoming muscle memory.
+   */
+  noSaltReason: string | null
 }
 
 const EMPTY_DRAFT: VisitDraft = {
@@ -72,6 +81,7 @@ const EMPTY_DRAFT: VisitDraft = {
   crewSize: null,
   materialsPresetId: null,
   materialsQuantity: null,
+  noSaltReason: null,
 }
 
 function storageKey(visitId: string): string {
@@ -97,8 +107,14 @@ function parseDraft(raw: string | null): VisitDraft | null {
   try {
     const parsed: unknown = JSON.parse(raw)
     if (typeof parsed !== 'object' || parsed === null) return null
-    const { presetIds, doneScopeIds, crewSize, materialsPresetId, materialsQuantity } =
-      parsed as Partial<VisitDraft>
+    const {
+      presetIds,
+      doneScopeIds,
+      crewSize,
+      materialsPresetId,
+      materialsQuantity,
+      noSaltReason,
+    } = parsed as Partial<VisitDraft>
     return {
       // Filtered to strings rather than trusted: this value survives an app version change, and a
       // shape written by older code must degrade to an empty draft, never crash the crew screen.
@@ -117,6 +133,7 @@ function parseDraft(raw: string | null): VisitDraft | null {
       // two places would let them disagree about what a stale draft means.
       materialsPresetId: typeof materialsPresetId === 'string' ? materialsPresetId : null,
       materialsQuantity: typeof materialsQuantity === 'string' ? materialsQuantity : null,
+      noSaltReason: typeof noSaltReason === 'string' ? noSaltReason : null,
     }
   } catch {
     return null
@@ -205,6 +222,8 @@ type VisitDraftContextValue = {
   toggleMaterialsPreset(id: string): void
   /** Store the typed quantity. Not debounced: localStorage is synchronous and a draft is small. */
   setMaterialsQuantity(quantity: string): void
+  /** Store the reason a melting product went down on a property that refused it. */
+  setNoSaltReason(reason: string): void
   clear(): void
 }
 
@@ -245,6 +264,7 @@ export function VisitDraftProvider({
       // rubber-stamped. Blank forces a decision per stop, and the presets are what make that cheap.
       materialsPresetId: null,
       materialsQuantity: null,
+      noSaltReason: null,
     }),
     [initialDoneScopeIds],
   )
@@ -285,9 +305,16 @@ export function VisitDraftProvider({
       toggleMaterialsPreset: (id) =>
         storeFor(visitId, initial).update((current) => ({
           ...current,
-          // Re-tapping the chosen product clears it. A mis-tap needs an undo, and a separate clear
-          // button would be a seventh gloved target on a grid of six.
-          materialsPresetId: current.materialsPresetId === id ? null : id,
+          // THE RULE LIVES IN `materials.ts` rather than inline, so it is testable without a provider
+          // tree or localStorage — and so the store cannot drift from what the tests assert. It covers
+          // both halves: re-tapping clears the product, and ANY product change clears the reason.
+          //
+          // The reason must not outlive the product it explains. A crew who taps "Bulk salt" on a
+          // no-salt property, types "sheet ice", then corrects to "Sand or grit" would otherwise ship a
+          // compliant record carrying an explanation for something that did not happen. Cleared in the
+          // STORE and not in a component effect, because the textarea has already unmounted by then —
+          // only the state transition sees every case.
+          ...materialsAfterPresetTap(current, id),
         })),
       setMaterialsQuantity: (quantity) =>
         storeFor(visitId, initial).update((current) => ({
@@ -295,6 +322,11 @@ export function VisitDraftProvider({
           // '' stored as null, so an emptied field is indistinguishable from an untouched one — both
           // mean "no quantity recorded", and `composeMaterials` treats them identically.
           materialsQuantity: quantity.trim() === '' ? null : quantity,
+        })),
+      setNoSaltReason: (reason) =>
+        storeFor(visitId, initial).update((current) => ({
+          ...current,
+          noSaltReason: reason.trim() === '' ? null : reason,
         })),
       clear: () => storeFor(visitId, initial).clear(),
     }),

@@ -1,6 +1,7 @@
 import { CalendarOff, LockKeyhole } from 'lucide-react'
 import type { Metadata } from 'next'
 import { HeldAccountsPanel, UnassignedStopsPanel, UnbilledQueuePanel } from '@/components/office/day-board-attention'
+import { NoSaltExceptionPanel } from '@/components/office/no-salt-exception-panel'
 import { CrewColumn } from '@/components/office/day-board-crews'
 import { RouteOrderActions } from '@/components/office/route-order-actions'
 import { DayBoardScheduleActions } from '@/components/office/day-board-schedule-actions'
@@ -9,6 +10,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { brand } from '@/config/brand'
 import { requirePermission } from '@/auth/guard'
 import { getCrewOptions } from '@/db/queries/crews'
+import { getNoSaltExceptions } from '@/db/queries/no-salt-exceptions'
 import { getDayBoard } from '@/db/queries/day-board'
 import { can } from '@/lib/auth'
 import { businessLocalDate } from '@/lib/datetime'
@@ -140,12 +142,16 @@ export default async function BoardPage() {
   // and a reader who cannot schedule has no use for the dispatch roster (src/db/queries/crews.ts).
   const canSchedule = can(auth.data.role, 'visit:write:schedule')
 
-  const [board, crewOptions] = await Promise.all([
+  const [board, crewOptions, noSaltExceptions] = await Promise.all([
     getDayBoard(businessLocalDate(), {
       role: auth.data.role,
       scope: auth.data.scope,
     }),
     canSchedule ? getCrewOptions({ role: auth.data.role }) : [],
+    // WHERE SOMETHING THAT MELTS WENT DOWN ON A PROPERTY THAT REFUSED IT (TURF-028 (d)). Not scoped to
+    // today, deliberately: the whole point is that a January application goes unnoticed until April,
+    // and a report defaulting to today would show nothing on every day but the one it happened.
+    getNoSaltExceptions({ role: auth.data.role }),
   ])
 
   const hasWork = board.totalStops > 0
@@ -253,6 +259,12 @@ export default async function BoardPage() {
           </div>
           <div className="space-y-4">
             <UnbilledQueuePanel unbilled={board.unbilled} />
+            {/* NO-SALT EXCEPTIONS (TURF-028 (d)). In BOTH branches, like the unbilled queue and for the
+                same reason: it is a standing record question, not a today question — a January salt
+                application still needs explaining on a Sunday in August, and rendering it only when
+                today has work would hide it on exactly the quiet days somebody has time to chase it.
+                It renders nothing when the operation has no no-salt properties. */}
+            <NoSaltExceptionPanel report={noSaltExceptions} />
           </div>
         </div>
       ) : (
@@ -292,6 +304,12 @@ export default async function BoardPage() {
           </div>
           <div className="space-y-4">
             <UnbilledQueuePanel unbilled={board.unbilled} />
+            {/* NO-SALT EXCEPTIONS (TURF-028 (d)). In BOTH branches, like the unbilled queue and for the
+                same reason: it is a standing record question, not a today question — a January salt
+                application still needs explaining on a Sunday in August, and rendering it only when
+                today has work would hide it on exactly the quiet days somebody has time to chase it.
+                It renders nothing when the operation has no no-salt properties. */}
+            <NoSaltExceptionPanel report={noSaltExceptions} />
           </div>
         </div>
       )}

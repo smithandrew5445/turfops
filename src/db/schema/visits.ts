@@ -264,6 +264,35 @@ export const visits = pgTable(
     materialsCostMicros: bigint('materials_cost_micros', { mode: 'bigint' }),
     materialsBilledMicros: bigint('materials_billed_micros', { mode: 'bigint' }),
 
+    /**
+     * WHY SOMETHING THAT MELTS ICE WENT DOWN ON A PROPERTY THAT REFUSED IT (TURF-028 (d)).
+     *
+     * A BUSINESS FACT, NEVER A CONSENT, and the column name carries that: not
+     * `no_salt_acknowledged`, not `no_salt_override`, not `..._confirmed_by`. ADR-0016 turns on
+     * exactly this distinction — a crew member cannot bind a customer to accepting damage, so a
+     * column whose name asserts they did would be a false record with a schema behind it. What is
+     * recordable is what happened and why: "Sheet ice on the front walk, safety call."
+     *
+     * ITS OWN COLUMN RATHER THAN APPENDED TO `materials_used`, and this is a defect caught in review
+     * before it shipped. `composeMaterials` truncates the composed string at 500 characters from the
+     * END, so appending the reason last means a long quantity silently eats it — the UI showed a
+     * reason, the column holds none, and no test would notice. A separate column also lets the office
+     * QUERY for "applied something that melts, gave no reason", which an appended substring cannot
+     * support without parsing.
+     *
+     * NULL IS THE NORMAL STATE, on two different paths that must not be confused. On the vast
+     * majority of visits there is no restriction to explain. On the ones where there IS a conflict,
+     * null means "nobody wrote down why" — which is the row the office worklist exists to surface,
+     * because the reason is why a $400 replanted bed conversation goes one way or the other.
+     *
+     * NOT REQUIRED BY ANY CONSTRAINT, deliberately. A CHECK forcing a reason whenever a melting
+     * product is recorded would need to know what the PROPERTY permits, which lives on another table
+     * — and enforcing it in the field would mean refusing a completion, which loses the arrival and
+     * departure timestamps that ARE the snow liability record. The requirement is enforced on the
+     * office worklist instead, against an actor who can be blocked at no cost.
+     */
+    noSaltExceptionReason: text('no_salt_exception_reason'),
+
     crewNote: text('crew_note'),
 
     completedAt: timestamp('completed_at', { withTimezone: true }),

@@ -72,6 +72,11 @@ const MUTABLE_COLUMNS = [
   'crew_note',
   'accumulation_inches',
   'materials_used',
+  // TURF-028 (d). A crew completion on a no-salt property writes this too, and the moment a spec taps
+  // one, a restore that omitted the column would leave the demo carrying a reason for a storm that the
+  // seed says had a different one — or an explanation on a row the seed leaves unexplained. Added
+  // BEFORE such a spec exists, because the failure would present as the seed being wrong.
+  'no_salt_exception_reason',
   'completed_at',
   'skip_reason',
   'skip_note',
@@ -94,6 +99,7 @@ const COLUMN_SOURCE = {
   crew_note: 'crewNote',
   accumulation_inches: 'accumulationInches',
   materials_used: 'materialsUsed',
+  no_salt_exception_reason: 'noSaltExceptionReason',
   completed_at: 'completedAt',
   skip_reason: 'skipReason',
   skip_note: 'skipNote',

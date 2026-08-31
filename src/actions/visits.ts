@@ -7,6 +7,7 @@ import { and, count, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { requirePermission } from '@/auth/guard'
 import { db } from '@/db/client'
 import { crews } from '@/db/schema/crews'
+import { properties } from '@/db/schema/properties'
 import { visitCrewAssists, visitStatusEvents, visits } from '@/db/schema/visits'
 import {
   type CancelReason,
@@ -25,6 +26,7 @@ import {
   MAX_VISITS,
   createVisitSchema,
   fieldErrorsFrom,
+  recordNoSaltReasonSchema,
   recordVisitAssistSchema,
   removeVisitAssistSchema,
   reorderRouteSchema,
@@ -101,6 +103,18 @@ type VisitStateRow = {
   arrivalAt: Date | null
   /** Loaded for correctVisitTimestamps to refuse invoiced visits. */
   invoiceId: string | null
+  /**
+   * Whether the PROPERTY refuses salt (TURF-028 (d)).
+   *
+   * A join, and it is worth one, because the no-salt reason is only meaningful against a property that
+   * carries the restriction — and the client cannot be the authority on that. A crew types a reason at
+   * 4:10am; the office clears `is_no_salt` at 4:20 because the customer relented; the crew's `/today`
+   * re-renders, the warning and its textarea unmount, and `draft.noSaltReason` is still in
+   * localStorage and still on the payload. Without this the completion stores an explanation for a
+   * conflict that no longer exists, on a property the worklist will never surface — so nobody ever
+   * sees the contradiction. Checked here rather than trusted from the payload.
+   */
+  propertyIsNoSalt: boolean
 }
 
 async function loadVisitState(visitId: string): Promise<VisitStateRow | null> {
@@ -116,8 +130,12 @@ async function loadVisitState(visitId: string): Promise<VisitStateRow | null> {
       assignedCrew: visits.assignedCrew,
       arrivalAt: visits.arrivalAt,
       invoiceId: visits.invoiceId,
+      propertyIsNoSalt: properties.isNoSalt,
     })
     .from(visits)
+    // INNER, not left: a visit cannot exist without a property (`visits.property_id` is NOT NULL with
+    // an FK), so there is no row this drops that the previous query returned.
+    .innerJoin(properties, eq(properties.id, visits.propertyId))
     .where(and(eq(visits.id, visitId), isNull(visits.deletedAt)))
     .limit(1)
 
@@ -480,6 +498,19 @@ export async function completeVisit(input: unknown): Promise<Result<VisitMutatio
       crewNote: data.crewNote,
       accumulationInches: data.accumulationInches,
       materialsUsed: data.materialsUsed,
+      // WHY, when a melting product went down somewhere that refused it (TURF-028 (d)). Its own
+      // column rather than appended to `materials_used`, so a long quantity cannot silently truncate
+      // the reason away and so the office worklist can query for its ABSENCE.
+      //
+      // DROPPED WHEN THE PROPERTY DOES NOT REFUSE SALT, and the server is the only party that can make
+      // that call. The field control clears the reason whenever the PRESET changes
+      // (`materialsAfterPresetTap`), but the conflict depends on the PROPERTY too — and a stale draft
+      // in localStorage outlives an office edit that lifted the restriction. Storing the reason then
+      // would leave an explanation for a conflict that does not exist, on a row the worklist filters
+      // out, so nobody would ever see it. Silently dropped rather than rejected: refusing the
+      // completion over it would lose the liability timestamps, which is the whole reason this field is
+      // unenforced in the first place.
+      noSaltExceptionReason: visit.propertyIsNoSalt ? data.noSaltExceptionReason : null,
       revenueMicros: data.revenueMicros,
       materialsCostMicros: data.materialsCostMicros,
       materialsBilledMicros: data.materialsBilledMicros,
@@ -1442,6 +1473,94 @@ export async function reorderRoute(
   revalidatePath('/today')
 
   return ok({ crewId: data.crewId, reordered: data.visitIds.length })
+}
+
+/**
+ * RECORD WHY A MELTING PRODUCT WENT DOWN, AFTER THE FACT (TURF-028 (d)).
+ *
+ * THE DEFECT THIS CLOSES, found by `redline` before this shipped. `completeVisit` was the only writer
+ * of `no_salt_exception_reason`, and `complete` is TERMINAL (`src/domain/visits/status.ts`), so the
+ * reason was writable only in the seconds between tapping the preset and tapping Complete — by the
+ * crew, on that device. The office worklist rendered "No reason recorded. Ask Crew B." and the answer
+ * to that phone call had nowhere to go. Every unexplained row would have sat on `/board` permanently,
+ * which is the exact "unclearable row teaches the office the screen is noise" failure
+ * `no-salt-exceptions.ts` argues against in writing.
+ *
+ * `visit:write:job_costing` RATHER THAN `field_progress` OR `schedule`. This is an office correction to
+ * the record of a finished job, which is what that permission names — the same category as revenue and
+ * materials cost. `field_progress` would hand it to crew, and a crew filling in why another crew
+ * salted somewhere is not a record, it is a guess. `schedule` is about what happens when.
+ *
+ * NO IDEMPOTENCY KEY AND NO STATUS EVENT, deliberately, and the reasoning is `correctVisitTimestamps`'s:
+ * `visit_status_events.no_self_transition` forbids complete→complete, and this write is idempotent by
+ * nature — submitting the same sentence twice leaves the same sentence. `updated_at` is the only audit,
+ * which is the same accepted limitation recorded for timestamp corrections.
+ *
+ * IT REFUSES A VISIT THAT IS NOT COMPLETE. A scheduled visit has spread nothing, so there is no
+ * application to explain, and accepting one would let a reason be pre-written for work not yet done —
+ * which would clear the row off the worklist before the thing it describes had happened.
+ */
+export async function recordNoSaltReason(
+  input: unknown,
+): Promise<Result<{ visitId: string }>> {
+  const auth = await requirePermission('visit:write:job_costing')
+  if (!auth.ok) return auth
+
+  const parsed = recordNoSaltReasonSchema.safeParse(input)
+  if (!parsed.success) {
+    return err({
+      code: 'VALIDATION_FAILED',
+      message: 'Check the highlighted fields and try again.',
+      fields: fieldErrorsFrom(parsed.error),
+    })
+  }
+  const data = parsed.data
+
+  const visit = await loadVisitState(data.visitId)
+  if (!visit) return err(VISIT_NOT_FOUND)
+
+  const rowAuth = authorizeVisitRow(auth.data, visit)
+  if (!rowAuth.ok) return rowAuth
+
+  if (visit.status !== 'complete') {
+    return err({
+      code: 'VISIT_NOT_COMPLETE',
+      message: 'That visit is not finished yet, so there is nothing applied to explain.',
+    })
+  }
+
+  await db
+    .update(visits)
+    .set({ noSaltExceptionReason: data.reason, updatedAt: new Date() })
+    .where(
+      and(eq(visits.id, data.visitId), eq(visits.status, 'complete'), isNull(visits.deletedAt)),
+    )
+
+  // '/board' is where the worklist lives and the row must leave the unexplained group the moment this
+  // returns; the property record carries the visit's history, so both.
+  revalidatePath('/board')
+  revalidateVisitSurfaces(visit.propertyId)
+
+  return ok({ visitId: data.visitId })
+}
+
+/**
+ * Form wrapper for the board's no-salt reason field.
+ *
+ * A NATIVE FORM POST, so it works with JavaScript off — the whole worklist is otherwise a Server
+ * Component, and this keeps the one interactive thing on it degradable (ADR-0002).
+ */
+export async function submitNoSaltReasonForm(
+  _previous: VisitFormState,
+  formData: FormData,
+): Promise<VisitFormState> {
+  const result = await recordNoSaltReason({
+    visitId: formData.get('visitId'),
+    reason: formData.get('reason'),
+  })
+  if (!result.ok) return { result, values: stringValues(formData) }
+
+  return { result }
 }
 
 /**

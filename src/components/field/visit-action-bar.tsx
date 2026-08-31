@@ -211,6 +211,10 @@ export function VisitActionBar({
         // `composeMaterials` owns the null-vs-empty-string distinction, so this line cannot
         // accidentally store '' and make "nobody wrote it down" look deliberate.
         materialsUsed: composeMaterials(draft.materialsPresetId, draft.materialsQuantity),
+        // WHY, on the rare no-salt conflict (TURF-028 (d)). Sent unconditionally: the draft holds null
+        // on every other stop, and gating the key on a conflict check here would put a second copy of
+        // that rule in the payload builder — where it could disagree with the one the control renders.
+        noSaltExceptionReason: draft.noSaltReason,
       }
       // NO MONEY FIELD. `revenueMicros` and friends are a separate permission
       // (visit:write:job_costing) and the outbox refuses them at enqueue. Nothing here can grow one

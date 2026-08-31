@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { completeVisitSchema, startVisitSchema } from '@/actions/visits.schema'
 
-import { composeMaterials } from './materials'
+import { MAX_REASON_LENGTH, composeMaterials } from './materials'
 import { buildCrewNote, laborHoursForCrew } from './visit-progress'
 
 // THE PAYLOAD THE CREW SCREEN BUILDS MUST SATISFY THE SCHEMA IT IS SENT TO (TURF-020).
@@ -52,6 +52,8 @@ function completionPayload(overrides: Record<string, unknown> = {}): Record<stri
     }),
     // WHAT THEY SPREAD. Null on a mowing stop, which is the untouched case and the common one.
     materialsUsed: composeMaterials(null, null),
+    // Null on every stop but the rare no-salt conflict (TURF-028 (d)).
+    noSaltExceptionReason: null,
     ...overrides,
   }
 }
@@ -238,6 +240,58 @@ describe('the materials line on the completion payload (TURF-028 capture)', () =
       completionPayload({ materialsUsed: composeMaterials('bulk_salt', 'x'.repeat(900)) }),
     )
     expect(parsed.error?.issues.map((issue) => issue.path.join('.')) ?? []).toEqual([])
+    expect(parsed.success).toBe(true)
+  })
+})
+
+describe('the no-salt exception reason on the completion payload (TURF-028 (d))', () => {
+  it('parses a reason alongside the materials line', () => {
+    const parsed = completeVisitSchema.safeParse(
+      completionPayload({
+        materialsUsed: composeMaterials('bulk_salt', '~200 lb'),
+        noSaltExceptionReason: 'Sheet ice on the front walk, safety call.',
+      }),
+    )
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.')) ?? []).toEqual([])
+    expect(parsed.success).toBe(true)
+    // BOTH ARRIVE, and separately. The reason is its own column precisely so a long quantity cannot
+    // truncate it away — a passing parse that merged them would defeat the point.
+    expect(parsed.success && parsed.data.materialsUsed).toBe('Bulk salt · ~200 lb')
+    expect(parsed.success && parsed.data.noSaltExceptionReason).toBe(
+      'Sheet ice on the front walk, safety call.',
+    )
+  })
+
+  it('parses when no reason was given, because it is never required', () => {
+    // THE RULING PINNED. (d) asked for a REQUIRED reason; requiring it here would reject the whole
+    // completion and lose the arrival and departure timestamps travelling with it — the snow liability
+    // record — over a missing sentence. The requirement is enforced on the office worklist instead.
+    const parsed = completeVisitSchema.safeParse(
+      completionPayload({ materialsUsed: composeMaterials('bulk_salt', '~200 lb') }),
+    )
+    expect(parsed.success).toBe(true)
+    expect(parsed.success && parsed.data.noSaltExceptionReason).toBeNull()
+  })
+
+  it('rejects a reason longer than the input allows', () => {
+    // The input caps at MAX_REASON_LENGTH and so does the schema. Asserting the schema half means a
+    // caller bypassing the UI cannot write a 2,000-character essay into a column the office reads as
+    // one sentence.
+    const parsed = completeVisitSchema.safeParse(
+      completionPayload({ noSaltExceptionReason: 'x'.repeat(MAX_REASON_LENGTH + 1) }),
+    )
+    expect(parsed.success).toBe(false)
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.'))).toContain(
+      'noSaltExceptionReason',
+    )
+  })
+
+  it('accepts a reason exactly at the limit', () => {
+    // The boundary in the other direction, so an off-by-one cannot silently reject the longest thing
+    // the input let the crew type.
+    const parsed = completeVisitSchema.safeParse(
+      completionPayload({ noSaltExceptionReason: 'x'.repeat(MAX_REASON_LENGTH) }),
+    )
     expect(parsed.success).toBe(true)
   })
 })

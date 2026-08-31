@@ -1,12 +1,16 @@
+import { readFileSync } from 'node:fs'
+
 import { describe, expect, it } from 'vitest'
 
 import {
   MATERIAL_PRESETS,
   MAX_MATERIALS_LENGTH,
+  MAX_REASON_LENGTH,
   composeMaterials,
   conflictsWithNoSalt,
   materialPresetById,
   materialPresetsFor,
+  materialsAfterPresetTap,
 } from './materials'
 
 describe('composeMaterials', () => {
@@ -229,3 +233,149 @@ describe('materialPresetsFor', () => {
     }
   })
 })
+
+describe('the no-salt reason travels with the completion (TURF-028 (d))', () => {
+  // WHY THESE LIVE HERE rather than in a component test. The two failure modes below are both about
+  // the DRAFT's shape, and both were caught in review rather than by running the app — a stale reason
+  // attached to a corrected product would be invisible until the office read a record explaining
+  // something that did not happen.
+
+  it('the reason is bounded well under the materials line it sits beside', () => {
+    // ONE REAL RELATION, and the tautologies that used to sit here are gone. `expect(MAX_REASON_LENGTH)
+    // .toBe(300)` restated the constant's own definition, and its comment claimed to prove agreement
+    // with the Zod schema while never touching it — that agreement is genuinely covered by
+    // `completion-payload.test.ts`, which parses `MAX_REASON_LENGTH` and `+1` against the real schema.
+    //
+    // What survives is the ORDERING, which is a claim about two independent constants: one sentence
+    // typed with gloves on must be a tighter bound than the whole materials line.
+    expect(MAX_REASON_LENGTH).toBeLessThan(MAX_MATERIALS_LENGTH)
+  })
+
+  it('is NOT composed into the materials string', () => {
+    // THE DEFECT THIS PREVENTS, and it is why the reason got its own column. `composeMaterials`
+    // truncates from the END at 500, so appending the reason last means a long quantity eats it: the
+    // UI showed a reason, the column holds none, and no test would notice.
+    //
+    // ASSERTED BEHAVIOURALLY. The previous version checked `composeMaterials.length === 2` and that the
+    // output did not contain the literal word "reason" — arity is not behaviour (a module-level read
+    // keeps arity at 2) and "reason" could never appear in "Bulk salt · ~200 lb", so both passed against
+    // a deliberately broken implementation. This composes a materials line at the very edge of the
+    // column's bound: if a reason were ever appended, the result would exceed it or lose the quantity.
+    const composed = composeMaterials('bulk_salt', '~200 lb')
+    expect(composed).toBe('Bulk salt · ~200 lb')
+
+    const atTheLimit = composeMaterials('bulk_salt', 'x'.repeat(MAX_MATERIALS_LENGTH))
+    expect(atTheLimit).toHaveLength(MAX_MATERIALS_LENGTH)
+    // The PRODUCT survives truncation — the front of the string is what the office report matches on.
+    expect(atTheLimit?.startsWith('Bulk salt')).toBe(true)
+  })
+
+  it('never words the reason prompt as a consent, anywhere the crew reads it', () => {
+    // ADR-0016's wording rule, pinned WHERE THE RISK ACTUALLY IS. The previous version iterated preset
+    // labels — "Bulk salt", "Sand or grit" — which were never going to say "acknowledge". The exposure
+    // is the reason block's own copy, so this reads the component source.
+    //
+    // A SOURCE SCAN, the same pattern as `page-stats.test.ts` and `seeded-ids.test.ts`: the strings are
+    // JSX prose with no exported constant to assert against, and the alternative is rendering a client
+    // component for a copy rule.
+    const source = readFileSync(
+      new URL('./materials-capture.tsx', import.meta.url),
+      'utf8',
+    )
+    // COMMENTS STRIPPED FIRST, and this is not a detail. The rationale comments legitimately NAME the
+    // forbidden words — 'Not "acknowledge", not "confirm", not "override"' — so a naive scan fails on
+    // the very reasoning that makes the code correct. What is being checked is what the CREW READS.
+    const conflictBlock = stripComments(source.slice(source.indexOf('{conflicts ?')))
+    expect(
+      conflictBlock.length,
+      'the conflict block was not found — did the guard change?',
+    ).toBeGreaterThan(300)
+
+    for (const forbidden of ['acknowledge', 'i agree', 'override', 'customer agreed', 'consent']) {
+      expect(conflictBlock.toLowerCase(), forbidden).not.toContain(forbidden)
+    }
+
+    // NON-VACUOUS, TWICE OVER: the stripped block still holds the prose the crew reads (so the scan is
+    // looking at something), and it no longer holds the comment prose that names the forbidden words (so
+    // the strip is doing its job rather than the scan passing on an empty string).
+    expect(conflictBlock).toContain('What made it necessary?')
+    expect(conflictBlock).not.toContain('WORDED AS A BUSINESS FACT')
+  })
+})
+
+describe('materialsAfterPresetTap', () => {
+  it('chooses a product when none was chosen', () => {
+    expect(materialsAfterPresetTap({ materialsPresetId: null, noSaltReason: null }, 'bulk_salt')).toEqual(
+      { materialsPresetId: 'bulk_salt', noSaltReason: null },
+    )
+  })
+
+  it('replaces a different product', () => {
+    expect(
+      materialsAfterPresetTap({ materialsPresetId: 'bulk_salt', noSaltReason: null }, 'sand_grit'),
+    ).toEqual({ materialsPresetId: 'sand_grit', noSaltReason: null })
+  })
+
+  it('clears the product when the same one is tapped again', () => {
+    // A mis-tap needs an undo, and a separate clear control would be a seventh gloved target on a grid
+    // of six.
+    expect(
+      materialsAfterPresetTap({ materialsPresetId: 'bulk_salt', noSaltReason: null }, 'bulk_salt'),
+    ).toEqual({ materialsPresetId: null, noSaltReason: null })
+  })
+
+  it('CLEARS THE REASON when the product is corrected — the defect this function exists for', () => {
+    // The exact sequence caught in review: tap "Bulk salt" on a no-salt property, type "sheet ice",
+    // then correct the product to "Sand or grit". The conflict is gone and the textarea unmounts, but a
+    // reason left in the draft still travels on the payload — producing a compliant record carrying an
+    // explanation for something that did not happen.
+    expect(
+      materialsAfterPresetTap(
+        { materialsPresetId: 'bulk_salt', noSaltReason: 'Sheet ice on the front walk' },
+        'sand_grit',
+      ),
+    ).toEqual({ materialsPresetId: 'sand_grit', noSaltReason: null })
+  })
+
+  it('clears the reason on the re-tap that clears the product too', () => {
+    // The case a narrower fix would miss. Clearing the product leaves nothing for a reason to explain,
+    // so a reason surviving here is the same stale record by a different route.
+    expect(
+      materialsAfterPresetTap(
+        { materialsPresetId: 'bulk_salt', noSaltReason: 'Sheet ice' },
+        'bulk_salt',
+      ),
+    ).toEqual({ materialsPresetId: null, noSaltReason: null })
+  })
+
+  it('leaves no reason behind for ANY product transition', () => {
+    // The sweep, so a future preset cannot be added down a path that keeps a stale reason.
+    for (const from of MATERIAL_PRESETS) {
+      for (const to of MATERIAL_PRESETS) {
+        const next = materialsAfterPresetTap(
+          { materialsPresetId: from.id, noSaltReason: 'stale' },
+          to.id,
+        )
+        expect(next.noSaltReason, `${from.id} -> ${to.id}`).toBeNull()
+      }
+    }
+  })
+
+  it('does not mutate the state it was given', () => {
+    const current = { materialsPresetId: 'bulk_salt', noSaltReason: 'Sheet ice' }
+    materialsAfterPresetTap(current, 'sand_grit')
+    expect(current).toEqual({ materialsPresetId: 'bulk_salt', noSaltReason: 'Sheet ice' })
+  })
+})
+
+/**
+ * Source with comments removed — both `//` lines and JSX comment blocks.
+ *
+ * Crude on purpose, and safe for this one job: it is used only to decide which STRINGS a crew reads on
+ * screen, and the call site asserts the result is non-vacuous in both directions rather than trusting
+ * it. A real parser for a copy rule would be a dependency and a maintenance surface for no additional
+ * certainty.
+ */
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^\s*\/\/.*$/gm, ' ')
+}

@@ -1,10 +1,10 @@
 # TURF-028: high-stakes flags — the acknowledgement gate is declined, the flags get sharper instead
 
 Slice: 1 — Property record + visit tracking
-Status: in progress — (a), (b), (c) done, (e) resolved (2026-08-22), and **(d) is UNBLOCKED as of
-2026-08-28: the materials capture it needed now exists.** (d) itself — the reason prompt when a melting
-product is recorded on a no-salt property — is still deliberately unbuilt; see its entry for what
-changed and what is left.
+Status: **done — 2026-08-30.** (a), (b), (c) done, (e) resolved (2026-08-22), and (d) shipped
+2026-08-30 as two halves: an unenforced reason field on the crew screen, plus an office worklist where
+the ticket's "requires an explicit reason" is actually enforced. See its entry for why the enforcement
+point moved off the field.
 Size: L (was M — the gate was one component and one column; what replaces it touches the flag
 model, the route list, and the Complete path. Item (a) alone is an **S** and is designed to ship
 on its own if nothing else in this ticket does.)
@@ -271,7 +271,48 @@ In `green-thumb`'s priority order. (a) is the one to ship first.
       and is still correct — it is the enforcement point `green-thumb` called right, because the
       mistake happens ~40 minutes in when the spreader goes on, not at Start.
 
-- [ ] **(d, as specified — awaiting the capture above) The no-salt check fires on the Complete / materials path.** Recording salt or de-icer
+- [x] **(d) DONE — 2026-08-30, as TWO HALVES, and the enforcement point moved.**
+
+      **The field half is unenforced and that is the ruling, not a shortcut.** Tapping a melting preset
+      on a no-salt property reveals a reason field inline, with the copy "You can still finish without
+      this. It will show up on the office list until someone explains it." It does not gate, disable, or
+      block. `field-scout`'s original design was a new outbox blocked state
+      (`requires_materials_justification`); that was dropped after checking the Outbox — `blocked` is
+      TERMINAL and there is no amend operation, so a blocked completion at 4am would strand the arrival
+      and departure timestamps that ARE the liability record on a snow push. Trading a liability record
+      for a sentence is the wrong trade in the exact scenario the ticket cares about.
+
+      Placement was MEASURED, not assumed: the reveal sits LAST in the section, because a browser check
+      showed it pushed the quantity field down under the fixed action bar when it rendered first.
+
+      **The office half is where "requires an explicit reason" is actually enforced.**
+      `src/db/queries/no-salt-exceptions.ts` plus `NoSaltExceptionPanel` on `/board` — a worklist of
+      every melting application on a property that refused it, unexplained rows first and newest first
+      within each group, with the crew to ask and what the property does take. Modelled on the odometer
+      gap report. Both explained and unexplained rows are listed on purpose: one exception in a season
+      is a judgement call, five is a crew ignoring the flag, and only the pattern answers that.
+
+      **It matches the PRODUCT SLOT, never keywords.** `composeMaterials` always puts the product first,
+      so the report is a prefix match (`like 'Bulk salt%'`). The asymmetry against `materials.ts`'s
+      refusal to answer from text is deliberate and argued in the query file: a false positive costs the
+      office one glance at a desk, and costs the crew its trust in every future warning.
+
+      **Permitted pairs are excluded** — a property that accepts pet-safe de-icer does not generate an
+      unclearable row for pet-safe de-icer, while bulk salt on that same property still flags.
+
+      **THE COLUMN IS ITS OWN, and is a business fact.** `visits.no_salt_exception_reason`
+      (migration 0011), nullable, no CHECK. Never `no_salt_acknowledged` or `_override`: a crew member
+      cannot bind a customer to accepting damage to their own beds (ADR-0016). Not appended to
+      `materials_used` because `composeMaterials` truncates from the END at 500, so appending would
+      silently eat it. No CHECK because the constraint would need another table's row, and enforcing it
+      in the field would refuse a completion.
+
+      Covered by `no-salt-exception-view-model.test.ts` (ordering and counts),
+      `integration/no-salt-exceptions.test.ts` (the predicate against real Postgres, including that the
+      match is anchored and that "no salt used, sanded only" does NOT flag), and
+      `e2e/no-salt-exceptions.spec.ts` (both row shapes, the panel being mounted, and the crew denial).
+
+      **Original specification, met:** Recording salt or de-icer
       against a `no_salt` property is not accepted silently: it requires an explicit reason,
       recorded as a **business fact** (what was applied and why) and never worded as a promise or
       a consent. It fires at the moment of the mistake, never becomes muscle memory because it
