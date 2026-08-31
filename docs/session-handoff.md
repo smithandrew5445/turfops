@@ -70,12 +70,12 @@ convenience. `.env*` files are likewise absent by design. A restore needs `.env`
 | Integration tests | **103 passing** (11 files) |
 | e2e | **160 passing** — green in both parallel and `--workers=1` runs |
 | typecheck / lint / `next build` | clean |
-| Working tree | **CLEAN** — everything pushed; local `main` == `origin/main` at `11b5aa9` |
-| Live demo | **https://turfops-mu.vercel.app** — **NOT yet running `11b5aa9`; TURF-028 (d) is unverified live** |
+| Working tree | **CLEAN** — everything pushed; local `main` == `origin/main` at `7876a7c`+ |
+| Live demo | **https://turfops-mu.vercel.app** — running `7876a7c`, deployed and verified 2026-08-31. TURF-028 (d) confirmed live, including the office write round trip |
 | Nightly reset cron | **installed and verified** (`0 9 * * *`, registered and enabled) |
 | Migrations | **12 applied** (0000–0011) |
 | ADRs | **16 recorded** |
-| Open tickets | **73 files** in `docs/tickets/` |
+| Open tickets | **74 files** in `docs/tickets/` |
 
 ### The live demo URL, because this cost real time
 
@@ -115,16 +115,23 @@ from **`vercel alias ls`**. Start there.
 
 ## What to pick up next, in order
 
-### 0. DEPLOY AND VERIFY `11b5aa9` — do this first
+### 0. DONE — `7876a7c` deployed and verified live 2026-08-31
 
-TURF-028 (d) is committed, pushed, built clean and fully tested, and **has never run in production.**
-The office reason form (`no-salt-reason-form.tsx`) is the FIRST client island on `/board`, so it is
-exactly the shape that works locally and fails on a cold serverless start.
+TURF-028 (d) runs in production. All 7 no-salt specs pass against
+`https://turfops-mu.vercel.app`, including the office write round trip — the collapsed
+"Record what they said" form saves the reason and moves the row out of the unexplained group. The
+landing page serves 1848 / 12 migrations, confirming the deployed code is current.
 
-Verify after deploying: `/board` renders the No-salt exceptions panel, the seeded Feb 4 row at
-2207 Birch Hollow Way shows "Explained" with the crew's quoted reason, and the collapsed
-"Record what they said" form saves and moves a row out of the unexplained group.
-`npx vercel alias ls` first — see the URL trap below.
+**Two findings from running the suite against production, which is worth doing after every deploy:**
+
+- **TURF-073 (new)** — an oversized upload returns 413 with **no error body** on Vercel, while it
+  carries `PHOTO_TOO_LARGE` locally. The platform proxy aborts before the handler can reply. The
+  safety property holds (refused, nothing stored); the crew-facing MESSAGE is what is lost.
+- **`route-order.spec.ts:247` fails against production in parallel, passes serially and passes
+  locally.** Not a defect in the deploy. `withSeededDayLock` guards the DATABASE, but against a live
+  deployment the APP SERVER is shared too, so Next can serve a cached `/board` render populated by
+  whichever spec loaded it last while the rows underneath are correct. Use `--workers=1` when pointing
+  the suite at production.
 
 ### 1. TURF-043 — backup veto on phase 2
 
@@ -316,7 +323,7 @@ happened on 2026-08-31: `crew-size.spec.ts` failed, looked like a real regressio
 flight, and was cured by `npm run db:seed` with no code change. It is the single cheapest wrong
 diagnosis to avoid on this project.
 
-Then read `docs/roadmap.md` for the build order and `docs/tickets/` for the 73 ticket files. `CLAUDE.md`
+Then read `docs/roadmap.md` for the build order and `docs/tickets/` for the 74 ticket files. `CLAUDE.md`
 remains binding: the portability budget, the cost rules, and the job-costing spine are the three things
 that shape every decision — and the standing constraints at the top of THIS file are binding too, since
 they do not appear anywhere in the code.
