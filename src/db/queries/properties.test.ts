@@ -12,6 +12,8 @@ import type { PropertyActivityThread, PropertyActivityVisit } from './property-a
 const getPropertyActivityThread = vi.hoisted(() => vi.fn())
 
 vi.mock('./property-activity', () => ({
+  // Real value, not a stand-in: activity-history.ts derives its default page from it.
+  ACTIVITY_THREAD_LIMIT: 25,
   getPropertyActivityThread,
   getPhotosForVisits: vi.fn(),
 }))
@@ -195,6 +197,19 @@ describe('load-earlier affordance', () => {
       thread(Array.from({ length: 5 }, (_, i) => visit({ id: `v${i}` })), {}, 50),
     )
     expect((await getPropertyRecord('prop-1', OFFICE))?.hasEarlierActivity).toBe(false)
+  })
+
+  // TURF-066: the link existed and the page never asked for more rows.
+  it('asks the query for the default page unless the full history is requested', async () => {
+    getPropertyActivityThread.mockResolvedValue(thread([visit()], {}, 25))
+
+    const recent = await getPropertyRecord('prop-1', OFFICE)
+    expect(getPropertyActivityThread).toHaveBeenLastCalledWith('prop-1', OFFICE, { limit: 25 })
+    expect(recent?.activityHistory).toBe('recent')
+
+    const all = await getPropertyRecord('prop-1', OFFICE, {}, { history: 'all' })
+    expect(getPropertyActivityThread).toHaveBeenLastCalledWith('prop-1', OFFICE, { limit: 200 })
+    expect(all?.activityHistory).toBe('all')
   })
 })
 

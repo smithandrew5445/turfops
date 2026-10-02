@@ -1,12 +1,7 @@
 # TURF-053: Activity thread `?history=all` parameter is unresolved
 
 Slice: cross-cutting — dead link, pre-existing
-Status: **todo — and no longer speculative. VERIFIED BROKEN 2026-08-27.**
-`activity-thread.tsx:360` links `?history=all`, and
-`src/app/(office)/properties/[id]/page.tsx` never destructures `searchParams` at all — zero
-references. `getPropertyRecord` is called with no limit override, so `ACTIVITY_THREAD_LIMIT = 25`
-always applies. **The link reloads the same 25 rows with an ignored query param**, which is a dead
-control on an office screen. Any "the claim is speculative" framing below is superseded.
+Status: **review** — 2026-10-02. Resolved by TURF-066: the link now works. See that ticket.
 Size: XS
 
 ## Why
@@ -32,7 +27,7 @@ This is the cheapest possible ticket: zero lines if it works, ~3 lines if it doe
 
 ## Acceptance criteria
 
-- [ ] Either the link works and a test asserts it, or the link is gone
+- [x] Either the link works and a test asserts it, or the link is gone — it works (TURF-066)
 
 ## Notes
 

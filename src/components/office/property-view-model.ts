@@ -330,4 +330,6 @@ export type PropertyRecord = {
   /** Drives the "Load earlier activity" affordance without a second count query. */
   hasEarlierActivity: boolean
   earlierActivityRangeLabel: string | null
+  /** Which page of the thread this is. `all` is bounded, so it can still be full (TURF-066). */
+  activityHistory: 'recent' | 'all'
 }

@@ -21,6 +21,7 @@ import { customers } from '@/db/schema/customers'
 import { properties } from '@/db/schema/properties'
 import { can } from '@/lib/auth'
 import { formatDate, formatMinutes, parseCalendarDate } from '@/lib/datetime'
+import { activityLimitFor, type ActivityHistory } from './activity-history'
 import type { FileStore } from '@/adapters/storage/types'
 import type {
   ActivityEntry,
@@ -292,8 +293,12 @@ export async function getPropertyRecord(
   propertyId: string,
   viewer: Viewer,
   deps: GetPropertyRecordDeps = {},
+  options: { history?: ActivityHistory } = {},
 ): Promise<PropertyRecord | null> {
-  const thread = await getPropertyActivityThread(propertyId, viewer)
+  const history = options.history ?? 'recent'
+  const thread = await getPropertyActivityThread(propertyId, viewer, {
+    limit: activityLimitFor(history),
+  })
   if (thread === null) return null
 
   const { property, visits, limit } = thread
@@ -385,6 +390,7 @@ export async function getPropertyRecord(
     // history, or a button that loads nothing.
     hasEarlierActivity: visits.length >= limit,
     earlierActivityRangeLabel: null,
+    activityHistory: history,
   }
 }
 

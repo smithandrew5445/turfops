@@ -289,6 +289,10 @@ export type ActivityThreadProps = {
   activity: readonly ActivityEntry[]
   hasEarlierActivity: boolean
   earlierActivityRangeLabel: string | null
+  /** Which page of the thread is showing; `all` is the bounded full history (TURF-066). */
+  activityHistory: 'recent' | 'all'
+  /** Where "Load earlier activity" goes. Passed in, like `addVisitHref`. */
+  fullHistoryHref: string
   /** Where "Add visit" goes — passed in so the thread does not know the route shape. */
   addVisitHref: string
   /**
@@ -309,6 +313,8 @@ export function ActivityThread({
   activity,
   hasEarlierActivity,
   earlierActivityRangeLabel,
+  activityHistory,
+  fullHistoryHref,
   addVisitHref,
   scheduleActionsFor,
   assistActionsFor,
@@ -351,18 +357,26 @@ export function ActivityThread({
         </ol>
       )}
 
-      {hasEarlierActivity ? (
+      {/* A link with a search param rather than client state keeps this a Server Component and
+          keeps the earlier history linkable. The page READS the param (TURF-066); before that,
+          this link reloaded the same 25 rows, a dead control on the durable-record screen. */}
+      {hasEarlierActivity && activityHistory === 'recent' ? (
         <PanelFooter className="text-center">
-          {/* TODO(TURF-006): paginate through conduit's query. A link with a search param
-              rather than client state keeps this a Server Component and keeps the earlier
-              history linkable. */}
           <Link
-            href={`${addVisitHref.replace('/visits/new', '')}?history=all`}
+            href={fullHistoryHref}
             className="font-medium text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
           >
             Load earlier activity
             {earlierActivityRangeLabel ? ` (${earlierActivityRangeLabel})` : ''}
           </Link>
+        </PanelFooter>
+      ) : null}
+      {/* The full history is bounded, so it can still come back full. Say so plainly rather than
+          offer a second "load more" that would load the same rows. */}
+      {hasEarlierActivity && activityHistory === 'all' ? (
+        <PanelFooter className="text-center text-sm text-ink-muted">
+          Showing the most recent <span className="tabular">{activity.length}</span> entries, the
+          longest history this screen loads.
         </PanelFooter>
       ) : null}
     </Panel>

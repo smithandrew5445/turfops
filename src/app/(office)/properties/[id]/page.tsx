@@ -18,6 +18,7 @@ import { requirePermission } from '@/auth/guard'
 import { createS3FileStore, s3ConfigFromEnv } from '@/adapters/storage/s3'
 import type { FileStore } from '@/adapters/storage/types'
 import { getCrewOptions } from '@/db/queries/crews'
+import { parseActivityHistory } from '@/db/queries/activity-history'
 import { getPropertyRecord } from '@/db/queries/properties'
 import { can } from '@/lib/auth'
 
@@ -69,7 +70,11 @@ function AgreementBadges({ agreements }: { agreements: readonly AgreementSummary
   if (agreements.length === 0) {
     return (
       <p className="mt-2 text-sm text-ink-muted">
-        No agreement on this property — visits here are one-offs.
+        {/* The absence is a missing FEATURE, not a fact about this property: `agreements` is empty
+            for every property because the table does not exist yet (TURF-067). Saying "no
+            agreement" would read as data on a property that is mown every week. */}
+        Recurring agreements are not built yet, so nothing here says how often this property is
+        served — check the visit history below.
       </p>
     )
   }
@@ -105,8 +110,17 @@ export async function generateMetadata({
   return { title: `${record.property.addressLine1} — ${brand.name}` }
 }
 
-export default async function PropertyPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function PropertyPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
   const { id } = await params
+  // `?history=all` is "Load earlier activity" (TURF-066). Parsed as a closed set: it picks one of
+  // two bounded limits and is never interpolated. A Promise in Next 16, like `params`.
+  const history = parseActivityHistory(await searchParams)
 
   // AUTHORIZE FIRST. The property record carries revenue, invoice links and customer
   // financials, so the read is gated on a permission the crew role does not hold — UI-level
@@ -145,7 +159,12 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
   // — so NO photo displayed on this screen at all, including the 14 seeded ones. Nothing errored
   // and nothing logged; the page just quietly had no pictures, which is the worst shape of defect
   // for a feature whose entire point is liability evidence on a snow visit.
-  const record = await getPropertyRecord(id, { role: auth.data.role }, { fileStore: photoStore() })
+  const record = await getPropertyRecord(
+    id,
+    { role: auth.data.role },
+    { fileStore: photoStore() },
+    { history },
+  )
 
   // The EMPTY-ROUTE case, distinct from an empty activity feed: a property that does not exist
   // is a 404, not a blank record. not-found.tsx renders the recovery path.
@@ -247,6 +266,8 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
             activity={activity}
             hasEarlierActivity={record.hasEarlierActivity}
             earlierActivityRangeLabel={record.earlierActivityRangeLabel}
+            activityHistory={record.activityHistory}
+            fullHistoryHref={`/properties/${id}?history=all#activity-thread-heading`}
             addVisitHref={addVisitHref}
             // CANCEL AND RESCHEDULE, per visit (TURF-008). Rendered here rather than inside the
             // thread so the thread keeps no knowledge of a client island, and so the controls appear
