@@ -328,6 +328,18 @@ export const equipmentRows: EquipmentRow[] = [
 // blade physically comes off. "Truck 1 belongs to Crew A" does NOT end, because that truck pulls
 // the mowing trailer in May — close it at season end and "what am I on today" returns nothing
 // for six months and the field screen looks broken.
+/**
+ * THE DAY CREW A MOVED FROM THE 36" TO THE 52" — relative to TODAY, like the mows it splits.
+ *
+ * It was the literal '2026-05-31'. The mowing history is clock-derived (weekly, ending TODAY), so as
+ * the calendar rolled the fixed boundary slid toward the start of the history: by 2026-10-02 the 36"
+ * had about three mows before it, under MIN_SAMPLE_FOR_RATE, and /costing silently dropped its
+ * right-sizing sentence. Ten weeks back leaves both machines comfortably past the threshold on any
+ * seed date. The row KEYS below still spell the original dates: they are stable identifiers, not
+ * dates, and changing them would orphan rows on an already-seeded database.
+ */
+export const RIGHT_SIZING_SWAP_DATE = addDays(TODAY, -7 * 10)
+
 export const assignmentRows: AssignmentRow[] = [
   // THE RIGHT-SIZING EXPERIMENT. Two rows, one crew, one machine change, a labelled boundary.
   {
@@ -336,7 +348,7 @@ export const assignmentRows: AssignmentRow[] = [
     crewId: crewIdFor(CREW_A),
     crew: CREW_A,
     assignedOn: '2026-04-06',
-    releasedOn: '2026-05-31',
+    releasedOn: RIGHT_SIZING_SWAP_DATE,
     reason: 'Season start — Crew A on the 36" for the tight Cedar Ridge lots.',
     assignedByUserId: USER_OFFICE,
   },
@@ -345,7 +357,7 @@ export const assignmentRows: AssignmentRow[] = [
     equipmentId: EQ_TORO_52,
     crewId: crewIdFor(CREW_A),
     crew: CREW_A,
-    assignedOn: '2026-06-01',
+    assignedOn: addDays(RIGHT_SIZING_SWAP_DATE, 1),
     releasedOn: null,
     reason:
       'Trial: does Crew A cut minutes-per-1000-sq-ft on the 52" stander vs. the 36" walk-behind? Compare Apr-May against Jun onward.',

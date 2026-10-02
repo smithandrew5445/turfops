@@ -2,7 +2,12 @@ import postgres from 'postgres'
 import { expect, test } from './fixtures'
 
 import { E2E_PREFIX, e2eName } from './test-prefix'
-import { assignmentRows } from '../src/db/seed/equipment'
+import { addDays } from '../src/db/seed/calendar'
+import { assignmentRows, RIGHT_SIZING_SWAP_DATE } from '../src/db/seed/equipment'
+
+// The seeded Toro span opens the day after the right-sizing swap. The swap is relative to the seed's
+// TODAY (it was a literal 2026-05-31 that the calendar rolled past), so read it, never restate it.
+const TORO_SINCE = addDays(RIGHT_SIZING_SWAP_DATE, 1)
 
 // END-TO-END FOR THE ASSIGNMENT HISTORY (TURF-033): move a machine between crews through the real
 // form and see BOTH spans.
@@ -165,7 +170,7 @@ test.describe('office assignment history', () => {
     await cleanUp()
   })
 
-  test('shows the seeded 52" Toro history, including the 5/31 boundary the comparison rests on', async ({
+  test('shows the seeded 52" Toro history, including the swap boundary the comparison rests on', async ({
     page,
   }) => {
     const sql = connect()
@@ -180,8 +185,8 @@ test.describe('office assignment history', () => {
     await page.goto(`/equipment/${toroId}/assignments`)
     await expect(page.getByRole('heading', { name: 'Assignment history', level: 1 })).toBeVisible()
 
-    // THE OPEN SPAN, from 2026-06-01 — the row that exists only because the 36" moved on 5/31.
-    const open = page.getByRole('row').filter({ hasText: '2026-06-01' })
+    // THE OPEN SPAN, from the day after the swap — the row that exists only because the 36" moved.
+    const open = page.getByRole('row').filter({ hasText: TORO_SINCE })
     await expect(open).toContainText('Crew A')
     await expect(open).toContainText('Has it now')
     // Its reason is the labelled experiment the whole slice exists for.
@@ -330,7 +335,7 @@ test.describe('office assignment history', () => {
     // The first reader `crew_equipment_assignments` has ever had outside psql.
     const toro = page.getByRole('row').filter({ hasText: '52" Toro' })
     await expect(toro).toContainText('Crew A')
-    await expect(toro).toContainText('since 2026-06-01')
+    await expect(toro).toContainText(`since ${TORO_SINCE}`)
 
     await toro.getByRole('link', { name: /Crew A/ }).click()
     await expect(page).toHaveURL(/\/equipment\/[0-9a-f-]+\/assignments$/)

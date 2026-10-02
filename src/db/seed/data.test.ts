@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import { addDays } from './calendar'
 import { TODAY, visitRows } from './data'
-import { equipmentDailyLogRows } from './equipment'
+import { assignmentRows, equipmentDailyLogRows, RIGHT_SIZING_SWAP_DATE } from './equipment'
+import { MIN_SAMPLE_FOR_RATE } from '@/components/office/job-costing-view-model'
+import { CREW_A } from './accounts'
 
 // INVARIANTS THE SEED MUST HOLD ON EVERY DAY IT IS RUN, not just the day it was written.
 //
@@ -275,5 +277,28 @@ describe('every seeded visit id is unique', () => {
       beyond.map((row) => row.scheduledDate),
       'a seeded visit sits more than a week past today. If that date is a literal it will collide with the derived cadence the moment the clock reaches it — derive it from TODAY',
     ).toEqual([])
+  })
+})
+
+// /costing's right-sizing sentence needs BOTH of Crew A's mowers past MIN_SAMPLE_FOR_RATE. The swap
+// date was once a literal while the mows were clock-derived, so the calendar rolling quietly starved
+// the smaller mower of visits and the sentence vanished from the demo. Counted the way the query
+// joins: by crew, mowing, complete, and scheduled date inside the assignment window.
+describe('the right-sizing experiment has enough mows on both machines', () => {
+  const crewAMows = visitRows.filter(
+    (v) => v.assignedCrew === CREW_A && v.serviceType === 'mowing' && v.status === 'complete',
+  )
+
+  it('splits Crew A at a date inside the seeded mowing history', () => {
+    const released = assignmentRows.find((row) => row.releasedOn === RIGHT_SIZING_SWAP_DATE)
+    expect(released?.crew).toBe(CREW_A)
+    expect(RIGHT_SIZING_SWAP_DATE < TODAY).toBe(true)
+  })
+
+  it('quotes a rate on both sides of the swap', () => {
+    const before = crewAMows.filter((v) => v.scheduledDate <= RIGHT_SIZING_SWAP_DATE)
+    const after = crewAMows.filter((v) => v.scheduledDate > RIGHT_SIZING_SWAP_DATE)
+    expect(before.length).toBeGreaterThanOrEqual(MIN_SAMPLE_FOR_RATE)
+    expect(after.length).toBeGreaterThanOrEqual(MIN_SAMPLE_FOR_RATE)
   })
 })
