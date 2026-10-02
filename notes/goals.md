@@ -13,8 +13,8 @@ Legend: ✅ done · 🟡 partial / in progress · ⬜ not started · 🚫 out of
 
 | Goal | Status | Where it stands |
 |---|---|---|
-| **Phase 1: portfolio piece**, live and demoable | 🟡 | Demo live at turfops-mu.vercel.app with a nightly reset (TURF-041, 036). Public pages, SEO and legal are merged but not deployed (TURF-074); the support email is a placeholder (TURF-075). **Gaps:** the repo is still private, and some controls are dead or the copy is stale (TURF-053/066/067). |
-| **Phase 2: working software** the owner runs the business on | ⬜ | Blocked on a VPS and on TURF-043 (backups; `sentinel` holds the veto). The Docker image has been built and booted (TURF-042). Snow, messaging and invoicing are not built yet. |
+| **Phase 1: portfolio piece**, live and demoable | 🟡 | Demo live at turfops-mu.vercel.app with a nightly reset (TURF-041, 036). Public pages, the dead history link and the stale agreement copy are fixed on `main` but **not deployed** (TURF-074, 053, 066, 067). The support email is a placeholder (TURF-075). **Gap:** the repo is still private. |
+| **Phase 2: working software** the owner runs the business on | ⬜ | Blocked on a VPS and on TURF-043 (backups; `sentinel` holds the veto). The Docker image has been built and booted (TURF-042). Snow capture has started (TURF-014). Messaging and invoicing are not built. |
 
 ## 2. Roadmap slices (`docs/roadmap.md`)
 
@@ -47,7 +47,8 @@ means someone can see the result.
 
 | Goal | Status | Ticket |
 |---|---|---|
-| Snow visit capture (event-driven, overnight, 4 contract types) | ⬜ | TURF-014 |
+| Inches per push on the crew screen, plus snow note presets | ✅ | TURF-014 |
+| Snow contract types (per-push / per-inch / seasonal / hourly) | ⬜ | needs agreements |
 | Materials capture on the crew screen | ✅ | TURF-028 |
 | No-salt exception, recorded and enforced | ✅ | TURF-028 (d) |
 | Materials purchase reconciliation | ⬜ | TURF-016 |
@@ -83,7 +84,7 @@ means someone can see the result.
 | Item | Status |
 |---|---|
 | Business timezone is Central, labelled on screen | ✅ ADR-0010 amendment |
-| Agronomy, materials and seed data fit Minnesota | ⬜ TURF-076 |
+| Agronomy, materials and seed data fit Minnesota | ✅ TURF-076 |
 
 ## 7. Future customer portal: design for it, don't build it
 
@@ -98,7 +99,7 @@ means someone can see the result.
 | Item | Status |
 |---|---|
 | CI runs `npm run verify` on push | ✅ `.github/workflows/verify.yml` |
-| Integration tests against real Postgres | ✅ TURF-034 |
+| Integration tests against real Postgres | ✅ TURF-034; host-portable since 2026-10-02 |
 | e2e suite stable (parallel + serial) | ✅ TURF-039, 046 |
 | Tested backup + restore | 🟡 TURF-043 |
 | Repo public on GitHub | ⬜ owner action |
