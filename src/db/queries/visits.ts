@@ -419,6 +419,37 @@ const NOTE_PRESETS = [
   { id: 'gate-issue', label: 'Gate issue' },
 ] as const
 
+/**
+ * A plow stop's notes (TURF-014). "Extra trimming" on a 4am push is a button nobody can use, and a
+ * list of wrong answers teaches a crew the list is not for them. Ids are stable kebab-case because
+ * they are stored as text (TURF-025). From `green-thumb`, 2026-10-02.
+ */
+const SNOW_NOTE_PRESETS = [
+  { id: 'vehicle-in-way', label: 'Car in the way' },
+  { id: 'ice-on-walk', label: 'Ice on walks' },
+  { id: 'drift-or-refreeze', label: 'Drifting / refreeze' },
+  { id: 'pile-space-limited', label: 'Nowhere to pile' },
+  { id: 'property-damage', label: 'Damage (curb, edge, lawn)' },
+  { id: 'gate-issue', label: 'Gate issue' },
+] as const
+
+const TREATMENT_NOTE_PRESETS = [
+  { id: 'turf-issue', label: 'Turf issue' },
+  { id: 'watered-in', label: 'Product applied, watered in' },
+  { id: 'weed-or-grub-activity', label: 'Weed / grub activity' },
+  { id: 'people-or-pets-on-lawn', label: 'Pets or people on lawn' },
+  { id: 'gate-issue', label: 'Gate issue' },
+] as const
+
+/** The note presets for the stop in front of the crew, by what kind of work it is. */
+export function notePresetsFor(
+  serviceType: string | undefined,
+): readonly { id: string; label: string }[] {
+  if (serviceType === 'snow') return SNOW_NOTE_PRESETS
+  if (serviceType === 'treatment') return TREATMENT_NOTE_PRESETS
+  return NOTE_PRESETS
+}
+
 export type GetTodayForCrewDeps = {
   /** Optional: without object storage the last-visit photos are omitted, not fatal. */
   fileStore?: FileStore
@@ -533,7 +564,9 @@ export async function getTodayForCrew(
     isAheadOfPace,
     currentVisit,
     route,
-    notePresets: NOTE_PRESETS,
+    // BY THE CURRENT STOP'S SERVICE TYPE (TURF-014). The presets render on the current stop only,
+    // so its type is the one that decides; a mixed day gets the right list at each stop.
+    notePresets: notePresetsFor(current?.serviceType),
     // THE STEPPER'S STARTING COUNT (TURF-020). Resolved from the day's own completed stops in route
     // order, so a crew of three that has closed out two stops sees 3 on the third rather than 1.
     //

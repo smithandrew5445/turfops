@@ -215,6 +215,10 @@ export function VisitActionBar({
         // on every other stop, and gating the key on a conflict check here would put a second copy of
         // that rule in the payload builder — where it could disagree with the one the control renders.
         noSaltExceptionReason: draft.noSaltReason,
+        // INCHES THIS PASS (TURF-014). Sent unconditionally for the same reason as the line above:
+        // only the snow control can set it, so the draft holds null on every other stop, and the
+        // action plus `visits_accumulation_snow_only` both refuse it on a non-snow visit anyway.
+        accumulationInches: draft.accumulationInches,
       }
       // NO MONEY FIELD. `revenueMicros` and friends are a separate permission
       // (visit:write:job_costing) and the outbox refuses them at enqueue. Nothing here can grow one

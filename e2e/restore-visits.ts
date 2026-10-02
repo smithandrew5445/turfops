@@ -82,6 +82,11 @@ const MUTABLE_COLUMNS = [
   'skip_note',
   'is_billable',
   'assigned_crew',
+  // TURF-014. The snow-capture spec borrows today's seeded treatment stop as a snow stop, because every
+  // seeded snow visit is Dec-Mar and a control that renders only on snow is otherwise unreachable for
+  // most of the year. Restored in the SAME update as `accumulation_inches`, so the row never passes
+  // through "treatment with a depth", which `visits_accumulation_snow_only` would refuse.
+  'service_type',
 ] as const
 
 /** camelCase seed field ↔ snake_case column, for the columns above. Explicit rather than derived by
@@ -105,6 +110,7 @@ const COLUMN_SOURCE = {
   skip_note: 'skipNote',
   is_billable: 'isBillable',
   assigned_crew: 'assignedCrew',
+  service_type: 'serviceType',
 } as const satisfies Record<(typeof MUTABLE_COLUMNS)[number], string>
 
 function connect() {

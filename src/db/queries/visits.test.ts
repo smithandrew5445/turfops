@@ -828,3 +828,26 @@ describe('last-visit context (TURF-007 seam)', () => {
     expect(day.currentVisit).not.toBeNull()
   })
 })
+
+// TURF-014: a 4am plow stop offering "Extra trimming" teaches a crew the list is not for them.
+describe('notePresetsFor', () => {
+  it('gives a snow stop plow notes and none of the mowing ones', async () => {
+    const { notePresetsFor } = await import('./visits')
+    const ids = notePresetsFor('snow').map((preset) => preset.id)
+    expect(ids).toContain('pile-space-limited')
+    for (const mowingOnly of ['extra-trimming', 'irrigation-issue', 'debris-hauled', 'turf-issue']) {
+      expect(ids).not.toContain(mowingOnly)
+    }
+  })
+
+  it('keeps the mowing list for mowing, and for a day with no current stop', async () => {
+    const { notePresetsFor } = await import('./visits')
+    expect(notePresetsFor('mowing').map((preset) => preset.id)).toContain('extra-trimming')
+    expect(notePresetsFor(undefined).map((preset) => preset.id)).toContain('extra-trimming')
+  })
+
+  it('gives a treatment stop no mowing-only notes', async () => {
+    const { notePresetsFor } = await import('./visits')
+    expect(notePresetsFor('treatment').map((preset) => preset.id)).not.toContain('extra-trimming')
+  })
+})

@@ -4,6 +4,7 @@ import { CurrentJobCard } from '@/components/field/current-job-card'
 import { FieldCacheRegistrar } from '@/components/field/field-cache-registrar'
 import { LastVisitCard } from '@/components/field/last-visit-card'
 import { CrewSizeStepper } from '@/components/field/crew-size-stepper'
+import { AccumulationCapture } from '@/components/field/accumulation-capture'
 import { MaterialsCapture } from '@/components/field/materials-capture'
 import { materialPresetsFor } from '@/components/field/materials'
 import { NotePresets } from '@/components/field/note-presets'
@@ -375,6 +376,16 @@ export default async function TodayPage() {
                   {current.lastVisit ? <LastVisitCard lastVisit={current.lastVisit} /> : null}
                 </div>
               </div>
+
+              {/* HOW DEEP — snow only (TURF-014). Before the materials, because depth decides what
+                  went down. Same open-stop gate as the controls below it: the value travels on the
+                  `completeVisit` payload, so a closed stop has nothing to send it with. */}
+              {current.serviceType === 'snow' &&
+              (current.status === 'scheduled' || current.status === 'in_progress') ? (
+                <div className="mt-5">
+                  <AccumulationCapture />
+                </div>
+              ) : null}
 
               {/* WHAT THEY SPREAD OR APPLIED — snow and treatment (TURF-028's capture).
                   ABOVE the note presets and below the scope checklist, which is the order the work

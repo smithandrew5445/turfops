@@ -1,7 +1,7 @@
 # TURF-053: Activity thread `?history=all` parameter is unresolved
 
 Slice: cross-cutting — dead link, pre-existing
-Status: **review** — 2026-10-02. Resolved by TURF-066: the link now works. See that ticket.
+Status: **done** — 2026-10-02. Resolved by TURF-066: the link now works. See that ticket.
 Size: XS
 
 ## Why

@@ -228,8 +228,11 @@ export const visits = pgTable(
      * 11pm, 3am, and 7am — three visits. Recording 2/3/2 (this pass) rather than 7/7/7 (storm
      * total) is the difference between three low-tier pushes and three top-tier pushes on a
      * per-inch contract, which is several hundred dollars per account. The next reader will
-     * assume storm total, so it is stated here (green-thumb). Consistent with the check
-     * constraint below: 0 inches means a below-trigger skip, not a push.
+     * assume storm total, so it is stated here (green-thumb).
+     *
+     * 0 ON A COMPLETED VISIT IS A SALT-ONLY RUN — ice or freezing rain, a real billable event with no
+     * plowable depth (the crew's "Under 1″ / ice" preset, TURF-014). A stop NOT serviced because it
+     * fell short of the trigger is a skip with `snow_below_trigger`, not a 0 here.
      */
     accumulationInches: numeric('accumulation_inches', { precision: 4, scale: 1 }),
 

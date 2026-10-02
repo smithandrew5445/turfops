@@ -30,6 +30,7 @@
 
 import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from 'react'
 
+import { accumulationAfterTap, parseAccumulation } from './accumulation'
 import { parseCrewSize } from './crew-size'
 import { materialsAfterPresetTap } from './materials'
 
@@ -73,6 +74,11 @@ export type VisitDraft = {
    * what keeps it from becoming muscle memory.
    */
   noSaltReason: string | null
+  /**
+   * INCHES CLEARED ON THIS PASS, as an `ACCUMULATION_PRESETS` value (TURF-014). Snow only, and only
+   * ever set by the snow control. Null means untouched, which is never sent as 0.
+   */
+  accumulationInches: string | null
 }
 
 const EMPTY_DRAFT: VisitDraft = {
@@ -82,6 +88,7 @@ const EMPTY_DRAFT: VisitDraft = {
   materialsPresetId: null,
   materialsQuantity: null,
   noSaltReason: null,
+  accumulationInches: null,
 }
 
 function storageKey(visitId: string): string {
@@ -114,6 +121,7 @@ function parseDraft(raw: string | null): VisitDraft | null {
       materialsPresetId,
       materialsQuantity,
       noSaltReason,
+      accumulationInches,
     } = parsed as Partial<VisitDraft>
     return {
       // Filtered to strings rather than trusted: this value survives an app version change, and a
@@ -134,6 +142,7 @@ function parseDraft(raw: string | null): VisitDraft | null {
       materialsPresetId: typeof materialsPresetId === 'string' ? materialsPresetId : null,
       materialsQuantity: typeof materialsQuantity === 'string' ? materialsQuantity : null,
       noSaltReason: typeof noSaltReason === 'string' ? noSaltReason : null,
+      accumulationInches: parseAccumulation(accumulationInches),
     }
   } catch {
     return null
@@ -224,6 +233,8 @@ type VisitDraftContextValue = {
   setMaterialsQuantity(quantity: string): void
   /** Store the reason a melting product went down on a property that refused it. */
   setNoSaltReason(reason: string): void
+  /** Choose this pass's accumulation tier, or clear it by re-tapping the same one (TURF-014). */
+  toggleAccumulation(value: string): void
   clear(): void
 }
 
@@ -265,6 +276,7 @@ export function VisitDraftProvider({
       materialsPresetId: null,
       materialsQuantity: null,
       noSaltReason: null,
+      accumulationInches: null,
     }),
     [initialDoneScopeIds],
   )
@@ -327,6 +339,11 @@ export function VisitDraftProvider({
         storeFor(visitId, initial).update((current) => ({
           ...current,
           noSaltReason: reason.trim() === '' ? null : reason,
+        })),
+      toggleAccumulation: (value) =>
+        storeFor(visitId, initial).update((current) => ({
+          ...current,
+          accumulationInches: accumulationAfterTap(current.accumulationInches, value),
         })),
       clear: () => storeFor(visitId, initial).clear(),
     }),

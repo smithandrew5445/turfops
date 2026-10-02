@@ -1,6 +1,6 @@
 # TURF-066: the "show all history" link on the property record is a dead control
 
-**Status:** review — built 2026-10-02 (option 1, bounded). The e2e spec is written but NOT YET RUN: the machine it was built on has no database.
+**Status:** done — 2026-10-02 (option 1, bounded). e2e verified against local Postgres.
 **Size:** XS
 **Filed:** 2026-08-27
 **Depends on:** None
@@ -73,7 +73,7 @@ the query layer already takes a limit parameter.
 - [x] If kept: `searchParams` is awaited and parsed as a closed set, never interpolated into a query
 - [x] If kept: the "all" limit is BOUNDED (200, `src/db/queries/activity-history.ts`), not unlimited — a nested read over an unbounded thread is
       a slow screen waiting for a long-tenured account
-- [ ] *(written, not yet run: `e2e/activity-history.spec.ts`)* An e2e assertion that clicking it changes THE NUMBER OF RENDERED ENTRIES, not merely the URL —
+- [x] *(`e2e/activity-history.spec.ts`, passing)* An e2e assertion that clicking it changes THE NUMBER OF RENDERED ENTRIES, not merely the URL —
       the assertion that would have caught this
 - [x] *(already gone — no such fixme remains in that file)* The `test.fixme` at `e2e/equipment.spec.ts:366` is promoted to a real test or removed
 
