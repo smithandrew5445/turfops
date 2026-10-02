@@ -51,7 +51,30 @@ const PUBLIC_PREFIXES = [
  * an exact-match list into a total bypass. Kept exact so the failure is impossible rather than
  * merely unlikely.
  */
-const PUBLIC_EXACT_PATHS = ['/'] as const
+//
+// The rest are exact for the same reason, and each was measured or reasoned as a 307 to sign-in:
+//
+//   - '/faq', '/privacy', '/terms' — the public pages beside the landing page (TURF-074). A privacy
+//     policy you must sign in to read is not a privacy policy.
+//   - '/robots.txt', '/sitemap.xml' — a crawler has no cookie. robots.txt 307'd to sign-in on the
+//     live demo (TURF-041's findings), so crawlers got an HTML login page where the rules belong.
+//   - '/manifest.webmanifest' — the same 307 (TURF-041). The browser fetches it WITHOUT
+//     credentials by default, so even a signed-in crew tablet could not read it to install the app.
+//   - '/opengraph-image' — the link-preview image. Slack, LinkedIn and iMessage fetch it with no
+//     session; behind the proxy every shared link would preview as a broken image.
+//
+// src/config/site.ts keeps the SEO list; a test asserts every page on it is public here, so the two
+// cannot drift, without letting a copy edit there widen the security surface here.
+const PUBLIC_EXACT_PATHS = [
+  '/',
+  '/faq',
+  '/privacy',
+  '/terms',
+  '/robots.txt',
+  '/sitemap.xml',
+  '/manifest.webmanifest',
+  '/opengraph-image',
+] as const
 
 // The landing page each role should be sent to when it lands somewhere it may not be.
 //

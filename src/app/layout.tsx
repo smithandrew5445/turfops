@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { Archivo, IBM_Plex_Mono, Public_Sans } from 'next/font/google'
 import { brand } from '@/config/brand'
+import { siteOrigin } from '@/config/site'
 import './globals.css'
 
 // THE TYPEFACE PAIRING. Three faces, three jobs, self-hosted by next/font so there is no
@@ -37,7 +38,11 @@ const plexMono = IBM_Plex_Mono({
 })
 
 // ADR-0004: title comes from config so a rename is one edit, not a find-and-replace.
+//
+// `metadataBase` lets canonical links and link-preview URLs be written as paths; without it Next
+// resolves them against localhost and warns. The origin comes from AUTH_URL (src/config/site.ts).
 export const metadata: Metadata = {
+  metadataBase: siteOrigin(),
   title: brand.name,
   description: `${brand.name} — field-service management for lawncare, landscaping, and snow removal.`,
 }

@@ -144,8 +144,10 @@ describe('upload endpoint status code parity', () => {
     // `statusFor` or moves it to a helper still gets checked. The test is tied to the SOURCE SHAPE,
     // which means it breaks when the shape changes — and that is the review checkpoint.
     //
-    // This is a do-nothing assertion that documents the design.
-    expect(PHOTOS_ROUTE).toContain('photos/route.ts')
-    expect(INFO_IMAGES_ROUTE).toContain('info-images/route.ts')
+    // This is a do-nothing assertion that documents the design. Separators are normalised first:
+    // `join` yields backslashes on Windows, so a literal 'photos/route.ts' failed there and nowhere
+    // else — a red suite on one OS that said nothing about the code.
+    expect(PHOTOS_ROUTE.replaceAll('\\', '/')).toContain('photos/route.ts')
+    expect(INFO_IMAGES_ROUTE.replaceAll('\\', '/')).toContain('info-images/route.ts')
   })
 })

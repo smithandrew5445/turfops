@@ -53,7 +53,14 @@ function SubmitButton() {
   )
 }
 
-export function SignInForm({ next }: { next?: string }) {
+export function SignInForm({
+  next,
+  prefill,
+}: {
+  next?: string
+  /** The shared demo login, when the visitor arrived from a landing-page "Sign in as" button. */
+  prefill?: { email: string; password: string }
+}) {
   const [state, formAction] = useActionState(signIn, EMPTY)
 
   // `state.result` is a Result (ADR-0003) and is only ever the error branch — a success
@@ -120,7 +127,7 @@ export function SignInForm({ next }: { next?: string }) {
         spellCheck={false}
         // Focus lands here on load for a keyboard user, and the field is empty on first visit.
         // Not `autoFocus` on a re-render after failure — see defaultValue below.
-        defaultValue={state.email ?? ''}
+        defaultValue={state.email ?? prefill?.email ?? ''}
         // Points at the shared error region: the message is form-level (which credential was
         // wrong is deliberately not disclosed), so both fields reference the same text.
         describedBy={error ? ERROR_REGION_ID : undefined}
@@ -137,6 +144,8 @@ export function SignInForm({ next }: { next?: string }) {
         // saved one.
         autoComplete="current-password"
         required
+        // Only ever the PUBLIC demo password (see the sign-in page). Otherwise empty, as before.
+        defaultValue={prefill?.password}
         describedBy={error ? ERROR_REGION_ID : undefined}
         isInvalid={error !== undefined}
       />

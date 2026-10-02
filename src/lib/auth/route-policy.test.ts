@@ -1,6 +1,7 @@
 import { readdirSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { PUBLIC_PAGES } from '@/config/site'
 import { ROLES } from './roles'
 import { ROLE_HOME, isPublicPath, redirectTargetFor, routeAccessFor } from './route-policy'
 
@@ -17,6 +18,15 @@ describe('isPublicPath', () => {
     // The landing page. Public since TURF-024 — it is written for a hiring manager with no
     // account, and while it was private the redirect sent that visitor to /sign-in.
     '/',
+    // TURF-074: the pages beside it, and the files a crawler, a browser installing the app, or a
+    // link-preview bot fetches with no cookie.
+    '/faq',
+    '/privacy',
+    '/terms',
+    '/robots.txt',
+    '/sitemap.xml',
+    '/manifest.webmanifest',
+    '/opengraph-image',
   ]
   for (const path of publicPaths) {
     it(`treats ${path} as public`, () => {
@@ -32,7 +42,9 @@ describe('isPublicPath', () => {
   // /sign-in — a 307 that would have made the job silently never run while looking configured.
   // Cron handlers authorize themselves on a shared secret instead; see the comment on
   // PUBLIC_PREFIXES for why "public" here means "unshaped by the proxy", not "unauthenticated".
-  const privatePaths = ['/today', '/customers']
+  // '/faq/anything' and '/privacy-export' pin that the TURF-074 additions are EXACT matches: a
+  // prefix match on a short public word is how an office route named after it would go public.
+  const privatePaths = ['/today', '/customers', '/faq/anything', '/privacy-export']
   for (const path of privatePaths) {
     it(`treats ${path} as NOT public`, () => {
       expect(isPublicPath(path)).toBe(false)
@@ -222,6 +234,22 @@ describe('redirectTargetFor', () => {
       )
     }
   })
+})
+
+// THE SEO LIST AND THE ROUTE POLICY ARE KEPT SEPARATE ON PURPOSE, and this is what stops them
+// drifting (TURF-074). A page in the sitemap that the proxy redirects would be a sitemap full of
+// 307s to /sign-in; a page in the sitemap with no page.tsx would be a sitemap full of 404s. Both
+// have the same shape as ROLE_HOME's history above, so both are checked against disk.
+describe('PUBLIC_PAGES', () => {
+  const appDir = path.join(import.meta.dirname, '..', '..', 'app')
+  const routes = new Set(collectRoutes(appDir))
+
+  for (const { path: pagePath } of PUBLIC_PAGES) {
+    it(`${pagePath} is public in the route policy and has a page on disk`, () => {
+      expect(isPublicPath(pagePath)).toBe(true)
+      expect(routes.has(pagePath), `"${pagePath}" has no page.tsx under src/app`).toBe(true)
+    })
+  }
 })
 
 /** Every URL path under `dir` that has a `page.tsx`, with route groups stripped. */

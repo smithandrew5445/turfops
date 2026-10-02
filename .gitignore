@@ -37,3 +37,9 @@ next-env.d.ts
 # hashes, so this must never be committable (sentinel). Restore-verified backups are a
 # phase-2 requirement and land as a documented script, not as loose SQL in the tree.
 .backups/
+
+# SSH private keys (PuTTY .ppk and OpenSSH). A key in the repo root is one `git add .` from
+# being published.
+*.ppk
+id_rsa*
+id_ed25519*

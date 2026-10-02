@@ -15,6 +15,8 @@ import { Panel, PanelBody, PanelHeader } from '@/components/ui/panel'
 // column in a template.
 
 type DemoRole = {
+  /** The `?demo=` value the landing page's buttons pass to /sign-in to pre-fill this login. */
+  key: 'office' | 'crew'
   role: string
   email: string
   password: string
@@ -22,14 +24,16 @@ type DemoRole = {
   sees: string
 }
 
-const ROLES: readonly DemoRole[] = [
+export const DEMO_ACCOUNTS: readonly DemoRole[] = [
   {
+    key: 'office',
     role: 'Office',
     email: 'demo.office@turfops.example',
     password: 'demo-office-2026',
     sees: 'The property record — scope, gate codes, standing crew notes, service history, and money.',
   },
   {
+    key: 'crew',
     role: 'Crew',
     email: 'demo.crew@turfops.example',
     password: 'demo-crew-2026',
@@ -50,12 +54,21 @@ function Credential({ label, value }: { label: string; value: string }) {
   )
 }
 
+/**
+ * The demo login for a `?demo=` value, or undefined for anything else. Accepts `unknown` because
+ * it is fed straight from a query string: an unrecognised or repeated value simply pre-fills
+ * nothing.
+ */
+export function demoAccountFor(key: unknown): DemoRole | undefined {
+  return DEMO_ACCOUNTS.find((account) => account.key === key)
+}
+
 export function DemoCredentials() {
   return (
     <Panel>
       <PanelHeader as="h3" title="Demo logins" />
       <PanelBody className="space-y-5 py-4">
-        {ROLES.map((r) => (
+        {DEMO_ACCOUNTS.map((r) => (
           <div key={r.role} className="space-y-1.5">
             <p className="font-display text-base font-bold tracking-tight text-ink">{r.role}</p>
             <Credential label="Email" value={r.email} />

@@ -77,7 +77,7 @@ export default defineConfig({
     // rate limiter, which would make any test sharing its IP and window flaky.
     {
       name: 'office-desktop',
-      testIgnore: /(sign-in|denied-state)\.spec\.ts/,
+      testIgnore: /(sign-in|denied-state|public-pages)\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], storageState: '.auth/office.json' },
       dependencies: ['setup'],
     },
@@ -85,17 +85,20 @@ export default defineConfig({
     // desktop run with a narrow viewport.
     {
       name: 'field-mobile',
-      testIgnore: /(sign-in|denied-state)\.spec\.ts/,
+      testIgnore: /(sign-in|denied-state|public-pages)\.spec\.ts/,
       use: { ...devices['Pixel 7'], storageState: '.auth/crew.json' },
       dependencies: ['setup'],
     },
 
+    // `public-pages.spec.ts` (TURF-074) runs here too: it is about what a visitor with no cookie
+    // sees, and a stored session would mask a public page redirecting to sign-in.
+    //
     // The sign-in page itself, SIGNED OUT — `storageState` is deliberately unset. Running these
     // specs inside the projects above would redirect them straight off the page under test,
     // because /sign-in bounces an already-authenticated visitor to their role home.
     {
       name: 'signed-out',
-      testMatch: /(sign-in|denied-state)\.spec\.ts/,
+      testMatch: /(sign-in|denied-state|public-pages)\.spec\.ts/,
       use: { ...devices['Pixel 7'] },
     },
   ],

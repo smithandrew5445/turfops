@@ -1,9 +1,11 @@
 import type { Metadata } from 'next'
 
 import { DemoCredentials } from '@/components/public/demo-credentials'
+import { PublicFooter } from '@/components/public/public-footer'
 import { LinkButton } from '@/components/ui/button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/panel'
 import { brand } from '@/config/brand'
+import { publicPageMetadata } from './public-metadata'
 
 // THE LANDING PAGE (TURF-024). It lives in (public) rather than at src/app/page.tsx so it
 // inherits that group's shell: the field scheme, the skip link, and the viewport that does not
@@ -19,15 +21,16 @@ import { brand } from '@/config/brand'
 //
 // A Server Component with no client boundary. Nothing here has state.
 
-export const metadata: Metadata = {
+// TURF-074: built by publicPageMetadata so the canonical URL, link-preview tags and the explicit
+// `index` (overriding the (public) layout's noindex — this page is the front door and is meant to
+// be found) come as one set rather than four things to remember.
+export const metadata: Metadata = publicPageMetadata({
   // ADR-0004: never a hardcoded literal.
   title: `${brand.name} — field-service software for lawncare, landscaping and snow`,
   description:
     'A portfolio piece and working software: one durable record per property carrying scope, access details, service history and money. Next.js 16, TypeScript, Postgres, Drizzle. Demo logins on the page.',
-  // The (public) layout sets `noindex` because a login form is only ever a phishing target.
-  // This page is the exception in that group: it is the front door and is meant to be found.
-  robots: { index: true, follow: true },
-}
+  path: '/',
+})
 
 /** A labelled figure. Prose carries the argument; these carry the numbers it rests on. */
 function Stat({ value, label }: { value: string; label: string }) {
@@ -91,10 +94,20 @@ export default function LandingPage() {
         </div>
 
         {/* 64px, the same weight "Sign in" and "Complete" carry elsewhere — this is the one
-            action on the page, and it gets the single hi-vis slab per palette's one-accent rule. */}
-        <LinkButton href="/sign-in" variant="accent" size="field-lg" block className="mt-5 text-xl">
-          Sign in to the demo
-        </LinkButton>
+            action on the page, so Office gets the single hi-vis slab per palette's one-accent
+            rule and Crew the field secondary beside it.
+
+            ONE TAP TO A FILLED FORM (TURF-074). Each button opens /sign-in with that role's
+            shared login pre-filled, instead of asking a phone user to copy two strings each.
+            Office leads because /board is the portfolio piece (TURF-041's review). */}
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          <LinkButton href="/sign-in?demo=office" variant="accent" size="field-lg" block className="text-xl">
+            Sign in as Office
+          </LinkButton>
+          <LinkButton href="/sign-in?demo=crew" variant="surface" size="field-lg" block className="text-xl">
+            Sign in as Crew
+          </LinkButton>
+        </div>
       </section>
 
       <section aria-labelledby="build" className="mt-14">
@@ -194,7 +207,7 @@ export default function LandingPage() {
         </p>
 
         <dl className="mt-5 grid grid-cols-2 gap-5 sm:grid-cols-4">
-          <Stat value="1848" label="unit tests, 74 files" />
+          <Stat value="1871" label="unit tests, 76 files" />
           <Stat value="16" label="architecture decision records" />
           <Stat value="12" label="migrations, no schema drift" />
           <Stat value="74" label="seeded visits, idempotent" />
@@ -208,13 +221,15 @@ export default function LandingPage() {
             resize and compress on the way in, and a durable offline write queue — a crew taps
             Complete in a dead zone and the write survives a reload. Crews log arrival and departure
             times — the liability record on a snow push — and can correct them after the fact, plus
-            daily odometer readings per truck, which is the mileage deduction.
+            daily odometer readings per truck, which is the mileage deduction. Crews record the materials
+            they spread on a snow push or a treatment, the office orders each day’s stops by hand,
+            and a first job-costing screen reads revenue per worker-hour back out of the record.
           </p>
           <p>
             <strong className="font-semibold text-ink">Not built:</strong> no recurring agreements
             yet (the schema carries nullable <code className="text-ink">agreement_id</code>, not
-            the UI), no invoicing or quotes, no crew-facing materials capture for snow jobs, and no
-            profitability dashboards — those need a season of data to be anything but noise.
+            the UI), no invoicing or quotes, and only that first costing screen — the rest of the
+            profitability analysis needs a season of data to be anything but noise.
           </p>
           <p>
             Not for sale, and not becoming a product: no multi-tenancy, no billing, no
@@ -260,6 +275,8 @@ export default function LandingPage() {
           </div>
         </dl>
       </section>
+
+      <PublicFooter />
     </main>
   )
 }

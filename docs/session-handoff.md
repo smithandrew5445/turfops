@@ -199,9 +199,10 @@ I tested a LAYER instead of the path the user takes. The binder images (tested t
 
 **The TurfOps GitHub repo is still PRIVATE.** It must go public for the personal website's links to work — the site's central claim is "work you can verify", and every "read the code" link 404s until then. The repo IS clean: employer strings and `.turfops/` were stripped from all 101 commits with `filter-repo`, verified zero hits in content and commit messages, and no credential was ever committed.
 
-**The landing page's "not built" list is STALE** — it still says no arrival/departure logging, which TURF-059 shipped today. Fix before publicising. Note `page-stats.test.ts` cannot catch prose claims, only the four numbers.
+~~The landing page's "not built" list is stale~~ — **corrected in TURF-074 (2026-09-22).** Note
+`page-stats.test.ts` still cannot catch prose claims, only the four numbers.
 
-**No CI.** `.github/workflows/` is empty. `npm run verify` exists and a workflow running it on push is ~15 lines. For a project whose selling point is rigor, this is the cheapest credibility gap to close.
+~~No CI~~ — **`.github/workflows/verify.yml` runs `npm run verify` on push** (added in `c18a5b3`).
 
 **A VPS**, whenever phase 2 becomes real — still the only thing blocking backup sign-off.
 

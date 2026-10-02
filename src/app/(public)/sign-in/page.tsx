@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 
+import { demoAccountFor } from '@/components/public/demo-credentials'
 import { SignInForm } from '@/components/public/sign-in-form'
 import { brand } from '@/config/brand'
 import { getCurrentSession } from '@/auth/guard'
@@ -26,9 +27,9 @@ import { ROLE_HOME, isEnabledRole } from '@/lib/auth'
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string | string[] }>
+  searchParams: Promise<{ next?: string | string[]; demo?: string | string[] }>
 }) {
-  const { next } = await searchParams
+  const { next, demo } = await searchParams
 
   // ALREADY SIGNED IN? Leave. Rendering a login form to someone who holds a valid session is a
   // dead end — they tap Sign in, succeed, and land where they already could have gone. src/proxy.ts
@@ -47,6 +48,16 @@ export default async function SignInPage({
   // the Action re-validates it as an in-app path either way, so a hostile value is rejected there
   // rather than trusted because it arrived in a known shape.
   const nextParam = Array.isArray(next) ? next[0] : next
+
+  // ?demo=office|crew PRE-FILLS the shared demo login (TURF-074), so the landing page's call to
+  // action is one tap to a filled form rather than copy, paste, copy, paste on a phone. It fills
+  // the fields and nothing else: the visitor still presses Sign in, and the same Action checks
+  // the same password.
+  //
+  // NOT gated on isDemoMode(), deliberately. These credentials are already printed on this
+  // deployment's own landing page, so pre-filling discloses nothing new — and TURF-036 keeps the
+  // demo flag to one job (the banner) so the demo and the owner's deployment run identical code.
+  const demoAccount = demoAccountFor(Array.isArray(demo) ? demo[0] : demo)
 
   return (
     // Vertically centred on a tall screen, top-aligned once the form no longer fits — `py-10`
@@ -73,7 +84,22 @@ export default async function SignInPage({
         </p>
       </div>
 
-      <SignInForm next={nextParam} />
+      {demoAccount === undefined ? null : (
+        <p className="mb-5 rounded-sm border-2 border-hairline-strong px-3.5 py-3 text-base text-ink-muted">
+          Filled in with the shared{' '}
+          <strong className="font-semibold text-ink">{demoAccount.role}</strong> demo login.
+          Press Sign in.
+        </p>
+      )}
+
+      <SignInForm
+        next={nextParam}
+        prefill={
+          demoAccount === undefined
+            ? undefined
+            : { email: demoAccount.email, password: demoAccount.password }
+        }
+      />
 
       {/*
         NO "forgot password" LINK, and the absence is deliberate rather than an oversight. Better
