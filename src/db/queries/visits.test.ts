@@ -94,9 +94,9 @@ describe('the date the day is built from', () => {
   })
 
   it('uses the business local date for an office viewer, never a UTC date', async () => {
-    // The shipped bug: new Date().toISOString().slice(0,10) is UTC, so from 8pm Eastern onward
+    // The shipped bug: new Date().toISOString().slice(0,10) is UTC, so from 7pm Central onward
     // an owner reviewing the evening's work was shown TOMORROW's route with today's completed
-    // stops missing. 2026-08-21T01:30Z is Aug 20 in America/New_York.
+    // stops missing. 2026-08-21T01:30Z is Aug 20 in America/Chicago.
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-08-21T01:30:00Z'))
     try {
@@ -241,7 +241,7 @@ describe('the context label under a route stop (CORRECTION 1)', () => {
     getRouteForDate.mockResolvedValue(
       route([
         { visitId: 'a' },
-        { visitId: 'b', status: 'complete', completedAt: new Date('2026-08-20T13:58:00Z') },
+        { visitId: 'b', status: 'complete', completedAt: new Date('2026-08-20T14:58:00Z') },
       ]),
     )
     const day = await getTodayForCrew(CREW)
@@ -253,7 +253,7 @@ describe('the context label under a route stop (CORRECTION 1)', () => {
     getRouteForDate.mockResolvedValue(
       route([
         { visitId: 'a' },
-        { visitId: 'b', status: 'in_progress', arrivalAt: new Date('2026-08-20T13:12:00Z') },
+        { visitId: 'b', status: 'in_progress', arrivalAt: new Date('2026-08-20T14:12:00Z') },
       ]),
     )
     const day = await getTodayForCrew(CREW)

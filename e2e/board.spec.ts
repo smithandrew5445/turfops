@@ -455,7 +455,7 @@ test.describe('scheduling from the board (TURF-024)', () => {
   )
 
   // The business-local day, through the ONE helper. Never `toISOString().slice(0,10)`: that is UTC,
-  // so from 8pm Eastern this spec would book onto tomorrow and its own stop would not be on the board
+  // so from 7pm Central this spec would book onto tomorrow and its own stop would not be on the board
   // it then asserts against.
   const today = businessLocalDate()
 

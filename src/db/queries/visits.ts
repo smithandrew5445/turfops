@@ -434,7 +434,7 @@ export async function getTodayForCrew(
   viewer: ScopedViewer,
   deps: GetTodayForCrewDeps = {},
 ): Promise<FieldDay> {
-  // businessLocalDate, NOT toISOString().slice(0,10): the latter is UTC, so from 8pm Eastern
+  // businessLocalDate, NOT toISOString().slice(0,10): the latter is UTC, so from 7pm Central
   // onward an office user reviewing the evening's work would be shown TOMORROW's route with
   // today's completed stops missing.
   const localDate =

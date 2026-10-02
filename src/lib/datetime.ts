@@ -6,13 +6,32 @@
 // Single-tenant, one metro area, so the zone is configuration rather than per-user state.
 // Read without `NEXT_PUBLIC_` on purpose: this module is imported by Server Components, and
 // the value must not be a client-tunable input.
-export const BUSINESS_TIME_ZONE = process.env.BUSINESS_TIME_ZONE ?? 'America/New_York'
+export const BUSINESS_TIME_ZONE = process.env.BUSINESS_TIME_ZONE ?? 'America/Chicago'
+
+/**
+ * The business zone's generic name, without a DST suffix: "Central Time" and "CT", never
+ * "CDT" — the label must not change twice a year on a screen nobody else changed.
+ *
+ * Shown beside the day on the board and the crew header, because a viewer in another zone
+ * (a hiring manager on the demo, the owner travelling) otherwise has no way to tell the times
+ * are the business's rather than their own (ADR-0010).
+ */
+export const BUSINESS_TIME_ZONE_NAME = zoneName('longGeneric')
+export const BUSINESS_TIME_ZONE_ABBREVIATION = zoneName('shortGeneric')
+
+function zoneName(style: 'longGeneric' | 'shortGeneric'): string {
+  return (
+    new Intl.DateTimeFormat('en-US', { timeZone: BUSINESS_TIME_ZONE, timeZoneName: style })
+      .formatToParts(new Date())
+      .find((part) => part.type === 'timeZoneName')?.value ?? BUSINESS_TIME_ZONE
+  )
+}
 
 /**
  * The operation's local calendar day as 'YYYY-MM-DD', matching a Postgres `date`.
  *
  * THE ONLY correct way to answer "what day is it" in this app. Never
- * `new Date().toISOString().slice(0, 10)` — that is UTC, so from 8pm Eastern onward it
+ * `new Date().toISOString().slice(0, 10)` — that is UTC, so from 7pm Central onward it
  * returns TOMORROW, and an office user reviewing the evening's work is shown the wrong
  * day's route. Worse at 1am during a snow event, where UTC is already the next date.
  *

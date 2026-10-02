@@ -23,10 +23,10 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 | Last commit | `fb70abf` (2026-08-31): TURF-069 unblocked and re-scoped |
 | Live demo | https://turfops-mu.vercel.app. **Not** `turfops.vercel.app`, which is someone else's app |
 | Deployed code | `7876a7c`, verified live 2026-08-31 |
-| Tests | 1871 unit (76 files), verified 2026-09-30 · 103 integration · 160 e2e as of 08-31 |
+| Tests | 1873 unit (76 files), verified 2026-10-02 · 103 integration · 160 e2e as of 08-31 |
 | Migrations | 12 applied (0000–0011) |
 | ADRs | 16 |
-| Tickets | 75 files, TURF-001 → TURF-075 |
+| Tickets | 76 files, TURF-001 → TURF-076 |
 | CI | `.github/workflows/verify.yml` exists |
 
 ### In flight
@@ -38,6 +38,14 @@ Governing law is Minnesota. Two follow-ups remain:
 
 `*.ppk` and other SSH key names are gitignored; `git-sourcetree-ssh.ppk` sits in the repo root on
 this machine and must never be committed.
+
+**Timezone is Central** (2026-10-02). The business is in Minnesota. `BUSINESS_TIME_ZONE` defaults
+to `America/Chicago`, and the board and crew header label the zone. Per-viewer zones were
+considered and rejected; see the ADR-0010 amendment. If Vercel has `BUSINESS_TIME_ZONE` set
+explicitly, it overrides the default; check before deploying. The agronomy and seed data are
+still Indiana (TURF-076).
+
+**This machine has no `.env`**, so `npm run test:db` and the signed-in e2e specs cannot run here.
 
 ## Pick up next, in order
 

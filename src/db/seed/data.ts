@@ -53,8 +53,8 @@ import { seedId } from './ids'
  * crews do catch up on a Saturday after a rain week — and an empty one reads as broken.
  *
  * `businessLocalDate()` rather than `new Date().toISOString()`: the business runs in
- * America/Indiana, and at 8pm Eastern the UTC date is already tomorrow. Using the UTC day would
- * put the route on a day the crew is not working for four hours every evening — the same class of
+ * America/Chicago, and at 7pm Central the UTC date is already tomorrow. Using the UTC day would
+ * put the route on a day the crew is not working for five hours every evening — the same class of
  * bug as the offline write queue's midnight problem.
  *
  * The seed KEYS still spell 2026-08-21 (`raghunathan-mow-2026-08-21` and friends). That is

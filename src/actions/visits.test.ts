@@ -280,7 +280,7 @@ beforeEach(() => {
   resetSessionProvider()
   // PIN THE CLOCK. Crew authorization compares a visit's scheduled date against a date the server
   // resolves from Date.now(), so a suite asserting on "today" is otherwise a test that expires.
-  // 17:00Z is midday in America/Indiana, which keeps the UTC day and the business day the same —
+  // 17:00Z is midday in America/Chicago, which keeps the UTC day and the business day the same —
   // a 00:30Z instant would be the previous business day and would reintroduce the bug in reverse.
   vi.useFakeTimers()
   vi.setSystemTime(NOON_LOCAL_ON_TODAY)

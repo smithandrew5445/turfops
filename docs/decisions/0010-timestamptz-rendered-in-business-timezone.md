@@ -23,7 +23,7 @@ formatted in the browser's.
 `src/lib/datetime.ts` and nowhere else.**
 
 ```ts
-export const BUSINESS_TIME_ZONE = process.env.BUSINESS_TIME_ZONE ?? 'America/New_York'
+export const BUSINESS_TIME_ZONE = process.env.BUSINESS_TIME_ZONE ?? 'America/Chicago'
 ```
 
 Single-tenant, one metro area, so the zone is **configuration, not per-user state**. Read
@@ -86,9 +86,7 @@ a comment saying exactly that, so it does not get re-added.
   sheet is the business's day, not the traveller's.
 - Adding a second metro area would need this to become per-something. Explicitly out of scope —
   single-tenant, one operation, forever.
-- `BUSINESS_TIME_ZONE` is an undocumented environment variable: it is read by
-  `src/lib/datetime.ts` but is **not listed in `.env.example`**. The default is correct for this
-  operation, so nothing breaks, but it should be added.
+- `BUSINESS_TIME_ZONE` is listed in `.env.example`.
 - `Intl.DateTimeFormat` instances are constructed once at module scope, not per call. Formatter
   construction is the expensive part, and the route sheet formats a timestamp per stop.
 
@@ -103,3 +101,21 @@ a comment saying exactly that, so it does not get re-added.
   upgrade surface.
 - **Storing a scheduled visit as a `timestamptz`** — implies a precision that does not exist
   and makes "the visits on Tuesday" a range query with timezone edges.
+
+## Amendment — 2026-10-02: Central, and the zone is labelled
+
+The operation is in **Minnesota**, so the default is `America/Chicago`, not `America/New_York`.
+The code had been one hour off since the start, and so had the window when UTC is already
+tomorrow: it opens at 7pm Central (6pm in winter), not 8pm.
+
+The owner asked for the zone to "switch based on who is using the app". The reasons in
+**Rejected** were put to them again and still hold, so the decision stands: one business zone
+for every date, every day boundary, and every clock time. What changed is that the zone is now
+**shown**. The office board shows "Central Time" beside the day, and the crew header shows "CT".
+Someone in another zone (a hiring manager on the demo, the owner travelling) can now see that
+the times are the business's and not theirs. The generic names are used ("Central Time", not
+"CDT"), so the label does not change twice a year.
+
+If a per-viewer preference is ever wanted, it is a display-only setting stored on the user and
+read on the server. It must never change `businessLocalDate()`, so the route, "today", and every
+date stay in business time.

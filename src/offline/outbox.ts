@@ -57,7 +57,7 @@ export type OutboxDeps = {
   /** Injected because `crypto.randomUUID` needs a secure context and a test needs determinism. */
   newId(): string
   /** The crew's local business date. Defaults to `businessLocalDate()` — never
-   *  `toISOString().slice(0,10)`, which is UTC and returns TOMORROW from 8pm Eastern. */
+   *  `toISOString().slice(0,10)`, which is UTC and returns TOMORROW from 7pm Central. */
   localDate(): string
   /** True when the device believes it has a connection. */
   isOnline(): boolean

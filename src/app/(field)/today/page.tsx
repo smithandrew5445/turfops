@@ -25,7 +25,11 @@ import { slugsFromPinnedPaths } from '@/offline/pinned-slugs'
 import { getAssignedMachinesForCrew } from '@/db/queries/crew-equipment'
 import { getTodayForCrew } from '@/db/queries/visits'
 import { redirectTargetFor } from '@/lib/auth'
-import { businessLocalDate } from '@/lib/datetime'
+import {
+  BUSINESS_TIME_ZONE_ABBREVIATION,
+  BUSINESS_TIME_ZONE_NAME,
+  businessLocalDate,
+} from '@/lib/datetime'
 
 // TODAY — the crew screen (TURF-007).
 //
@@ -177,6 +181,12 @@ export default async function TodayPage() {
         <div>
           <p className="font-display text-xs font-bold tracking-wide text-ink-muted uppercase">
             {day.dayLabel}
+            {/* The short form: this header is one line on a phone, and the crew is local. It is
+                here for whoever is NOT — the office travelling, or the demo's visitors. */}
+            <abbr title={BUSINESS_TIME_ZONE_NAME} className="no-underline">
+              {' '}
+              {BUSINESS_TIME_ZONE_ABBREVIATION}
+            </abbr>
             <span aria-hidden="true"> · </span>
             {day.crewLabel}
           </p>

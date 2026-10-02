@@ -495,9 +495,9 @@ describe('re-encoding', () => {
       jpegWithExifDate('2026:01:14 06:12:03'),
     )
     const takenAt = insertValues()?.takenAt as Date
-    // 06:12 Eastern in January is 11:12 UTC — NOT 06:12 UTC, which is what reading the EXIF string
-    // as UTC would give and which would put a 6am snow photo at 1am.
-    expect(takenAt.toISOString()).toBe('2026-01-14T11:12:03.000Z')
+    // 06:12 Central in January is 12:12 UTC — NOT 06:12 UTC, which is what reading the EXIF string
+    // as UTC would give and which would put a 6am snow photo at midnight.
+    expect(takenAt.toISOString()).toBe('2026-01-14T12:12:03.000Z')
   })
 
   it('falls back to the client capture time when there is no EXIF', async () => {

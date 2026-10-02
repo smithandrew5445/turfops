@@ -13,7 +13,7 @@ import { getCrewOptions } from '@/db/queries/crews'
 import { getNoSaltExceptions } from '@/db/queries/no-salt-exceptions'
 import { getDayBoard } from '@/db/queries/day-board'
 import { can } from '@/lib/auth'
-import { businessLocalDate } from '@/lib/datetime'
+import { BUSINESS_TIME_ZONE_NAME, businessLocalDate } from '@/lib/datetime'
 import { formatMicros } from '@/lib/money'
 
 // THE BOARD — the office landing page, and where `ROLE_HOME.office` now points (TURF-023).
@@ -123,7 +123,7 @@ export default async function BoardPage() {
 
   // THE DATE IS SERVER-DERIVED, never a search param, and it comes from `businessLocalDate()` —
   // the one implementation of "what calendar day is it" (src/lib/datetime.ts). Never
-  // `new Date().toISOString().slice(0,10)`: that is UTC, so from 8pm Eastern onward it returns
+  // `new Date().toISOString().slice(0,10)`: that is UTC, so from 7pm Central onward it returns
   // TOMORROW and an owner reviewing the evening's work would be shown an empty board.
   //
   // Read here rather than off `auth.data`: `Authorized` carries `scope`, and an OFFICE scope is
@@ -178,6 +178,8 @@ export default async function BoardPage() {
           <h1 className="font-display text-2xl font-bold tracking-tight text-ink">The board</h1>
           <p className="mt-1 text-sm text-ink-muted">
             {board.dayLabel}
+            <span aria-hidden="true"> · </span>
+            {BUSINESS_TIME_ZONE_NAME}
             {hasWork ? (
               <>
                 <span aria-hidden="true"> · </span>

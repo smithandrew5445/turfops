@@ -3,7 +3,7 @@
 Where each goal stands. Update a row when something ships, and change the date.
 The detail stays in the ticket; this file is the scoreboard.
 
-**Last updated:** 2026-09-30
+**Last updated:** 2026-10-02
 
 Legend: ✅ done · 🟡 partial / in progress · ⬜ not started · 🚫 out of scope by decision
 
@@ -77,6 +77,13 @@ means someone can see the result.
 | Compress/resize photos on upload | ✅ TURF-022 |
 | Email + web push only, no SMS | 🟡 decided; neither channel is real yet (Slice 5) |
 | Phase 1 costs $0 + domain | ✅ Vercel Hobby + Neon + R2 |
+
+## 6b. Fits the real operation (Minnesota)
+
+| Item | Status |
+|---|---|
+| Business timezone is Central, labelled on screen | ✅ ADR-0010 amendment |
+| Agronomy, materials and seed data fit Minnesota | ⬜ TURF-076 |
 
 ## 7. Future customer portal: design for it, don't build it
 
