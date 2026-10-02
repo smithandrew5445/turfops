@@ -129,9 +129,14 @@ function toColumns(data: CreatePropertyInput | UpdatePropertyInput) {
  * Add a service location to an account.
  *
  * NO COORDINATES ARE WRITTEN — see the module note. `route_sort_order` also keeps its column
- * default of 0, deliberately: manual route sequencing (ADR-0009) is set on the route sheet where
- * the whole day's order is visible, and guessing a position from a create form would put a new
- * property at a place in the route nobody chose.
+ * default of 0, deliberately: guessing a position from a create form would put a new property at
+ * a place in the route nobody chose.
+ *
+ * THE CONSEQUENCE, stated plainly (TURF-067): a new property sorts at position 0 within its
+ * division, tie-broken by address, so it lands at the FRONT of its standing route. Nothing in the
+ * app writes `route_sort_order` except the seed — there is no standing-route editor. What the office
+ * CAN do is reorder a given day's stops on /board (TURF-068, `visits.display_sequence`), which wins
+ * over this column for that day only.
  */
 export async function createProperty(input: unknown): Promise<Result<PropertyMutationResult>> {
   const auth = await requirePermission('property:write')

@@ -1,6 +1,6 @@
 # TURF-067: three places the copy promises a feature that does not exist
 
-**Status:** todo
+**Status:** done — 2026-10-02
 **Size:** XS
 **Filed:** 2026-08-28
 **Depends on:** None (but see TURF-068 — fixing that one discharges the third item here)
@@ -91,14 +91,21 @@ moment it becomes revisable rather than staying wrong in the other direction. Se
 
 ## Acceptance criteria
 
-- [ ] No user-facing string describes agreements in the present indicative
-- [ ] The `AgreementBadges` empty state attributes the absence to the missing feature, not to the
+- [x] No user-facing string describes agreements in the present indicative
+- [x] The `AgreementBadges` empty state attributes the absence to the missing feature, not to the
       property
-- [ ] The `createProperty` comment states what is true today, including the position-0 consequence
-- [ ] A test that FAILS when an `agreements` table appears in the schema — the tripwire that forces
+- [x] The `createProperty` comment states what is true today, including the position-0 consequence
+- [x] A test that FAILS when an `agreements` table appears in the schema — the tripwire that forces
       all three strings to be revisited when the feature that makes them true actually lands. Same
       pattern as `seeded-ids.test.ts` requiring every table to be listed or explicitly exempt
-- [ ] `src/app/(public)/page.tsx` stats re-checked — it must not claim recurring agreements either
+- [x] `src/app/(public)/page.tsx` stats re-checked — it must not claim recurring agreements either
+
+## Resolution
+
+The tripwire is `src/db/schema/agreements-copy-tripwire.test.ts`, and it lists every string to
+rewrite when it fires. The landing page was checked: it already says agreements are not built.
+TURF-068 had landed, so item 3 points at `/board`'s per-day reorder and says plainly that the
+standing route order still has no editor.
 
 ## Notes
 

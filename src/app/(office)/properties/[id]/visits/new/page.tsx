@@ -102,7 +102,7 @@ export default async function NewVisitPage({ params }: { params: Promise<{ id: s
       <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-ink">Book a job</h1>
       <p className="mt-1 max-w-prose text-sm text-ink-muted">
         A one-off at {property.addressLine1} — a fallen branch, an extra mow the customer asked for.
-        Recurring service belongs on an agreement instead, which generates its own visits.
+        Recurring service is not set up yet, so every visit is booked here for now.
       </p>
 
       <VisitCreateForm
