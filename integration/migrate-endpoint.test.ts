@@ -48,6 +48,19 @@ function connectionFor(databaseName: string): string {
   return url.toString()
 }
 
+/** The connection CREATE/DROP is issued from: DATABASE_URL unchanged, never the scratch database. */
+function adminConnection(): string {
+  const base = process.env.DATABASE_URL
+  if (base === undefined || base.trim() === '') {
+    throw new Error('DATABASE_URL is not set; this suite derives its scratch connection from it.')
+  }
+  const name = decodeURIComponent(new URL(base).pathname.slice(1))
+  if (name === '' || name === SCRATCH) {
+    throw new Error(`DATABASE_URL must name a database other than ${SCRATCH} to issue CREATE/DROP from.`)
+  }
+  return connectionFor(name)
+}
+
 /**
  * REFUSE ANY TARGET BUT THE SCRATCH NAME, before a connection is opened.
  *
@@ -67,10 +80,11 @@ let sql: ReturnType<typeof postgres>
 beforeAll(async () => {
   assertScratchTarget(SCRATCH)
 
-  // Connect to the DEFAULT database to issue CREATE/DROP: Postgres refuses to drop a database while
-  // connected to it. `neondb` rather than `postgres` — this project's Neon instance has no `postgres`
-  // database, which a first attempt discovered the hard way.
-  const admin = postgres(connectionFor('neondb'), { max: 1, onnotice: () => {} })
+  // Issue CREATE/DROP from a database OTHER than the scratch one: Postgres refuses to drop a database
+  // while connected to it. Which one is the portability question. `postgres` does not exist on Neon,
+  // and the `neondb` this used to hardcode exists ONLY on Neon, so the suite failed on local Postgres
+  // and would on the phase-2 VPS. The database DATABASE_URL already names exists on every host.
+  const admin = postgres(adminConnection(), { max: 1, onnotice: () => {} })
   try {
     await admin.unsafe(
       `select pg_terminate_backend(pid) from pg_stat_activity where datname = '${SCRATCH}' and pid <> pg_backend_pid()`,
@@ -89,7 +103,7 @@ afterAll(async () => {
   await sql.end()
 
   assertScratchTarget(SCRATCH)
-  const admin = postgres(connectionFor('neondb'), { max: 1, onnotice: () => {} })
+  const admin = postgres(adminConnection(), { max: 1, onnotice: () => {} })
   try {
     await admin.unsafe(
       `select pg_terminate_backend(pid) from pg_stat_activity where datname = '${SCRATCH}' and pid <> pg_backend_pid()`,
