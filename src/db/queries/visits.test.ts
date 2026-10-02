@@ -606,7 +606,7 @@ describe('navigation handoff', () => {
     getRouteForDate.mockResolvedValue(route([{}]))
     const href = (await getTodayForCrew(CREW)).currentVisit!.navigationHref
     expect(href).toBe(
-      'geo:39.998000,-86.127000?q=39.998000,-86.127000(412%20Ridgeway%20Dr)',
+      'geo:39.998000,-86.127000?q=39.998000,-86.127000(9412%20Kingsview%20Ln%20N)',
     )
   })
 
@@ -614,7 +614,7 @@ describe('navigation handoff', () => {
     getRouteForDate.mockResolvedValue(route([{ latitude: null, longitude: null }]))
     const href = (await getTodayForCrew(CREW)).currentVisit!.navigationHref
     expect(href).toContain('geo:0,0?q=')
-    expect(href).toContain('412%20Ridgeway%20Dr')
+    expect(href).toContain('9412%20Kingsview%20Ln%20N')
     expect(href).toContain('Westfield')
     expect(href).not.toContain('null')
   })

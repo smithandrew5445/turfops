@@ -239,7 +239,7 @@ test.describe('office customer screens', () => {
   })
 
   test('the government account shows its tax exemption certificate', async ({ page }) => {
-    await page.goto('/customers?q=Westfield')
+    await page.goto('/customers?q=Weaver')
     await page.getByRole('link', { name: /Larkhaven Township/ }).click()
 
     // The certificate is SHOWN, not merely stored: it has to be reproducible on an invoice years from

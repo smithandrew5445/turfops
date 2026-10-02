@@ -30,7 +30,8 @@ import { seedId } from './ids'
 // the single worst way this demo can open, so that date is the fixed point everything else hangs
 // off rather than an afterthought.
 //
-// SEASONALITY: mowing Apr–Oct, spring cleanup late Mar–Apr, fall cleanup Oct–Nov, snow Dec–Feb.
+// SEASONALITY, TWIN CITIES (TURF-076): mowing late Apr–late Oct, spring cleanup mid Apr–mid May,
+// fall cleanup mid Oct–late Nov (leaf-driven), snow mid Nov–late Mar with the peak Dec–Feb.
 // A mow in January or a plow in July would tell a reader who knows this trade that nobody
 // thought about it.
 //
@@ -169,9 +170,9 @@ export const customerRows: CustomerRow[] = [
     terms: 'due_on_receipt',
     invoiceDeliveryMethod: 'mail',
     billingAddressLine1: '86 Wrenfield Ct',
-    billingCity: 'Carmel',
-    billingState: 'IN',
-    billingPostalCode: '46033',
+    billingCity: 'Plymouth',
+    billingState: 'MN',
+    billingPostalCode: '55446',
     customerSince: '2022-06-07',
   },
   {
@@ -198,9 +199,9 @@ export const customerRows: CustomerRow[] = [
     invoiceDeliveryMethod: 'email',
     billingAddressLine1: '640 Commerce Way',
     billingAddressLine2: 'Suite 210',
-    billingCity: 'Indianapolis',
-    billingState: 'IN',
-    billingPostalCode: '46240',
+    billingCity: 'Maple Grove',
+    billingState: 'MN',
+    billingPostalCode: '55369',
     customerSince: '2020-02-24',
   },
   {
@@ -214,9 +215,9 @@ export const customerRows: CustomerRow[] = [
     terms: 'net_15',
     invoiceDeliveryMethod: 'quickbooks',
     billingAddressLine1: '5100 Larkhaven Pkwy',
-    billingCity: 'Carmel',
-    billingState: 'IN',
-    billingPostalCode: '46032',
+    billingCity: 'Maple Grove',
+    billingState: 'MN',
+    billingPostalCode: '55311',
     customerSince: '2022-09-15',
   },
   {
@@ -230,9 +231,9 @@ export const customerRows: CustomerRow[] = [
     terms: 'net_60',
     invoiceDeliveryMethod: 'email',
     billingAddressLine1: '7700 Quarry Rd',
-    billingCity: 'Indianapolis',
-    billingState: 'IN',
-    billingPostalCode: '46268',
+    billingCity: 'Maple Grove',
+    billingState: 'MN',
+    billingPostalCode: '55369',
     customerSince: '2019-11-01',
   },
   {
@@ -249,9 +250,9 @@ export const customerRows: CustomerRow[] = [
     terms: 'net_60',
     invoiceDeliveryMethod: 'email',
     billingAddressLine1: '1 Civic Center Dr',
-    billingCity: 'Westfield',
-    billingState: 'IN',
-    billingPostalCode: '46074',
+    billingCity: 'Maple Grove',
+    billingState: 'MN',
+    billingPostalCode: '55369',
     taxExemptCertificate: 'IN-ST-105-0042871',
     customerSince: '2023-01-09',
   },
@@ -314,8 +315,8 @@ const propertySpecs: PropertySpec[] = [
     key: 'hollen-ridgeway',
     customer: 'hollen',
     addressLine1: '1418 Kestrel Ridge Ln',
-    city: 'Westfield',
-    postalCode: '46074',
+    city: 'Maple Grove',
+    postalCode: '55369',
     latitude: '47.551724',
     longitude: '-89.914705',
     type: 'residential',
@@ -332,8 +333,8 @@ const propertySpecs: PropertySpec[] = [
     key: 'petrosky-fallbrook',
     customer: 'petrosky',
     addressLine1: '1530 Thistledown Ct',
-    city: 'Westfield',
-    postalCode: '46074',
+    city: 'Maple Grove',
+    postalCode: '55369',
     latitude: '47.552401',
     longitude: '-89.923015',
     type: 'residential',
@@ -348,8 +349,8 @@ const propertySpecs: PropertySpec[] = [
     key: 'cofield-birch-hollow',
     customer: 'cofield',
     addressLine1: '2207 Birch Hollow Way',
-    city: 'Carmel',
-    postalCode: '46033',
+    city: 'Maple Grove',
+    postalCode: '55311',
     latitude: '47.521032',
     longitude: '-89.947887',
     type: 'residential',
@@ -369,8 +370,8 @@ const propertySpecs: PropertySpec[] = [
     key: 'boyce-kestrel',
     customer: 'boyce',
     addressLine1: '86 Wrenfield Ct',
-    city: 'Carmel',
-    postalCode: '46033',
+    city: 'Plymouth',
+    postalCode: '55446',
     latitude: '47.459492',
     longitude: '-89.911660',
     type: 'residential',
@@ -384,8 +385,8 @@ const propertySpecs: PropertySpec[] = [
     key: 'raghunathan-arden',
     customer: 'raghunathan',
     addressLine1: '411 Arden Pl',
-    city: 'Fishers',
-    postalCode: '46038',
+    city: 'Plymouth',
+    postalCode: '55446',
     latitude: '47.453875',
     longitude: '-89.918746',
     type: 'residential',
@@ -399,8 +400,8 @@ const propertySpecs: PropertySpec[] = [
     customer: 'ridgeline-hoa',
     label: 'Clubhouse & pool area',
     addressLine1: '300 Ridgeline Commons Dr',
-    city: 'Indianapolis',
-    postalCode: '46240',
+    city: 'Maple Grove',
+    postalCode: '55369',
     latitude: '47.552684',
     longitude: '-89.879321',
     type: 'commercial',
@@ -418,8 +419,8 @@ const propertySpecs: PropertySpec[] = [
     customer: 'ridgeline-hoa',
     label: 'Main entry & monument beds',
     addressLine1: '100 Ridgeline Commons Dr',
-    city: 'Indianapolis',
-    postalCode: '46240',
+    city: 'Maple Grove',
+    postalCode: '55369',
     latitude: '47.552788',
     longitude: '-89.879202',
     type: 'commercial',
@@ -440,8 +441,8 @@ const propertySpecs: PropertySpec[] = [
     customer: 'ridgeline-hoa',
     label: 'Detention basin (north)',
     addressLine1: '480 Ridgeline Commons Dr',
-    city: 'Indianapolis',
-    postalCode: '46240',
+    city: 'Maple Grove',
+    postalCode: '55369',
     latitude: '47.553293',
     longitude: '-89.878885',
     type: 'commercial',
@@ -454,10 +455,10 @@ const propertySpecs: PropertySpec[] = [
   {
     key: 'callahan-rangeline',
     customer: 'callahan-dental',
-    label: 'Rangeline office',
+    label: 'Grove Dr office',
     addressLine1: '5100 Larkhaven Pkwy',
-    city: 'Carmel',
-    postalCode: '46032',
+    city: 'Maple Grove',
+    postalCode: '55311',
     latitude: '47.528973',
     longitude: '-89.898423',
     type: 'commercial',
@@ -471,11 +472,11 @@ const propertySpecs: PropertySpec[] = [
   {
     key: 'callahan-146th',
     customer: 'callahan-dental',
-    label: '146th St satellite',
+    label: 'Fountains Dr satellite',
     addressLine1: '880 Market Sq',
     addressLine2: 'Suite B',
-    city: 'Carmel',
-    postalCode: '46033',
+    city: 'Maple Grove',
+    postalCode: '55369',
     latitude: '47.518093',
     longitude: '-89.868230',
     type: 'commercial',
@@ -486,10 +487,10 @@ const propertySpecs: PropertySpec[] = [
   {
     key: 'bexley-96th',
     customer: 'bexley-storage',
-    label: 'W 96th St facility',
+    label: 'Rice Lake Rd facility',
     addressLine1: '7700 Quarry Rd',
-    city: 'Indianapolis',
-    postalCode: '46268',
+    city: 'Maple Grove',
+    postalCode: '55369',
     latitude: '47.542366',
     longitude: '-89.903068',
     type: 'industrial',
@@ -504,10 +505,10 @@ const propertySpecs: PropertySpec[] = [
   {
     key: 'bexley-zionsville',
     customer: 'bexley-storage',
-    label: 'Zionsville Rd facility',
+    label: 'Territorial Rd facility',
     addressLine1: '19200 Old Mill Rd',
-    city: 'Indianapolis',
-    postalCode: '46268',
+    city: 'Maple Grove',
+    postalCode: '55369',
     latitude: '47.584264',
     longitude: '-89.949327',
     type: 'industrial',
@@ -519,10 +520,10 @@ const propertySpecs: PropertySpec[] = [
   {
     key: 'westfield-quaker-park',
     customer: 'westfield-public-works',
-    label: 'Quaker Park — turf areas',
+    label: 'Elm Creek fields — turf areas',
     addressLine1: '2900 Heron Fields Rd',
-    city: 'Westfield',
-    postalCode: '46074',
+    city: 'Maple Grove',
+    postalCode: '55369',
     latitude: '47.592391',
     longitude: '-89.873768',
     type: 'municipal',
@@ -536,10 +537,10 @@ const propertySpecs: PropertySpec[] = [
   {
     key: 'westfield-city-hall',
     customer: 'westfield-public-works',
-    label: 'City Hall grounds',
+    label: 'Township hall grounds',
     addressLine1: '1 Civic Center Dr',
-    city: 'Westfield',
-    postalCode: '46074',
+    city: 'Maple Grove',
+    postalCode: '55369',
     latitude: '47.530642',
     longitude: '-89.886472',
     type: 'municipal',
@@ -552,8 +553,8 @@ const propertySpecs: PropertySpec[] = [
     key: 'nordgren-shelbourne',
     customer: 'nordgren-trust',
     addressLine1: '1902 Shelbourne Rd',
-    city: 'Carmel',
-    postalCode: '46032',
+    city: 'Plymouth',
+    postalCode: '55441',
     latitude: '47.455976',
     longitude: '-89.867287',
     type: 'residential',
@@ -570,10 +571,10 @@ const propertySpecs: PropertySpec[] = [
     // "no pin" path is exercised rather than discovered in production.
     key: 'raghunathan-eagletown',
     customer: 'raghunathan',
-    label: 'Eagletown lot (new build)',
+    label: 'Rogers lot (new build)',
     addressLine1: '20 Fletcher Ln',
-    city: 'Sheridan',
-    postalCode: '46069',
+    city: 'Rogers',
+    postalCode: '55374',
     latitude: '',
     longitude: '',
     type: 'residential',
@@ -597,7 +598,7 @@ export const propertyRows: PropertyRow[] = propertySpecs.map((spec) => {
     addressLine1: spec.addressLine1,
     addressLine2: spec.addressLine2 ?? null,
     city: spec.city,
-    state: 'IN',
+    state: 'MN',
     postalCode: spec.postalCode,
     latitude: hasCoordinates ? spec.latitude : null,
     longitude: hasCoordinates ? spec.longitude : null,
@@ -783,7 +784,7 @@ function addPhoto(spec: {
   })
 }
 
-// --- Marge Hollen, 412 Ridgeway: the deep-history property -------------------------------------
+// --- Marge Hollen, 9412 Kingsview: the deep-history property -------------------------------------
 //
 // OVER 25 non-deleted visits on ONE property, deliberately. getPropertyActivityThread caps the
 // thread at ACTIVITY_THREAD_LIMIT = 25, and getPropertyRecord offers "Load earlier activity"
@@ -1053,6 +1054,60 @@ addComplete({
   crewNote: 'Trampoline moved to the fence line, put it back after.',
 })
 
+/**
+ * WHICH TREATMENT ROUND A TWIN CITIES CREW IS ON, BY MONTH (TURF-076, from `green-thumb`).
+ *
+ * Crabgrass pre-emergent late Apr–mid May (soil ~50–55°F); grub preventive Jun–mid Jul; curative grub
+ * control mid Aug–mid Sep, while grubs are small and near the surface; fall fertilizer and broadleaf
+ * Sep–Oct, with a winterizer late Oct–early Nov before the ground freezes. Minnesota restricts lawn
+ * phosphorus without a soil test, so the fertilizer lines say no-P. Dec–Mar has no treatment round —
+ * the seed still needs a materials stop to show the control, so it reads as a late winterizer, which
+ * is the least-wrong option rather than a claim that crews fertilize frozen ground.
+ */
+function treatmentRoundFor(isoDate: string): {
+  materials: string
+  crewNote: string
+  upcomingNote: string
+} {
+  const month = Number(isoDate.slice(5, 7))
+  const day = Number(isoDate.slice(8, 10))
+  if (month === 4 || (month === 5 && day <= 20)) {
+    return {
+      materials: 'Pre-emergent · 3 bags crabgrass preventer, front and back',
+      crewNote: 'Crabgrass pre-emergent at labeled rate. Watered in. Walks blown off.',
+      upcomingNote: 'Crabgrass pre-emergent.',
+    }
+  }
+  if (month === 5 || month === 6 || (month === 7 && day <= 15)) {
+    return {
+      materials: 'Grub control · 2 bags preventive granular, front and back',
+      crewNote: 'Preventive grub control, watered in per label. Japanese beetles on the lindens.',
+      upcomingNote: 'Preventive grub control.',
+    }
+  }
+  if ((month === 8 && day >= 10) || (month === 9 && day <= 15)) {
+    return {
+      materials: 'Grub control · 2 bags curative, front and back lawns',
+      crewNote: 'Curative grub control, watered in per label. Grubs active in the back.',
+      upcomingNote: 'Curative grub control.',
+    }
+  }
+  if (month >= 7 && month <= 10) {
+    return {
+      materials: 'Fertilizer · 3 bags fall blend, no-P',
+      crewNote: 'Fall fertilizer (no phosphorus) plus spot broadleaf. Watered in.',
+      upcomingNote: 'Fall fertilizer and broadleaf.',
+    }
+  }
+  return {
+    materials: 'Fertilizer · 2 bags winterizer, no-P',
+    crewNote: 'Late-season winterizer, no phosphorus. Ground not yet frozen.',
+    upcomingNote: 'Late-season winterizer.',
+  }
+}
+
+const TREATMENT_ROUND = treatmentRoundFor(TODAY)
+
 // GRUB CONTROL, DONE THIS MORNING — the one stop on today's route that consumed MATERIALS.
 //
 // WHY A TREATMENT AND NOT A SNOW PUSH. The materials capture (TURF-028) renders only on a service type
@@ -1061,9 +1116,10 @@ addComplete({
 // odometer prompt, the gap report). The fix could not be a snow push in late August, which would be a
 // domain lie on a portfolio piece.
 //
-// `green-thumb` supplied the honest answer: late August is the PEAK curative grub-control window in
-// central Indiana. Grubs are feeding near the surface, and missing the window costs the lawn plus a
-// re-seed. So this is a real thing a real crew does on this date, at this latitude.
+// THE ROUND FOLLOWS THE MONTH (TURF-076). This row was a late-August grub application, written when
+// the operation was assumed to be in a different state. The seed is clock-derived, so it landed on whatever TODAY was, and in October a grub
+// round is out of season. `treatmentRoundFor` picks what a Twin Cities crew actually applies in the
+// month TODAY falls in (`green-thumb`, 2026-10-02), so the row stays true on any seed date.
 //
 // IT ALSO DEMONSTRATES THE FEATURE BETTER THAN SNOW WOULD, because it shows the capture is not
 // snow-specific: a $105 application carrying $48 of materials is the same ~35% of the invoice that
@@ -1085,12 +1141,11 @@ addComplete({
   minutes: 44,
   revenue: '105.00',
   equipment: 'Scotts rotary spreader, re-entry flags',
-  // What a crew actually writes: the product and an approximate count, not a measured weight. The
-  // preset supplies "Grub control" and the crew types the rest, which is the shape the field control
-  // composes — `"Grub control · 2 bags Merit 0.2G, front and back"`.
-  materialsUsed: 'Grub control · 2 bags Merit 0.2G, front and back lawns',
+  // What a crew actually writes: the preset's label, then the product and an approximate count, not a
+  // measured weight — the shape the field control composes.
+  materialsUsed: TREATMENT_ROUND.materials,
   materialsBilled: '48.00',
-  crewNote: 'Applied at labeled rate, watered in per label. Grubs active in the back.',
+  crewNote: TREATMENT_ROUND.crewNote,
 })
 
 // A TREATMENT STILL AHEAD TODAY, on the NO-SALT property — the stop where a crew can actually USE the
@@ -1110,8 +1165,7 @@ addComplete({
 // stop demonstrates is the restriction being STATED to the crew, not the warning firing. The warning
 // itself is reachable only in snow season, and that is honest rather than convenient.
 //
-// LATE AUGUST FITS: a fall pre-emergent for poa annua goes down late August into early September in
-// central Indiana, on a different visit from the grub round.
+// Its note follows the same seasonal round as the Hollen application above.
 addScheduled({
   key: `cofield-treatment-${TODAY}`,
   property: 'cofield-birch-hollow',
@@ -1119,7 +1173,7 @@ addScheduled({
   serviceType: 'treatment',
   date: TODAY,
   crew: CREW_A,
-  crewNote: 'Fall pre-emergent. NO SALT property — check the flag before anything else goes down.',
+  crewNote: `${TREATMENT_ROUND.upcomingNote} NO SALT property — check the flag before anything else goes down.`,
 })
 
 // In progress right now — the office "who is on site" view needs a live row, and the crew screen

@@ -45,11 +45,17 @@
  * `materials_used` is a text column and inventing a code column is TURF-029's argument, not this
  * ticket's.
  */
+// MINNESOTA COLD (TURF-076). Rock salt stops working well around 15–20°F, and a Twin Cities night
+// routinely goes below that, so a crew there spreads treated (pre-wet) salt or a chloride blend that a
+// list of plain salts could not record. Both MELT, so both trip `conflictsWithNoSalt`: a no-salt
+// property objects to any chloride, not only to rock salt. Ordered by how often a crew reaches for it.
 const SNOW_PRESETS = [
   { id: 'bulk_salt', label: 'Bulk salt', melts: true },
+  { id: 'treated_salt', label: 'Treated salt (pre-wet)', melts: true },
   { id: 'bagged_salt', label: 'Bagged salt', melts: true },
-  { id: 'pet_safe', label: 'Pet-safe de-icer', melts: true },
   { id: 'sand_grit', label: 'Sand or grit', melts: false },
+  { id: 'pet_safe', label: 'Pet-safe de-icer', melts: true },
+  { id: 'chloride_blend', label: 'Calcium / magnesium chloride', melts: true },
   { id: 'customer_own', label: "Customer's own product", melts: true },
   { id: 'traction_only', label: 'Nothing spread', melts: false },
 ] as const
@@ -60,8 +66,8 @@ const SNOW_PRESETS = [
  * snow push.
  *
  * TREATMENT WAS ALMOST MISSED, and it is worth recording why. This capture was scoped snow-only, on
- * the reasoning that materials matter only on snow. `green-thumb` corrected it: late August is the
- * PEAK curative grub-control window in central Indiana, and a grub treatment is roughly $85–120 of
+ * the reasoning that materials matter only on snow. `green-thumb` corrected it: mid-August to
+ * mid-September is the curative grub-control window in the Twin Cities, and a grub treatment is roughly $85–120 of
  * labour against $40–65 of materials — so an unrecorded line is about 35% of that invoice, the same
  * proportion as snow. The gate was too narrow on the DOMAIN, not merely inconvenient for the demo.
  *
@@ -77,7 +83,8 @@ const SNOW_PRESETS = [
 const TREATMENT_PRESETS = [
   { id: 'fertilizer', label: 'Fertilizer', melts: false },
   { id: 'grub_control', label: 'Grub control', melts: false },
-  { id: 'pre_emergent', label: 'Pre-emergent', melts: false },
+  // "(crabgrass)" so a September crew does not pick it for a fall round (TURF-076).
+  { id: 'pre_emergent', label: 'Pre-emergent (crabgrass)', melts: false },
   { id: 'broadleaf', label: 'Broadleaf weed control', melts: false },
   { id: 'insecticide', label: 'Insecticide', melts: false },
   { id: 'fungicide', label: 'Fungicide', melts: false },

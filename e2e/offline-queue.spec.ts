@@ -15,7 +15,7 @@ import { claimSeededDay, releaseSeededDay } from './seeded-day-lock'
 // can pass while the real failure still happens, because the failure is specifically about state
 // that does not survive a reload:
 //
-//   Maria completes 412 Ridgeway at 10:30am at the edge of coverage. She locks the phone and drives
+//   Maria completes 9412 Kingsview at 10:30am at the edge of coverage. She locks the phone and drives
 //   on. Two stops later she force-closes the app to clear a frozen map. The completion lived in
 //   React `useState`, so it is gone; the visit reads `in_progress` forever, and at 3pm the office
 //   calls. She re-logs it from memory, guessing the arrival and departure times. Job costing is the

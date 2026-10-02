@@ -25,8 +25,8 @@ import { useVisitDraft } from './visit-draft'
 // `completeVisit` payload the action bar already builds.
 //
 // SNOW AND TREATMENT, and the second one was nearly missed. This was scoped snow-only on the
-// reasoning that materials matter only on snow; `green-thumb` corrected it — late August is the peak
-// curative grub-control window in central Indiana, and a grub treatment is ~$85–120 labour against
+// reasoning that materials matter only on snow; `green-thumb` corrected it — mid-August to
+// mid-September is the curative grub-control window in the Twin Cities, and a grub treatment is ~$85–120 labour against
 // ~$40–65 materials, so an unrecorded line is about 35% of that invoice. The gate was too narrow on
 // the DOMAIN. Mowing gets nothing, because a materials row on a mow is a field nobody fills.
 //
