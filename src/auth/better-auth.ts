@@ -90,6 +90,19 @@ function createAuth() {
       disableSignUp: true,
     },
 
+    // `users.role` is NOT NULL with no default, and better-auth ≥1.7.x checks the schema at runtime:
+    // an undeclared required column the library never writes makes it refuse EVERY sign-in
+    // ("Required columns Better Auth never writes"). Declaring it is what the check needs.
+    //
+    // `required: true` with `input: false` fails closed: no request can set a role, and a user
+    // created through the library (sign-up is disabled above) would fail the insert rather than
+    // land with a default role. Roles are assigned by the seed and, later, by the office.
+    user: {
+      additionalFields: {
+        role: { type: 'string', required: true, input: false },
+      },
+    },
+
     session: {
       // Seconds, not milliseconds — the library's unit (`expiresIn?: number` … "should be in
       // seconds", @better-auth/core init-options). Our constants are ms, so both divide.

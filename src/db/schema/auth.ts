@@ -21,12 +21,13 @@ import { crews } from './crews'
 //
 // SHAPE IS OWNED BY BETTER AUTH (ADR-0012). Verified against the installed better-auth@1.7.1
 // by executing `getAuthTables({ emailAndPassword: { enabled: true }, rateLimit: { storage:
-// 'database' } })` from `@better-auth/core/db`, not from documentation.
+// 'database' } })` from `@better-auth/core/db`, not from documentation. Re-verified the same way
+// against better-auth@1.7.30 on 2026-12-10, which is what migration 0012 follows.
 //
 // THE ONE RULE THAT MATTERS HERE: the adapter's `checkMissingFields()`
 // (node_modules/@better-auth/drizzle-adapter/dist/index.mjs:253) indexes the Drizzle TABLE
 // OBJECT, which is keyed by TypeScript PROPERTY name — not by SQL column name. So the
-// properties below must stay exactly `token`, `emailVerified`, `issuer`, `updatedAt`,
+// properties below must stay exactly `token`, `emailVerified`, `updatedAt`,
 // `password`, `value`, `lastRequest`, while the SQL columns stay snake_case. Renaming a
 // property to something more descriptive throws `BetterAuthError` on the first write.
 // Our own extra columns (`role`, `assigned_crew`, `disabled_at`) are declared to the library
@@ -46,6 +47,10 @@ export const users = pgTable(
 
     email: text('email').notNull(),
     name: text('name').notNull(),
+
+    // OAuth avatar URL. Always null here (email+password only); present for the same reason as
+    // the OAuth columns on `accounts` — the library's runtime schema check requires it.
+    image: text('image'),
 
     role: userRole('role').notNull(),
 
@@ -147,10 +152,11 @@ export const accounts = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
 
-    // Required by the library. For email+password it writes
-    // `createLocalAccountIssuer('credential')` → 'local:credential'; for OAuth, the provider's
-    // issuer URL. It is the discriminator the unique index below is built on.
-    issuer: text('issuer').notNull(),
+    // NO `issuer` COLUMN, and there was one. better-auth 1.7.0–1.7.2 required `account.issuer`
+    // ('local:credential' for email+password) plus a unique index on (issuer, accountId); this
+    // table was built against 1.7.1 (ADR-0012). 1.7.3 dropped the requirement and went back to
+    // matching on (providerId, accountId), and from 1.7.x its runtime schema check refuses every
+    // sign-in while a NOT NULL column it never writes is present. Migration 0012 drops it.
 
     // 'credential' for email+password; an OAuth provider id later.
     providerId: text('provider_id').notNull(),
@@ -165,15 +171,22 @@ export const accounts = pgTable(
     refreshToken: text('refresh_token'),
     accessTokenExpiresAt: timestamp('access_token_expires_at', { withTimezone: true }),
 
+    // OAuth-only, and this app is email+password only — always null. Present because the
+    // library's runtime schema check (better-auth ≥1.7.x) refuses to start a sign-in against a
+    // table missing any column it might write. Nullable, so they cost nothing.
+    refreshTokenExpiresAt: timestamp('refresh_token_expires_at', { withTimezone: true }),
+    idToken: text('id_token'),
+    scope: text('scope'),
+
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    // The library's own declared index: getAuthTables reports
-    // `{ fields: ['issuer','accountId'], unique: true }`. It replaced UNIQUE
-    // (provider_id, account_id), which would have rejected a second provider reusing an
-    // account_id. Sign-in queries on providerId + issuer + accountId, so this is the read path.
-    uniqueIndex('accounts_issuer_account_unique').on(t.issuer, t.accountId),
+    // Sign-in finds the credential account by providerId + accountId (better-auth ≥1.7.3), so
+    // this is the read path, and unique because one provider identity is one account. It
+    // replaces the 1.7.0–1.7.2 (issuer, account_id) index; scoping by provider still lets two
+    // providers reuse an account_id.
+    uniqueIndex('accounts_provider_account_unique').on(t.providerId, t.accountId),
     index('accounts_user_idx').on(t.userId),
   ],
 )

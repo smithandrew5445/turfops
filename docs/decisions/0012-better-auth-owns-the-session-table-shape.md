@@ -284,3 +284,35 @@ fails on type.
   counters under concurrency are not a rate limit. `storage: 'database'` costs one small table.
 - **A hand-rolled rate limiter in the route handler.** Rejected: the library's covers the
   auth paths with sensible defaults already, and ours would be one more thing to test.
+
+## Amendment — 2026-12-10: the `issuer` column is gone (better-auth 1.7.30)
+
+Upgrading `better-auth` from 1.7.1 to 1.7.30 to take a security fix broke every sign-in with
+`BetterAuthError: Drizzle schema mismatch`. Two library changes met this schema:
+
+1. **`account.issuer` was a 1.7.0–1.7.2 requirement, removed in 1.7.3.** Accounts are matched by
+   `providerId` + `accountId` again, as in 1.6. The table above, and the `issuer` column and
+   `(issuer, account_id)` index this ADR added, followed 1.7.1 faithfully and are now wrong.
+2. **The adapter now checks the schema at runtime** and refuses sign-in on any column it expects
+   but cannot find, or any required column it never writes. That flagged the absent OAuth columns
+   (`user.image`, `account.idToken`, `account.refreshTokenExpiresAt`, `account.scope`) and our own
+   `users.role`, which the library had never been told about.
+
+Re-derived the same way as the original, by executing `getAuthTables` against the installed
+1.7.30, and fixed in the schema rather than by turning the check off
+(`advanced.database.validateSchema: false`). The check is what caught this; disabling it would
+leave the next shape change to fail as a wrong-row lookup instead of a loud error.
+
+- Migration 0012 drops `accounts.issuer` and its index, adds UNIQUE `(provider_id, account_id)`
+  (the read path again, and one provider identity is one account), and adds nullable
+  `users.image`.
+- Migration 0013 adds nullable `id_token`, `refresh_token_expires_at` and `scope` to `accounts`.
+  OAuth-only and always null here; the cost is three empty columns.
+- `users.role` is declared under `user.additionalFields` with `required: true, input: false`, the
+  same fail-closed declaration `sessions.role` already had.
+
+Two migrations rather than one only because `drizzle-kit generate` reads a drop and three adds on
+one table as a possible rename and stops for an interactive answer.
+
+**After upgrading Better Auth, restart every instance.** A failed schema check is cached until
+restart, so a server that saw the old shape keeps refusing sign-in after the migration lands.

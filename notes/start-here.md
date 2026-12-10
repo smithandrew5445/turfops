@@ -25,7 +25,7 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 | Live demo | https://turfops-mu.vercel.app. **Not** `turfops.vercel.app`, which is someone else's app |
 | Deployed code | `7876a7c`, verified live 2026-08-31, so the live demo is behind `main` |
 | Tests (2026-10-02, local) | 1891 unit (79 files) · 102 integration + 1 skipped · e2e 176 passed, 1 failed (below) |
-| Migrations | 12 applied (0000–0011) |
+| Migrations | 14 (0000–0013); 0012–0013 are on `chore/security-dependency-upgrade` |
 | ADRs | 16 (ADR-0010 amended for Central time) |
 | Tickets | 76 files, TURF-001 → TURF-076 |
 | CI | `.github/workflows/verify.yml` exists |
