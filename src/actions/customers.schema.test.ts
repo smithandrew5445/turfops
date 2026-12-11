@@ -174,10 +174,10 @@ describe('the billing email', () => {
 
 describe('the billing phone', () => {
   it('keeps the punctuation exactly as typed', () => {
-    // NOT normalised to digits: "(317) 555-0116" is what the owner reads back over the phone, and the
+    // NOT normalised to digits: "(612) 555-0116" is what the owner reads back over the phone, and the
     // tel: links strip the punctuation at the point of use.
-    const parsed = createCustomerSchema.safeParse(minimal({ billingPhone: '(317) 555-0116' }))
-    expect(parsed.success && parsed.data.billingPhone).toBe('(317) 555-0116')
+    const parsed = createCustomerSchema.safeParse(minimal({ billingPhone: '(612) 555-0116' }))
+    expect(parsed.success && parsed.data.billingPhone).toBe('(612) 555-0116')
   })
 
   it('treats an empty string as not recorded', () => {
@@ -191,7 +191,7 @@ describe('the billing phone', () => {
       true,
     )
     expect(
-      createCustomerSchema.safeParse(minimal({ billingPhone: '(317) 555-0116 x204' })).success,
+      createCustomerSchema.safeParse(minimal({ billingPhone: '(612) 555-0116 x204' })).success,
     ).toBe(true)
   })
 

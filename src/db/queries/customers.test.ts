@@ -215,7 +215,7 @@ describe('parseCustomerListFilters', () => {
   it('keeps a name containing punctuation a whitelist would reject', () => {
     // "Larkhaven Township — Public Works" has an em dash. A character whitelist would refuse to search
     // for a real account with no way forward.
-    expect(parseCustomerListFilters({ q: 'Westfield — Public' }).q).toBe('Westfield — Public')
+    expect(parseCustomerListFilters({ q: 'Larkhaven — Public' }).q).toBe('Larkhaven — Public')
   })
 
   it('drops an over-long search rather than binding it', () => {
@@ -263,7 +263,7 @@ const ROW = {
   type: 'commercial' as const,
   status: 'active' as const,
   billingContactName: 'Gail Sturdivant, Property Manager',
-  billingPhone: '(317) 555-0144',
+  billingPhone: '(612) 555-0144',
   billingEmail: 'gsturdivant@example.com',
 }
 
@@ -583,12 +583,12 @@ const RECORD_ROW = {
   type: 'government' as const,
   billingContactName: 'Accounts Payable',
   billingEmail: 'ap@example.com',
-  billingPhone: '(317) 555-0170',
+  billingPhone: '(612) 555-0100',
   billingAddressLine1: '1 Civic Center Dr',
   billingAddressLine2: null,
-  billingCity: 'Westfield',
-  billingState: 'IN',
-  billingPostalCode: '46074',
+  billingCity: 'Larkhaven',
+  billingState: 'MN',
+  billingPostalCode: '55369',
   terms: 'net_60' as const,
   invoiceDeliveryMethod: 'email' as const,
   customerSince: '2023-01-09',
@@ -611,7 +611,7 @@ describe('getCustomerRecord', () => {
         label: 'City Hall',
         addressLine1: '1 Civic Center Dr',
         addressLine2: null,
-        city: 'Westfield',
+        city: 'Larkhaven',
         state: 'IN',
         postalCode: '46074',
         propertyType: 'municipal',
@@ -625,7 +625,7 @@ describe('getCustomerRecord', () => {
     expect(record?.name).toBe('Larkhaven Township — Public Works')
     expect(record?.type).toBe('government')
     expect(record?.terms).toBe('net_60')
-    expect(record?.billingAddressLines).toEqual(['1 Civic Center Dr', 'Westfield, IN 46074'])
+    expect(record?.billingAddressLines).toEqual(['1 Civic Center Dr', 'Larkhaven, MN 55369'])
     // The certificate is SHOWN, not merely stored: it has to be reproducible on an invoice years
     // later, and only a commercial or government account can carry one.
     expect(record?.taxExemptCertificate).toBe('IN-ST-105-0042871')
@@ -661,7 +661,7 @@ describe('getCustomerRecord', () => {
         label: null,
         addressLine1: '500 Oak St',
         addressLine2: null,
-        city: 'Westfield',
+        city: 'Larkhaven',
         state: 'IN',
         postalCode: '46074',
         propertyType: 'commercial',

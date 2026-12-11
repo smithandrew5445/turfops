@@ -559,7 +559,7 @@ export const equipmentDailyLogRows: EquipmentDailyLogRow[] = [
     daysAgo: 3,
     startMiles: 112_171,
     endMiles: 112_205,
-    note: 'Short day — rained off after the Kingsview block.',
+    note: 'Short day — rained off after the Kestrel Ridge block.',
   }),
   truckLog({ daysAgo: 2, startMiles: 112_205, endMiles: 112_263 }),
   // YESTERDAY, the last row. Today is deliberately absent: it is what the crew screen prefills from

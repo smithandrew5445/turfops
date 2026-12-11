@@ -142,7 +142,7 @@ test.describe('office property record (populated)', () => {
     await page.goto(PROPERTY_URL)
     const notes = page.getByRole('region', { name: /Crew notes/i })
 
-    // Kingsview's two real flags in the seed: a gate keypad code, and a dog on site. Both are the
+    // Kestrel Ridge's two real flags in the seed: a gate keypad code, and a dog on site. Both are the
     // kind of note that costs money or causes an injury when missed, which is why the panel is
     // the loudest block on the screen.
     await expect(notes.getByText(/gate|code/i).first()).toBeVisible()
@@ -150,9 +150,9 @@ test.describe('office property record (populated)', () => {
   })
 
   test('the NO SALT flag surfaces on the property that carries it', async ({ page }) => {
-    // A SEPARATE PROPERTY, deliberately. This assertion used to sit on the Kingsview record and
-    // was checked against placeholder data; in the real seed `is_no_salt` belongs to Lawndale
-    // Way, and Kingsview's flags are the gate code and the dog. Asserting NO SALT on Kingsview was
+    // A SEPARATE PROPERTY, deliberately. This assertion used to sit on the Kestrel Ridge record and
+    // was checked against placeholder data; in the real seed `is_no_salt` belongs to Birch Hollow
+    // Way, and Kestrel Ridge's flags are the gate code and the dog. Asserting NO SALT on Kestrel Ridge was
     // therefore testing the fixture, not the feature — it would have failed against a correct
     // app. The flag matters too much to drop (salt kills replanted beds and it is a liability
     // claim), so it moves to the record that actually has it.
@@ -312,7 +312,7 @@ test.describe('field today screen (populated)', () => {
     // rather than merely the absence of flags.
     await page.goto(FIELD_URL)
 
-    // Kingsview is stop 1 and "Up next" only carries the stops ahead of the crew, so the closed-out row
+    // Kestrel Ridge is stop 1 and "Up next" only carries the stops ahead of the crew, so the closed-out row
     // is reachable only through the Route sheet. The toggle is a client island: awaiting the sheet
     // rather than the click is what makes this deterministic under parallel load — a bare click can
     // land before hydration and silently do nothing, which is how this failed in a full run while
@@ -321,7 +321,7 @@ test.describe('field today screen (populated)', () => {
     const sheet = page.getByRole('navigation', { name: /All stops today/i })
     await expect(sheet).toBeVisible()
 
-    // EVERY Kingsview row, not the first one. The property now has TWO closed-out stops today — a mow
+    // EVERY Kestrel Ridge row, not the first one. The property now has TWO closed-out stops today — a mow
     // and a grub-control treatment, because a property legitimately takes more than one service on a
     // day and the materials capture needed a treatment on the route to be reachable. A strict locator
     // therefore resolves to two links and fails, which reads like a duplicate render and is not one.
@@ -331,7 +331,7 @@ test.describe('field today screen (populated)', () => {
     // than on whichever one happens to come first.
     const closedOut = sheet.getByRole('link', { name: /1418 Kestrel Ridge Ln/i })
     const count = await closedOut.count()
-    expect(count, 'Kingsview has no rows in the route sheet, so this would pass vacuously').toBeGreaterThan(0)
+    expect(count, 'Kestrel Ridge has no rows in the route sheet, so this would pass vacuously').toBeGreaterThan(0)
 
     for (let index = 0; index < count; index += 1) {
       const row = closedOut.nth(index)

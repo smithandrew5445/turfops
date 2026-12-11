@@ -101,8 +101,8 @@ export type PropertyDetails = {
   crewNotesRaw: string
   // NOTE: there is deliberately no `driveTimeMinutes` field here.
   // CORRECTION 1 (docs/domain-rules.md § CORRECTIONS): drive time is route-sequence and
-  // time-of-day dependent — 9412 Kingsview is 12 minutes from 500 Oak but 3 from 418
-  // Kingsview, and Tuesday's route differs from Friday's. It is computed at route-planning
+  // time-of-day dependent — 1418 Kestrel Ridge is 12 minutes from 500 Oak but 3 from 418
+  // Kestrel Ridge, and Tuesday's route differs from Friday's. It is computed at route-planning
   // time from lat/lng, or recorded per visit from odometer + timestamps (Slice 4). Storing
   // or displaying it as a property attribute is what makes a route estimate silently wrong.
 }

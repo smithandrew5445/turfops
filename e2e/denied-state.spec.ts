@@ -42,8 +42,8 @@ test.describe('denied state (no session)', () => {
     // houses and how to get in (docs/security-baseline.md). None of it may reach this screen,
     // including through the <title>, which generateMetadata deliberately keeps generic.
     const body = await page.locator('body').innerText()
-    expect(body).not.toMatch(/Kingsview|Hollen/i)
-    await expect(page).not.toHaveTitle(/Kingsview/i)
+    expect(body).not.toMatch(/Kestrel Ridge|Hollen/i)
+    await expect(page).not.toHaveTitle(/Kestrel Ridge/i)
 
     // And the denial must not name the required role or permission — that maps the permission
     // model for an attacker (src/lib/auth/errors.ts).

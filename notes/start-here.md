@@ -26,6 +26,7 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 | Deployed code | `7876a7c`, verified live 2026-08-31, so the live demo is behind `main` |
 | Tests (2026-10-02, local) | 1891 unit (79 files) · 102 integration + 1 skipped · e2e 176 passed, 1 failed (below) |
 | Migrations | 14 (0000–0013); 0012–0013 are on `chore/security-dependency-upgrade` |
+| Seed data | Fully fictional since 2026-12-11: invented towns, 555-01xx phones, pins in open water in Lake Superior. `src/db/seed/fictional.test.ts` enforces it |
 | ADRs | 16 (ADR-0010 amended for Central time) |
 | Tickets | 76 files, TURF-001 → TURF-076 |
 | CI | `.github/workflows/verify.yml` exists |

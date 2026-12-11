@@ -105,7 +105,7 @@ const optionalEmail = z
  * A PHONE NUMBER, STORED AS TYPED.
  *
  * DELIBERATELY NOT NORMALISED TO E.164 or to bare digits, and this is a judgement call rather than
- * laziness. The seeded rows are "(317) 555-0116" and that formatting is what the owner reads back
+ * laziness. The seeded rows are "(612) 555-0116" and that formatting is what the owner reads back
  * over the phone; stripping it to "3175550116" makes a ten-digit run he has to parse by eye. The
  * `tel:` links that consume this strip the punctuation at the point of use
  * (src/components/office/contact-panel.tsx already does exactly that), so the display form and the

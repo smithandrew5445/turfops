@@ -28,7 +28,7 @@ import { businessLocalDate } from '@/lib/datetime'
 //     seven fields will collect them. A route re-renders with every typed value and every message
 //     in place; a modal has to keep itself open across a server round trip or silently discard the
 //     operator's work.
-//  3. IT IS LINKABLE AND BACK-BUTTON FRIENDLY. "Book something at 9412 Kingsview" is a URL the owner
+//  3. IT IS LINKABLE AND BACK-BUTTON FRIENDLY. "Book something at 1418 Kestrel Ridge" is a URL the owner
 //     can bookmark, and Cancel is a plain link rather than state teardown.
 //
 // WHERE A MODAL WOULD HAVE WON, stated so the difference is legible: when the surrounding context

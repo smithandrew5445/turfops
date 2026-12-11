@@ -266,9 +266,9 @@ describe('with an office session', () => {
         type: 'government',
         billingContactName: 'Accounts Payable',
         billingEmail: 'AP@Example.com',
-        billingPhone: '(317) 555-0170',
+        billingPhone: '(612) 555-0100',
         billingAddressLine1: '1 Civic Center Dr',
-        billingCity: 'Westfield',
+        billingCity: 'Larkhaven',
         billingState: 'in',
         billingPostalCode: '46074',
         terms: 'net_60',
@@ -288,7 +288,7 @@ describe('with an office session', () => {
     expect(values.billingEmail).toBe('ap@example.com')
     expect(values.billingState).toBe('IN')
     // Phone punctuation is deliberately NOT normalised — it is what the owner reads back.
-    expect(values.billingPhone).toBe('(317) 555-0170')
+    expect(values.billingPhone).toBe('(612) 555-0100')
     expect(values.terms).toBe('net_60')
     expect(values.customerSince).toBe('2023-01-09')
     expect(values.taxExemptCertificate).toBe('IN-ST-105-0042871')

@@ -9,7 +9,7 @@ import { propertyId } from '../src/db/seed/data'
 // that no-op. The assertion that would have caught it is the one made here: clicking it changes
 // THE NUMBER OF RENDERED ENTRIES.
 //
-// 9412 Kingsview is the seeded deep-history property: over 25 visits, deliberately, so the
+// 1418 Kestrel Ridge is the seeded deep-history property: over 25 visits, deliberately, so the
 // affordance renders at all (src/db/seed/data.ts). Read-only, so no seeded-day lock.
 
 const PROPERTY_URL = `/properties/${propertyId('hollen-ridgeway')}`

@@ -32,7 +32,7 @@ function validCreate(overrides: Record<string, unknown> = {}) {
   return {
     customerId: CUSTOMER_ID,
     addressLine1: '1418 Kestrel Ridge Ln',
-    city: 'Westfield',
+    city: 'Larkhaven',
     state: 'IN',
     postalCode: '46074',
     ...overrides,

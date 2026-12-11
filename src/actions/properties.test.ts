@@ -118,7 +118,7 @@ function signIn(session: Session): void {
 const CREATE_INPUT = {
   customerId: CUSTOMER_ID,
   addressLine1: '1530 Thistledown Ct',
-  city: 'Westfield',
+  city: 'Larkhaven',
   state: 'IN',
   postalCode: '46074',
 }
@@ -285,7 +285,7 @@ describe('createProperty writes what the form sent and no coordinates', () => {
     expect(lastWrite()).toMatchObject({
       customerId: CUSTOMER_ID,
       addressLine1: '1530 Thistledown Ct',
-      city: 'Westfield',
+      city: 'Larkhaven',
       state: 'IN',
       postalCode: '46074',
       type: 'residential',

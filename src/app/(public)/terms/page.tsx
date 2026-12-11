@@ -35,6 +35,12 @@ export default function TermsPage() {
           made-up sample data. It is not offered for sale, there are no paid plans, and using the
           demo creates no customer relationship.
         </p>
+        <p>
+          Every customer, business, address, phone number and note in the sample data is fictional.
+          The towns do not exist, the phone numbers are in the range reserved for fiction, and the
+          map pins are deliberately placed in the middle of Lake Superior. Any resemblance to a real
+          person, business or property is coincidental.
+        </p>
       </DocumentSection>
 
       <DocumentSection id="demo-rules" title="Using the demo">

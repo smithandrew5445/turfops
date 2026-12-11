@@ -96,7 +96,7 @@ function firstParam(value: unknown): string | undefined {
  * default sort. The parsed values are the only thing that reaches the query.
  *
  * `q` is CAPPED, NOT VALIDATED against a pattern, because a customer name is free text: "City of
- * Westfield — Public Works" contains an em dash and "Nordgren Family Trust" contains nothing
+ * Larkhaven Township — Public Works" contains an em dash and "Nordgren Family Trust" contains nothing
  * special, and a character whitelist would reject a legitimate search with no way forward. It is
  * bound as a parameter by Drizzle and never interpolated — see `searchCondition` for how the LIKE
  * wildcards in it are handled.

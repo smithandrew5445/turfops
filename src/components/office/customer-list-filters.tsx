@@ -107,7 +107,7 @@ export function CustomerListFilters({
             // not match the rows.
             defaultValue={filters.q ?? ''}
             maxLength={80}
-            placeholder="Ridgeline, Petrosky, Weaver Lake…"
+            placeholder="Ridgeline, Petrosky, Larkhaven…"
             autoComplete="off"
             className="mt-1 h-9 w-full rounded-sm border-2 border-hairline-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-subtle"
           />

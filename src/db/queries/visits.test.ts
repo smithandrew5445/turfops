@@ -51,11 +51,11 @@ function stop(overrides: Partial<RouteStop> = {}): RouteStop {
     propertyLabel: null,
     addressLine1: '1418 Kestrel Ridge Ln',
     addressLine2: null,
-    city: 'Westfield',
+    city: 'Larkhaven',
     state: 'IN',
     postalCode: '46074',
-    latitude: '39.998000',
-    longitude: '-86.127000',
+    latitude: '47.552000',
+    longitude: '-89.914000',
     estimatedServiceMinutes: 45,
     routeSortOrder: 3,
 
@@ -211,9 +211,9 @@ describe('the context label under a route stop (CORRECTION 1)', () => {
   it('shows drive time from the previous stop on an upcoming stop', async () => {
     getRouteForDate.mockResolvedValue(
       route([
-        { visitId: 'a', latitude: '39.998000', longitude: '-86.127000' },
+        { visitId: 'a', latitude: '47.552000', longitude: '-89.914000' },
         // ~4.8 miles north at 25 mph -> ~12 min.
-        { visitId: 'b', latitude: '40.068000', longitude: '-86.127000' },
+        { visitId: 'b', latitude: '47.622000', longitude: '-89.914000' },
       ]),
     )
     const day = await getTodayForCrew(CREW)
@@ -223,8 +223,8 @@ describe('the context label under a route stop (CORRECTION 1)', () => {
   it('says "Next door" for two houses on the same street', async () => {
     getRouteForDate.mockResolvedValue(
       route([
-        { visitId: 'a', latitude: '39.998000', longitude: '-86.127000' },
-        { visitId: 'b', latitude: '39.998200', longitude: '-86.127100' },
+        { visitId: 'a', latitude: '47.552000', longitude: '-89.914000' },
+        { visitId: 'b', latitude: '47.552200', longitude: '-89.914100' },
       ]),
     )
     const day = await getTodayForCrew(CREW)
@@ -265,8 +265,8 @@ describe('the context label under a route stop (CORRECTION 1)', () => {
     // with a latitude but no longitude is possible and must not throw on a crew screen.
     for (const partial of [
       { latitude: null, longitude: null },
-      { latitude: '40.068000', longitude: null },
-      { latitude: null, longitude: '-86.127000' },
+      { latitude: '47.622000', longitude: null },
+      { latitude: null, longitude: '-89.914000' },
     ]) {
       getRouteForDate.mockResolvedValue(
         route([{ visitId: 'a' }, { visitId: 'b', ...partial }]),
@@ -278,7 +278,7 @@ describe('the context label under a route stop (CORRECTION 1)', () => {
 
   it('omits drive time when a stored coordinate is unparseable', async () => {
     getRouteForDate.mockResolvedValue(
-      route([{ visitId: 'a' }, { visitId: 'b', latitude: 'NaN', longitude: '-86.127000' }]),
+      route([{ visitId: 'a' }, { visitId: 'b', latitude: 'NaN', longitude: '-89.914000' }]),
     )
     const day = await getTodayForCrew(CREW)
     expect(day.route[1]?.contextLabel).toBeNull()
@@ -606,7 +606,7 @@ describe('navigation handoff', () => {
     getRouteForDate.mockResolvedValue(route([{}]))
     const href = (await getTodayForCrew(CREW)).currentVisit!.navigationHref
     expect(href).toBe(
-      'geo:39.998000,-86.127000?q=39.998000,-86.127000(9412%20Kingsview%20Ln%20N)',
+      'geo:47.552000,-89.914000?q=47.552000,-89.914000(1418%20Kestrel%20Ridge%20Ln)',
     )
   })
 
@@ -614,8 +614,8 @@ describe('navigation handoff', () => {
     getRouteForDate.mockResolvedValue(route([{ latitude: null, longitude: null }]))
     const href = (await getTodayForCrew(CREW)).currentVisit!.navigationHref
     expect(href).toContain('geo:0,0?q=')
-    expect(href).toContain('9412%20Kingsview%20Ln%20N')
-    expect(href).toContain('Westfield')
+    expect(href).toContain('1418%20Kestrel%20Ridge%20Ln')
+    expect(href).toContain('Larkhaven')
     expect(href).not.toContain('null')
   })
 

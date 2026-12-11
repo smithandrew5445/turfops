@@ -121,7 +121,7 @@ export const customerRows: CustomerRow[] = [
     name: 'Marge Hollen',
     billingContactName: 'Marge Hollen',
     billingEmail: 'm.hollen@example.com',
-    billingPhone: '(317) 555-0182',
+    billingPhone: '(612) 555-0182',
     status: 'active',
     type: 'residential',
     terms: 'card_on_file',
@@ -133,7 +133,7 @@ export const customerRows: CustomerRow[] = [
     name: 'Dwayne Petrosky',
     billingContactName: 'Dwayne Petrosky',
     billingEmail: 'dpetrosky@example.com',
-    billingPhone: '(317) 555-0113',
+    billingPhone: '(612) 555-0141',
     status: 'active',
     type: 'residential',
     terms: 'due_on_receipt',
@@ -145,7 +145,7 @@ export const customerRows: CustomerRow[] = [
     name: 'Renata Cofield',
     billingContactName: 'Renata Cofield',
     billingEmail: 'renata.cofield@example.com',
-    billingPhone: '(317) 555-0167',
+    billingPhone: '(612) 555-0167',
     status: 'active',
     type: 'residential',
     terms: 'net_15',
@@ -164,13 +164,13 @@ export const customerRows: CustomerRow[] = [
     name: 'Harlan Boyce',
     billingContactName: 'Harlan Boyce',
     billingEmail: 'hboyce@example.com',
-    billingPhone: '(317) 555-0138',
+    billingPhone: '(612) 555-0138',
     status: 'suspended',
     type: 'residential',
     terms: 'due_on_receipt',
     invoiceDeliveryMethod: 'mail',
     billingAddressLine1: '86 Wrenfield Ct',
-    billingCity: 'Plymouth',
+    billingCity: 'Fernhollow',
     billingState: 'MN',
     billingPostalCode: '55446',
     customerSince: '2022-06-07',
@@ -180,7 +180,7 @@ export const customerRows: CustomerRow[] = [
     name: 'Priya Raghunathan',
     billingContactName: 'Priya Raghunathan',
     billingEmail: 'p.raghunathan@example.com',
-    billingPhone: '(317) 555-0121',
+    billingPhone: '(612) 555-0121',
     status: 'active',
     type: 'residential',
     terms: 'card_on_file',
@@ -192,14 +192,14 @@ export const customerRows: CustomerRow[] = [
     name: 'Ridgeline Commons HOA',
     billingContactName: 'Gail Sturdivant, Property Manager',
     billingEmail: 'gsturdivant@example.com',
-    billingPhone: '(317) 555-0144',
+    billingPhone: '(612) 555-0144',
     status: 'active',
     type: 'commercial',
     terms: 'net_30',
     invoiceDeliveryMethod: 'email',
     billingAddressLine1: '640 Commerce Way',
     billingAddressLine2: 'Suite 210',
-    billingCity: 'Maple Grove',
+    billingCity: 'Larkhaven',
     billingState: 'MN',
     billingPostalCode: '55369',
     customerSince: '2020-02-24',
@@ -209,13 +209,13 @@ export const customerRows: CustomerRow[] = [
     name: 'Larkhaven Family Dental',
     billingContactName: 'Bethany Kruse',
     billingEmail: 'ap@example.com',
-    billingPhone: '(317) 555-0190',
+    billingPhone: '(612) 555-0190',
     status: 'active',
     type: 'commercial',
     terms: 'net_15',
     invoiceDeliveryMethod: 'quickbooks',
     billingAddressLine1: '5100 Larkhaven Pkwy',
-    billingCity: 'Maple Grove',
+    billingCity: 'Larkhaven',
     billingState: 'MN',
     billingPostalCode: '55311',
     customerSince: '2022-09-15',
@@ -225,13 +225,13 @@ export const customerRows: CustomerRow[] = [
     name: 'Fernhollow Self Storage',
     billingContactName: 'Ron Dembrowski',
     billingEmail: 'rond@example.com',
-    billingPhone: '(317) 555-0116',
+    billingPhone: '(612) 555-0116',
     status: 'active',
     type: 'commercial',
     terms: 'net_60',
     invoiceDeliveryMethod: 'email',
     billingAddressLine1: '7700 Quarry Rd',
-    billingCity: 'Maple Grove',
+    billingCity: 'Larkhaven',
     billingState: 'MN',
     billingPostalCode: '55369',
     customerSince: '2019-11-01',
@@ -244,13 +244,13 @@ export const customerRows: CustomerRow[] = [
     name: 'Larkhaven Township — Public Works',
     billingContactName: 'Accounts Payable',
     billingEmail: 'ap@example.com',
-    billingPhone: '(317) 555-0170',
+    billingPhone: '(612) 555-0100',
     status: 'active',
     type: 'government',
     terms: 'net_60',
     invoiceDeliveryMethod: 'email',
     billingAddressLine1: '1 Civic Center Dr',
-    billingCity: 'Maple Grove',
+    billingCity: 'Larkhaven',
     billingState: 'MN',
     billingPostalCode: '55369',
     taxExemptCertificate: 'IN-ST-105-0042871',
@@ -272,8 +272,20 @@ export const customerRows: CustomerRow[] = [
 ]
 
 // ---------------------------------------------------------------------------------------------
-// Properties. Coordinates are hand-set here to plausible Hamilton County, IN values and carry
-// geocode_source 'manual' — the seed must NOT call the Census Geocoder. Geocoding once at
+// Properties. EVERY PLACE HERE IS FICTIONAL, and that is a legal requirement rather than a style
+// choice: this data is public on the demo and in the repository, and an earlier version used real
+// Maple Grove homes beside invented occupants, gate codes and "she works nights". The towns
+// (Larkhaven, Fernhollow, Owlsbrook) and streets are invented, phone numbers sit in the 555-0100–0199
+// range reserved for fiction, and organisations carry the fictional town in their names.
+//
+// THE COORDINATES ARE OPEN WATER in mid Lake Superior, every one checked against the Census
+// geographies API (2020 block 270319900000001: Cook County, MN, water-only, zero land area). A
+// fictional address beside a real-house coordinate anonymises nothing — the crew screen's map link
+// opens the coordinate, not the address. The cluster was moved as one rigid shape, so every
+// drive-time distance between stops is unchanged. Any coordinate added here must be checked the same
+// way; a pin on land is a pin on someone's property.
+//
+// They carry geocode_source 'manual' — the seed must NOT call the Census Geocoder. Geocoding once at
 // creation is the production path; a seed that hit a public API on every run would be both slow
 // and a bad citizen, and the properties_geocode_complete check means lat/lng/at/source move as
 // one unit either way.
@@ -315,7 +327,7 @@ const propertySpecs: PropertySpec[] = [
     key: 'hollen-ridgeway',
     customer: 'hollen',
     addressLine1: '1418 Kestrel Ridge Ln',
-    city: 'Maple Grove',
+    city: 'Larkhaven',
     postalCode: '55369',
     latitude: '47.551724',
     longitude: '-89.914705',
@@ -333,7 +345,7 @@ const propertySpecs: PropertySpec[] = [
     key: 'petrosky-fallbrook',
     customer: 'petrosky',
     addressLine1: '1530 Thistledown Ct',
-    city: 'Maple Grove',
+    city: 'Larkhaven',
     postalCode: '55369',
     latitude: '47.552401',
     longitude: '-89.923015',
@@ -349,7 +361,7 @@ const propertySpecs: PropertySpec[] = [
     key: 'cofield-birch-hollow',
     customer: 'cofield',
     addressLine1: '2207 Birch Hollow Way',
-    city: 'Maple Grove',
+    city: 'Larkhaven',
     postalCode: '55311',
     latitude: '47.521032',
     longitude: '-89.947887',
@@ -370,7 +382,7 @@ const propertySpecs: PropertySpec[] = [
     key: 'boyce-kestrel',
     customer: 'boyce',
     addressLine1: '86 Wrenfield Ct',
-    city: 'Plymouth',
+    city: 'Fernhollow',
     postalCode: '55446',
     latitude: '47.459492',
     longitude: '-89.911660',
@@ -385,7 +397,7 @@ const propertySpecs: PropertySpec[] = [
     key: 'raghunathan-arden',
     customer: 'raghunathan',
     addressLine1: '411 Arden Pl',
-    city: 'Plymouth',
+    city: 'Fernhollow',
     postalCode: '55446',
     latitude: '47.453875',
     longitude: '-89.918746',
@@ -393,14 +405,14 @@ const propertySpecs: PropertySpec[] = [
     turfAreaSqft: 5200,
     estimatedServiceMinutes: 30,
     routeSortOrder: 50,
-    parkingNotes: 'Do not block the neighbour at 7717 — park on the street, nose east.',
+    parkingNotes: 'Do not block the neighbour at 2209 — park on the street, nose east.',
   },
   {
     key: 'ridgeline-clubhouse',
     customer: 'ridgeline-hoa',
     label: 'Clubhouse & pool area',
     addressLine1: '300 Ridgeline Commons Dr',
-    city: 'Maple Grove',
+    city: 'Larkhaven',
     postalCode: '55369',
     latitude: '47.552684',
     longitude: '-89.879321',
@@ -419,7 +431,7 @@ const propertySpecs: PropertySpec[] = [
     customer: 'ridgeline-hoa',
     label: 'Main entry & monument beds',
     addressLine1: '100 Ridgeline Commons Dr',
-    city: 'Maple Grove',
+    city: 'Larkhaven',
     postalCode: '55369',
     latitude: '47.552788',
     longitude: '-89.879202',
@@ -441,7 +453,7 @@ const propertySpecs: PropertySpec[] = [
     customer: 'ridgeline-hoa',
     label: 'Detention basin (north)',
     addressLine1: '480 Ridgeline Commons Dr',
-    city: 'Maple Grove',
+    city: 'Larkhaven',
     postalCode: '55369',
     latitude: '47.553293',
     longitude: '-89.878885',
@@ -455,9 +467,9 @@ const propertySpecs: PropertySpec[] = [
   {
     key: 'callahan-rangeline',
     customer: 'callahan-dental',
-    label: 'Grove Dr office',
+    label: 'Larkhaven Pkwy office',
     addressLine1: '5100 Larkhaven Pkwy',
-    city: 'Maple Grove',
+    city: 'Larkhaven',
     postalCode: '55311',
     latitude: '47.528973',
     longitude: '-89.898423',
@@ -472,10 +484,10 @@ const propertySpecs: PropertySpec[] = [
   {
     key: 'callahan-146th',
     customer: 'callahan-dental',
-    label: 'Fountains Dr satellite',
+    label: 'Market Sq satellite',
     addressLine1: '880 Market Sq',
     addressLine2: 'Suite B',
-    city: 'Maple Grove',
+    city: 'Fernhollow',
     postalCode: '55369',
     latitude: '47.518093',
     longitude: '-89.868230',
@@ -487,9 +499,9 @@ const propertySpecs: PropertySpec[] = [
   {
     key: 'bexley-96th',
     customer: 'bexley-storage',
-    label: 'Rice Lake Rd facility',
+    label: 'Quarry Rd facility',
     addressLine1: '7700 Quarry Rd',
-    city: 'Maple Grove',
+    city: 'Larkhaven',
     postalCode: '55369',
     latitude: '47.542366',
     longitude: '-89.903068',
@@ -505,9 +517,9 @@ const propertySpecs: PropertySpec[] = [
   {
     key: 'bexley-zionsville',
     customer: 'bexley-storage',
-    label: 'Territorial Rd facility',
+    label: 'Old Mill Rd facility',
     addressLine1: '19200 Old Mill Rd',
-    city: 'Maple Grove',
+    city: 'Larkhaven',
     postalCode: '55369',
     latitude: '47.584264',
     longitude: '-89.949327',
@@ -520,9 +532,9 @@ const propertySpecs: PropertySpec[] = [
   {
     key: 'westfield-quaker-park',
     customer: 'westfield-public-works',
-    label: 'Elm Creek fields — turf areas',
+    label: 'Heron Fields — turf areas',
     addressLine1: '2900 Heron Fields Rd',
-    city: 'Maple Grove',
+    city: 'Larkhaven',
     postalCode: '55369',
     latitude: '47.592391',
     longitude: '-89.873768',
@@ -539,7 +551,7 @@ const propertySpecs: PropertySpec[] = [
     customer: 'westfield-public-works',
     label: 'Township hall grounds',
     addressLine1: '1 Civic Center Dr',
-    city: 'Maple Grove',
+    city: 'Larkhaven',
     postalCode: '55369',
     latitude: '47.530642',
     longitude: '-89.886472',
@@ -553,7 +565,7 @@ const propertySpecs: PropertySpec[] = [
     key: 'nordgren-shelbourne',
     customer: 'nordgren-trust',
     addressLine1: '1902 Shelbourne Rd',
-    city: 'Plymouth',
+    city: 'Fernhollow',
     postalCode: '55441',
     latitude: '47.455976',
     longitude: '-89.867287',
@@ -571,9 +583,9 @@ const propertySpecs: PropertySpec[] = [
     // "no pin" path is exercised rather than discovered in production.
     key: 'raghunathan-eagletown',
     customer: 'raghunathan',
-    label: 'Rogers lot (new build)',
+    label: 'Owlsbrook lot (new build)',
     addressLine1: '20 Fletcher Ln',
-    city: 'Rogers',
+    city: 'Owlsbrook',
     postalCode: '55374',
     latitude: '',
     longitude: '',
@@ -784,7 +796,7 @@ function addPhoto(spec: {
   })
 }
 
-// --- Marge Hollen, 9412 Kingsview: the deep-history property -------------------------------------
+// --- Marge Hollen, 1418 Kestrel Ridge: the deep-history property -------------------------------------
 //
 // OVER 25 non-deleted visits on ONE property, deliberately. getPropertyActivityThread caps the
 // thread at ACTIVITY_THREAD_LIMIT = 25, and getPropertyRecord offers "Load earlier activity"

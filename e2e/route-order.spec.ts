@@ -146,7 +146,7 @@ test.describe('reordering today’s route', () => {
       // MOVE AT THE FIRST ADDRESS BOUNDARY, not blindly at position 1.
       //
       // The naive version clicked the first row's "later" button, which stopped working the day two
-      // services landed at one address: Kingsview holds today's first two stops (a mow and a
+      // services landed at one address: Kestrel Ridge holds today's first two stops (a mow and a
       // grub-control treatment), so swapping them changes the order in the database and changes
       // NOTHING observable in the rendered route — the same address either way. That surfaced as
       // `expected 127 to be less than 127`, which reads as a broken reorder rather than a test whose
@@ -202,7 +202,7 @@ test.describe('reordering today’s route', () => {
         //
         // `indexOf` on the page body finds the FIRST occurrence of an address anywhere, and this screen
         // renders each stop in up to three places (the current card, "Up next", and the route sheet).
-        // So once Kingsview had two stops today, offsets stopped corresponding to route position at all:
+        // So once Kestrel Ridge had two stops today, offsets stopped corresponding to route position at all:
         // the swap was correct in the database and the comparison still failed, blaming the feature.
         //
         // The sheet is the thing that actually shows route order, it is a `<nav>` of links in order,

@@ -1,6 +1,6 @@
 // THE OFFLINE WRITE OUTBOX (TURF-013). The app's first write path.
 //
-// THE FAILURE THIS PREVENTS: Maria completes a visit at 9412 Kingsview at 10:30am on the edge of
+// THE FAILURE THIS PREVENTS: Maria completes a visit at 1418 Kestrel Ridge at 10:30am on the edge of
 // coverage. She locks the phone, drives on, and two stops later force-closes the app to clear a
 // frozen map. Before this file existed the completion lived in React `useState` and was simply
 // gone; the visit read `in_progress` forever and she re-logged it from memory at 3pm, guessing the

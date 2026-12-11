@@ -25,7 +25,7 @@ function stop(overrides: Partial<BoardStop> & { visitId: string }): BoardStop {
     assignedCrewLabel: 'Crew A',
     propertyId: `prop-${overrides.visitId}`,
     addressLine1: '1418 Kestrel Ridge Ln',
-    city: 'Westfield',
+    city: 'Larkhaven',
     customerId: `cust-${overrides.visitId}`,
     customerName: 'Marge Hollen',
     serviceLabel: 'Mowing',

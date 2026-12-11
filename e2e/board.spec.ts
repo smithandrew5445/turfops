@@ -67,7 +67,7 @@ test.describe('the office board (populated)', () => {
     // Stops that only exist in the seed, so this cannot pass against placeholder data. One from
     // each crew, because a bug in the grouping would drop a whole column.
     //
-    // `.first()` ON KINGSVIEW, and the reason is domain rather than convenience: 1418 Kestrel Ridge Ln now
+    // `.first()` ON KESTREL RIDGE, and the reason is domain rather than convenience: 1418 Kestrel Ridge Ln now
     // has TWO stops today — a mow and a grub-control treatment — because a property legitimately
     // receives more than one service on a day, and the materials capture needed a treatment on the
     // route to be reachable at all. So a strict locator resolves to two links and fails, which reads

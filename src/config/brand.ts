@@ -14,5 +14,5 @@ export const brand = {
    * does (ADR-0004) — it is one edit at launch, not a find-and-replace across error states.
    */
   officePhone: '+13175550188', // placeholder — will change
-  officePhoneLabel: '(317) 555-0188',
+  officePhoneLabel: '(612) 555-0188',
 } as const

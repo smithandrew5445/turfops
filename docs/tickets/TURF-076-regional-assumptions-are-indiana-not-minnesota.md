@@ -25,6 +25,14 @@ a Minnesota season is shorter with a much heavier snow load. The timezone half i
 - **Addresses:** every seeded property and billing address is a real Maple Grove, Plymouth or Rogers
   street. Each geocodable one was checked against the US Census geocoder, and the coordinates are the
   ones it returned. The Rogers new build stays un-geocoded on purpose, as before.
+
+  > **SUPERSEDED 2026-12-11 — the real addresses were a legal exposure.** The seed is public (demo and
+  > repository) and pairs each property with invented occupants, gate codes and schedules, so real homes
+  > and businesses were removed: fictional towns (Larkhaven, Fernhollow, Owlsbrook), invented streets,
+  > 555-01xx phones, and coordinates moved as one rigid shape into verified open water in Lake Superior,
+  > so drive times are unchanged. `src/db/seed/fictional.test.ts` holds the line; the comment above
+  > `propertySpecs` in `src/db/seed/data.ts` says how to add a property safely. The Minnesota agronomy
+  > and Central time are unaffected.
 - **Keys are unchanged.** Seed keys like `hollen-ridgeway` feed the UUIDv5 ids AND the R2 photo object
   paths, so renaming them would orphan the live demo's photos. Only displayed fields changed.
 - **Larkhaven Township** became **Larkhaven Township — Public Works**, a fictional body, rather than a

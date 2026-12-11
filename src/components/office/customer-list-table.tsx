@@ -78,7 +78,7 @@ function PlainHeader({ label }: { label: string }) {
  *
  * `tel:` and `mailto:` rather than plain strings, matching the property record's contact panel: the
  * office user calls the customer from this screen, and a plain string forces a copy-paste. The
- * punctuation is stripped from the `tel:` href only — the visible number keeps "(317) 555-0116",
+ * punctuation is stripped from the `tel:` href only — the visible number keeps "(612) 555-0116",
  * which is the form the owner reads back over the phone.
  */
 function ContactCell({ row }: { row: CustomerListRow }) {
