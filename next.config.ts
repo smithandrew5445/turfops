@@ -1,5 +1,7 @@
 import type { NextConfig } from 'next'
 
+import { STATIC_SECURITY_HEADERS } from './src/lib/http/security-headers'
+
 // VERCEL BUILDS ITSELF, AND FIGHTING IT BREAKS THE BUILD.
 //
 // Vercel injects its own configuration during `vercel build` — the build log says so out loud:
@@ -41,6 +43,16 @@ const nextConfig: NextConfig = {
   // Also skipped on Vercel: it manages its own tracing root, and overriding it is half of the
   // ENOENT above.
   ...(onVercel ? {} : { outputFileTracingRoot: __dirname }),
+
+  // `X-Powered-By: Next.js` tells a scanner which advisories to try first, and buys nothing.
+  poweredByHeader: false,
+
+  // The headers that need no runtime configuration. The Content-Security-Policy is NOT here: it
+  // names the object-store origin, which only exists at runtime, so src/proxy.ts sets it per
+  // request (src/lib/http/security-headers.ts says why).
+  async headers() {
+    return [{ source: '/:path*', headers: [...STATIC_SECURITY_HEADERS] }]
+  },
 
   experimental: {
     // WHY THIS NUMBER MUST STAY ABOVE readCapped's CEILING (TURF-052).

@@ -581,6 +581,35 @@ opposite predicate, and still listed in § 5 below as outstanding.
 Verified by execution on the scratch copy: with 5 rows backdated past expiry, the prune deleted
 exactly those 5 and left the 653 live rows alone.
 
+## 4c. Security response headers
+
+Added 2026-12-11. Policy and rationale live in `src/lib/http/security-headers.ts`; this records
+the decisions.
+
+- **Two places, split by when the value is known.** `next.config.ts` `headers()` sends the
+  static set (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, HSTS)
+  and `poweredByHeader: false` drops `X-Powered-By`. The **CSP is set in `src/proxy.ts`**,
+  because `img-src` must name the `S3_ENDPOINT` origin that presigned photo URLs point at, and
+  `headers()` is evaluated at build time. The Docker image is built without secrets, so a
+  build-time CSP would block every photo on the VPS.
+- **`script-src` allows `'unsafe-inline'`, deliberately.** Next injects inline scripts, so the
+  alternative is a per-request nonce, which makes every prerendered public page dynamic. What a
+  strict script policy defends against is injected markup, and this app renders no
+  user-supplied HTML (the info binder is plain text by design). **Revisit with nonces if rich
+  text or any third-party script is ever added.**
+- **Geolocation is off** in `Permissions-Policy`. Geofenced arrival capture must turn it on
+  (`geolocation=(self)`), or it fails silently.
+- **HSTS has no `includeSubDomains` or `preload`.** Both commit every subdomain of the phase-2
+  domain, which is the owner's call when that domain exists.
+- **Tested:** unit tests on the policy; e2e asserts the headers on a prerendered page, a dynamic
+  page, a signed-out redirect and `sw.js`. Every e2e spec also fails on a CSP violation, because
+  the browser logs one as a console error. **Not covered locally:** photos loading from R2
+  under the CSP, because S3 is unset on the dev machine. Check a property photo after deploy.
+- **Vercel preview deployments:** the Vercel toolbar's scripts are foreign, so the CSP blocks
+  them on previews. Production does not load the toolbar.
+
+---
+
 ## 5. Deliberately NOT hardened in phase 1
 
 Recorded honestly. These are accepted risks for a seeded demo, **not** oversights.
@@ -593,7 +622,7 @@ Recorded honestly. These are accepted risks for a seeded demo, **not** oversight
 | Session revocation on role change | No admin UI exists to change a role | A demoted office user keeps office access for up to 30 days, because role is denormalised into the session row (TURF-011's "no per-request DB lookup") |
 | Audit log of sensitive reads/writes | Demo data | No answer to "who looked at this customer, and when" — the first question in any real incident |
 | MFA on the office account | Demo data | One phished password exposes every address, gate code, and payment record |
-| Security headers (CSP, HSTS, frame-ancestors) | Vercel defaults suffice for a demo | Clickjacking and XSS have no second line of defence |
+| ~~Security headers~~ **DONE 2026-12-11** — see § 4c | The premise was wrong: a header scan found Vercel sent NONE of them | — |
 | Automated dependency auditing in CI | Small, hand-picked dependency set | A known CVE ships unnoticed — see the pending Next 15 → 16 upgrade for 3 high CVEs in sharp/libvips |
 | Backups | Seeded data is regenerable | See below. |
 
@@ -623,7 +652,9 @@ Non-negotiable. `sentinel` **will not sign off** without these:
 4. Postgres RLS policies keyed to the role model in this document.
 5. Session revocation on role change and on user disable.
 6. MFA on the office account.
-7. Security headers: CSP, HSTS, `X-Content-Type-Options`, `frame-ancestors 'none'`.
+7. ~~Security headers: CSP, HSTS, `X-Content-Type-Options`, `frame-ancestors 'none'`.~~ **Done
+   2026-12-11** (§ 4c). Phase-2 deployment requirement: the reverse proxy MUST set
+   `X-Forwarded-Proto`, or `upgrade-insecure-requests` is never sent.
 8. An audit trail for sensitive reads and every write.
 9. `npm audit` (or equivalent) in CI, failing on high severity.
 10. Every secret rotated off its development value, and object storage confirmed

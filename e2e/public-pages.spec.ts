@@ -130,3 +130,31 @@ test('an unrecognised ?demo= value fills nothing in', async ({ page }) => {
   await expect(page.getByLabel('Email')).toHaveValue('')
   await expect(page.getByLabel('Password')).toHaveValue('')
 })
+
+// SECURITY HEADERS ON REAL RESPONSES. The unit tests cover what the policy SAYS; this covers that
+// it is actually SENT — by next.config's headers() and by the proxy, on a prerendered page, a
+// dynamic page, a signed-out redirect, and the service worker script. A matcher or `source`
+// pattern that quietly stops covering a path is the regression this catches.
+//
+// CSP VIOLATIONS ARE CAUGHT ELSEWHERE, by every spec: the browser reports a blocked resource as a
+// console error, and the fixture (e2e/fixtures.ts) fails any test that logs one.
+test.describe('security headers', () => {
+  for (const path of ['/', '/sign-in', '/board', '/sw.js']) {
+    test(`${path} carries the security headers and no framework banner`, async ({ request }) => {
+      const response = await request.get(path, { maxRedirects: 0 })
+      const headers = response.headers()
+
+      expect(headers['x-content-type-options']).toBe('nosniff')
+      expect(headers['x-frame-options']).toBe('DENY')
+      expect(headers['referrer-policy']).toBe('strict-origin-when-cross-origin')
+      expect(headers['permissions-policy']).toContain('geolocation=()')
+      expect(headers['strict-transport-security']).toMatch(/max-age=\d+/)
+      expect(headers['x-powered-by']).toBeUndefined()
+
+      const csp = headers['content-security-policy'] ?? ''
+      expect(csp).toContain("frame-ancestors 'none'")
+      expect(csp).toContain("object-src 'none'")
+      expect(csp).not.toContain("'unsafe-eval'")
+    })
+  }
+})
