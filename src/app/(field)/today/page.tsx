@@ -408,6 +408,18 @@ export default async function TodayPage() {
                 <NotePresets visitId={current.visitId} presets={day.notePresets} />
               </div>
 
+              {/* THE ODOMETER PROMPT, AT THE END OF THE STOP'S CONTROLS (TURF-060, TURF-077). Rendered
+                  here as well as in the empty branch so it survives a route that dispatch extends at
+                  3pm. In the scroll flow, not fixed over it: floating above the action bar, it covered
+                  the materials capture on a phone until dismissed. Here it is the last thing above
+                  Complete once the crew scrolls down to finish the stop, and it covers nothing.
+                  It never blocks Complete: it is a sibling of the action bar, not a step in it. */}
+              <OdometerPrompt
+                machines={machines}
+                closedStopCount={closedStopCount}
+                logDate={logDate}
+              />
+
               {/* Up next, inline. Load-bearing in portrait and on the phone, where the route pane
                   is not rendered — hidden only when the pane is actually visible.
 
@@ -452,16 +464,6 @@ export default async function TodayPage() {
             hold={current.hold}
           />
 
-          {/* ABOVE THE ACTION BAR, and rendered here as well as in the empty branch so it survives a
-              route that dispatch extends at 3pm (TURF-060). It sits over the page rather than in the
-              scroll flow because the crew's attention at this moment is at the bottom of the screen
-              where Complete is — a prompt half a page up is one nobody scrolls to.
-              It never blocks Complete: this is a sibling of the action bar, not a step in it. */}
-          <OdometerPrompt
-            machines={machines}
-            closedStopCount={closedStopCount}
-            logDate={logDate}
-          />
         </VisitDraftProvider>
       )}
     </>

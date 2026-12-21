@@ -245,3 +245,48 @@ test.describe('the crew records a day’s odometer reading', () => {
     }
   })
 })
+
+test.describe('the odometer prompt shares the stop screen rather than covering it', () => {
+  test.skip(
+    ({ viewport }) => (viewport?.width ?? 0) >= 1000,
+    'the odometer prompt is a crew-screen control; field-mobile holds the crew session',
+  )
+
+  test('no stop control sits underneath the prompt at any scroll position (TURF-077)', async ({
+    page,
+  }) => {
+    // THE DEFECT THIS GUARDS: the prompt was `fixed` above the action bar, so on a phone it hovered
+    // over whichever stop control scrolled beneath it — the materials capture, usually — until it was
+    // dismissed. Every other spec still passed, because Playwright scrolls a target into a spot where
+    // it is clickable before clicking it. So this samples SEVERAL scroll positions and asks, at each,
+    // whether any control outside the prompt intersects the prompt's box.
+    await page.goto('/today')
+    const prompt = page.getByRole('region', { name: /odometer/i })
+    await expect(prompt).toBeVisible()
+
+    const scrollHeight = await page.evaluate(() => document.documentElement.scrollHeight)
+    const viewportHeight = page.viewportSize()?.height ?? 800
+    const stops = [0, 0.25, 0.5, 0.75, 1].map((fraction) =>
+      Math.round(Math.max(0, scrollHeight - viewportHeight) * fraction),
+    )
+
+    for (const y of stops) {
+      await page.evaluate((top) => window.scrollTo(0, top), y)
+      const covered = await prompt.evaluate((panel) => {
+        const a = panel.getBoundingClientRect()
+        const controls = document.querySelectorAll<HTMLElement>(
+          '#field-main button, #field-main input, #field-main select, #field-main textarea, #field-main a',
+        )
+        return [...controls]
+          .filter((control) => !panel.contains(control))
+          .filter((control) => {
+            const b = control.getBoundingClientRect()
+            if (b.width === 0 || b.height === 0) return false
+            return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+          })
+          .map((control) => control.textContent?.trim() || control.getAttribute('aria-label') || control.tagName)
+      })
+      expect(covered, `at scrollY=${y} the odometer prompt overlaps: ${covered.join(', ')}`).toEqual([])
+    }
+  })
+})

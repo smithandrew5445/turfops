@@ -65,17 +65,22 @@ export function OdometerPrompt({ machines, closedStopCount, logDate }: OdometerP
   if (!shouldShowOdometerPrompt({ isReady, closedStopCount, machines, isDismissed })) return null
 
   return (
-    // FIXED ABOVE THE ACTION BAR, not inline in the page. The crew's attention at this moment is at
-    // the bottom of the screen where Complete is, and a prompt half a page up is a prompt nobody
-    // scrolls to. `bottom-52` clears the 208px the action bar occupies in its tallest state — the
-    // same measured figure `today/page.tsx` uses for its bottom padding.
+    // IN THE PAGE FLOW, NOT FIXED OVER IT (TURF-077). It used to float `fixed bottom-52` above the
+    // action bar on the argument that the crew's attention is at the bottom of the screen. On a phone
+    // that put an expanded two-field form directly over whatever stop control happened to scroll
+    // beneath it — the materials capture, most often — until the crew dismissed it, which trained
+    // them to dismiss it unread. A recordkeeping aid that covers the controls it is supposed to sit
+    // beside is worse than one that has to be scrolled to.
+    //
+    // The page places it at the END of the stop's controls, the last thing above the action bar once
+    // the crew has scrolled down to finish the stop — near Complete without being on top of anything.
     //
     // aria-live is deliberately ABSENT. This appears in response to the crew's own action (closing a
     // stop), so announcing it would interrupt a screen reader mid-flow to report something the user
     // just caused. It is a labelled region they can reach, not an alert.
     <section
       aria-labelledby="odometer-prompt-heading"
-      className="fixed inset-x-0 bottom-52 z-20 mx-3 rounded-lg border-2 border-hairline-strong bg-surface shadow-lg md:mx-auto md:max-w-2xl"
+      className="mt-5 rounded-lg border-2 border-hairline-strong bg-surface"
     >
       <div className="flex items-start justify-between gap-3 px-4 pt-3">
         <h2
