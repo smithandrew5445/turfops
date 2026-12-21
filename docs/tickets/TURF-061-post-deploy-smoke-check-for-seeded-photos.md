@@ -1,7 +1,7 @@
 # TURF-061: post-deploy smoke check for seeded photos
 
 Slice: cross-cutting — reliability, demo integrity
-Status: todo
+Status: review — built 2026-12-21, NOT yet run against production (see Resolution)
 Size: S
 
 ## Why
@@ -22,10 +22,10 @@ fix.
 
 - [ ] A check that runs against the **DEPLOYED app** (not locally) signs in to
       https://turfops-mu.vercel.app, fetches ONE signed URL for a seeded photo, and asserts HTTP 200
-- [ ] Fails loudly (non-zero exit, visible output) if the photo is broken
-- [ ] Does not depend on local `.env` — local credentials point at a different bucket (`turfops-photos`),
+- [x] Fails loudly (non-zero exit, visible output) if the photo is broken
+- [x] Does not depend on local `.env` — local credentials point at a different bucket (`turfops-photos`),
       while production points at `turfops-demo-photos`. That difference is the entire bug class.
-- [ ] Can run manually post-deploy and could be wired into a GitHub Actions workflow later (not in scope for
+- [x] Can run manually post-deploy and could be wired into a GitHub Actions workflow later (not in scope for
       this ticket)
 
 ## Notes
@@ -48,3 +48,26 @@ A full post-deploy check could also verify:
 
 But for now, checking ONE photo is the minimal smoke test that would have caught the TURF-044 regression the
 day it happened.
+
+## Resolution — 2026-12-21 (built; one criterion unverified)
+
+`npm run smoke:photos` (`scripts/smoke-deployed-photos.ts`); pass another deployment as the first
+argument. It:
+
+1. signs in through `/api/auth/sign-in/email` as the public demo office account
+2. walks `/properties` (up to 20 property pages) until one renders a signed URL. It does not look up
+   a seeded id, because the deployed seed can lag `main` and a stale id would fail for the wrong reason
+3. extracts the URL with TURF-063's `extractSignedUrls`, which throws if the escaping was not fully
+   undone
+4. fetches it and requires `200 image/*`
+
+It reads no `.env` and is run without `--env-file`, so local credentials cannot stand in for the
+deployment's. Exit code 0 only on a loaded photo, otherwise 1 with the reason printed. Each failure is
+named: 429 (wait ten seconds), 403 (origin check, AUTH_URL mismatch), NoSuchKey (empty bucket, the
+TURF-044 regression), and no signed URLs anywhere (S3 unset on the deployment).
+
+**Verified locally, failure path only:** against a local production build it signed in, walked all 14
+properties, and exited 1 with the "S3 is unset" message, which is correct for a machine with no R2
+values. **The pass path has not been run.** It needs a deployment with storage, which means
+production, and running it there was left for the owner to ask for. Run
+`npm run smoke:photos` after the next deploy and record the result here before closing.

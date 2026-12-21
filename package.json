@@ -17,6 +17,7 @@
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "smoke:photos": "tsx scripts/smoke-deployed-photos.ts",
     "db:check-applied": "tsx --env-file-if-exists=.env scripts/check-migrations-applied.ts",
     "db:seed": "tsx --env-file-if-exists=.env src/db/seed/run.ts",
     "db:reset-demo": "tsx --env-file-if-exists=.env src/db/destructive/reset-demo.ts",
