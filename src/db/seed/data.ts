@@ -132,9 +132,9 @@ const CUSTOMER_KEYS = [
   'boyce',
   'raghunathan',
   'ridgeline-hoa',
-  'callahan-dental',
-  'bexley-storage',
-  'westfield-public-works',
+  'larkhaven-dental',
+  'fernhollow-storage',
+  'larkhaven-public-works',
   'nordgren-trust',
 ] as const
 
@@ -234,7 +234,7 @@ export const customerRows: CustomerRow[] = [
     customerSince: '2020-02-24',
   },
   {
-    id: customerId('callahan-dental'),
+    id: customerId('larkhaven-dental'),
     name: 'Larkhaven Family Dental',
     billingContactName: 'Bethany Kruse',
     billingEmail: 'ap@example.com',
@@ -250,7 +250,7 @@ export const customerRows: CustomerRow[] = [
     customerSince: '2022-09-15',
   },
   {
-    id: customerId('bexley-storage'),
+    id: customerId('fernhollow-storage'),
     name: 'Fernhollow Self Storage',
     billingContactName: 'Ron Dembrowski',
     billingEmail: 'rond@example.com',
@@ -269,7 +269,7 @@ export const customerRows: CustomerRow[] = [
     // Government is its own type because it drives tax exemption and slower terms, not because
     // the UI wanted a third label — hence the certificate number, which customers.ts refuses to
     // accept on a residential row.
-    id: customerId('westfield-public-works'),
+    id: customerId('larkhaven-public-works'),
     name: 'Larkhaven Township — Public Works',
     billingContactName: 'Accounts Payable',
     billingEmail: 'ap@example.com',
@@ -501,8 +501,8 @@ const propertySpecs: PropertySpec[] = [
       'Basin sides are about 3:1. Nothing ride-on below the high-water mark after rain — we buried a mower there in 2024.',
   },
   {
-    key: 'callahan-rangeline',
-    customer: 'callahan-dental',
+    key: 'dental-larkhaven-pkwy',
+    customer: 'larkhaven-dental',
     label: 'Larkhaven Pkwy office',
     addressLine1: '5100 Larkhaven Pkwy',
     city: 'Larkhaven',
@@ -518,8 +518,8 @@ const propertySpecs: PropertySpec[] = [
     parkingNotes: 'Back row by the dumpster only. Front lot is patients.',
   },
   {
-    key: 'callahan-146th',
-    customer: 'callahan-dental',
+    key: 'dental-market-sq',
+    customer: 'larkhaven-dental',
     label: 'Market Sq satellite',
     addressLine1: '880 Market Sq',
     addressLine2: 'Suite B',
@@ -533,8 +533,8 @@ const propertySpecs: PropertySpec[] = [
     routeSortOrder: 71,
   },
   {
-    key: 'bexley-96th',
-    customer: 'bexley-storage',
+    key: 'storage-quarry-rd',
+    customer: 'fernhollow-storage',
     label: 'Quarry Rd facility',
     addressLine1: '7700 Quarry Rd',
     city: 'Larkhaven',
@@ -551,8 +551,8 @@ const propertySpecs: PropertySpec[] = [
     requiresAccessCode: true,
   },
   {
-    key: 'bexley-zionsville',
-    customer: 'bexley-storage',
+    key: 'storage-old-mill',
+    customer: 'fernhollow-storage',
     label: 'Old Mill Rd facility',
     addressLine1: '19200 Old Mill Rd',
     city: 'Larkhaven',
@@ -566,8 +566,8 @@ const propertySpecs: PropertySpec[] = [
     obstacles: 'Fence line has 40+ posts. Budget the string trimmer time honestly.',
   },
   {
-    key: 'westfield-quaker-park',
-    customer: 'westfield-public-works',
+    key: 'township-heron-fields',
+    customer: 'larkhaven-public-works',
     label: 'Heron Fields — turf areas',
     addressLine1: '2900 Heron Fields Rd',
     city: 'Larkhaven',
@@ -583,8 +583,8 @@ const propertySpecs: PropertySpec[] = [
     parkingNotes: 'Maintenance drive off the north lot. Gate is unlocked 6am–8pm.',
   },
   {
-    key: 'westfield-city-hall',
-    customer: 'westfield-public-works',
+    key: 'township-hall',
+    customer: 'larkhaven-public-works',
     label: 'Township hall grounds',
     addressLine1: '1 Civic Center Dr',
     city: 'Larkhaven',
@@ -617,7 +617,7 @@ const propertySpecs: PropertySpec[] = [
     // properties_geocode_complete check means all four geo columns stay null together, and the
     // map view's partial index simply never sees this row. Worth having in the demo so the
     // "no pin" path is exercised rather than discovered in production.
-    key: 'raghunathan-eagletown',
+    key: 'raghunathan-owlsbrook',
     customer: 'raghunathan',
     label: 'Owlsbrook lot (new build)',
     addressLine1: '20 Fletcher Ln',
@@ -1352,16 +1352,16 @@ visitAccumulator.push({
 addScheduled(
   seasonal(
     {
-      key: 'callahan-146th-mow-2026-08-21',
-      property: 'callahan-146th',
+      key: 'dental-market-sq-mow-2026-08-21',
+      property: 'dental-market-sq',
       division: DIVISION_LAWNCARE,
       serviceType: 'mowing',
       date: TODAY,
       crew: CREW_A,
     },
     {
-      key: 'callahan-146th-mow-2026-08-21',
-      property: 'callahan-146th',
+      key: 'dental-market-sq-mow-2026-08-21',
+      property: 'dental-market-sq',
       division: DIVISION_SNOW,
       serviceType: 'snow',
       date: TODAY,
@@ -1434,8 +1434,8 @@ const ridgelineClubhouseTodayId = addComplete(
 addComplete(
   seasonal(
     {
-      key: 'bexley-96th-mow-2026-08-21',
-      property: 'bexley-96th',
+      key: 'storage-quarry-rd-mow-2026-08-21',
+      property: 'storage-quarry-rd',
       division: DIVISION_LAWNCARE,
       serviceType: 'mowing',
       date: TODAY,
@@ -1447,9 +1447,9 @@ addComplete(
       equipment: '60" Scag, 2x trimmer, blower',
     },
     {
-      // Bexley is a seasonal flat contract (see the January rows): a push bills nothing on its own.
-      key: 'bexley-96th-mow-2026-08-21',
-      property: 'bexley-96th',
+      // Fernhollow Self Storage is a seasonal flat contract (see the January rows): a push bills nothing on its own.
+      key: 'storage-quarry-rd-mow-2026-08-21',
+      property: 'storage-quarry-rd',
       division: DIVISION_SNOW,
       serviceType: 'snow',
       date: TODAY,
@@ -1469,16 +1469,16 @@ addComplete(
 addScheduled(
   seasonal(
     {
-      key: 'bexley-zionsville-mow-2026-08-21',
-      property: 'bexley-zionsville',
+      key: 'storage-old-mill-mow-2026-08-21',
+      property: 'storage-old-mill',
       division: DIVISION_LAWNCARE,
       serviceType: 'mowing',
       date: TODAY,
       crew: CREW_B,
     },
     {
-      key: 'bexley-zionsville-mow-2026-08-21',
-      property: 'bexley-zionsville',
+      key: 'storage-old-mill-mow-2026-08-21',
+      property: 'storage-old-mill',
       division: DIVISION_SNOW,
       serviceType: 'snow',
       date: TODAY,
@@ -1491,16 +1491,16 @@ addScheduled(
 addScheduled(
   seasonal(
     {
-      key: 'westfield-city-hall-mow-2026-08-21',
-      property: 'westfield-city-hall',
+      key: 'township-hall-mow-2026-08-21',
+      property: 'township-hall',
       division: DIVISION_LAWNCARE,
       serviceType: 'mowing',
       date: TODAY,
       crew: CREW_B,
     },
     {
-      key: 'westfield-city-hall-mow-2026-08-21',
-      property: 'westfield-city-hall',
+      key: 'township-hall-mow-2026-08-21',
+      property: 'township-hall',
       division: DIVISION_SNOW,
       serviceType: 'snow',
       date: TODAY,
@@ -1548,8 +1548,8 @@ addScheduled({
 // --- Upcoming, behind today --------------------------------------------------------------------
 
 addScheduled({
-  key: 'westfield-quaker-park-mow-2026-08-24',
-  property: 'westfield-quaker-park',
+  key: 'township-heron-fields-mow-2026-08-24',
+  property: 'township-heron-fields',
   division: DIVISION_LAWNCARE,
   serviceType: 'mowing',
   date: '2026-08-24',
@@ -1567,8 +1567,8 @@ addScheduled({
 })
 
 addScheduled({
-  key: 'callahan-rangeline-mow-2026-08-26',
-  property: 'callahan-rangeline',
+  key: 'dental-larkhaven-pkwy-mow-2026-08-26',
+  property: 'dental-larkhaven-pkwy',
   division: DIVISION_LAWNCARE,
   serviceType: 'mowing',
   date: '2026-08-26',
@@ -1577,8 +1577,8 @@ addScheduled({
 })
 
 addScheduled({
-  key: 'raghunathan-eagletown-landscape-2026-09-03',
-  property: 'raghunathan-eagletown',
+  key: 'raghunathan-owlsbrook-landscape-2026-09-03',
+  property: 'raghunathan-owlsbrook',
   division: DIVISION_LANDSCAPE,
   serviceType: 'landscape',
   date: '2026-09-03',
@@ -1671,9 +1671,9 @@ addComplete({
   equipment: '36" walk-behind, Stihl trimmer',
 })
 
-const quakerParkJulyId = addComplete({
-  key: 'westfield-quaker-park-mow-2026-07-20',
-  property: 'westfield-quaker-park',
+const heronFieldsJulyId = addComplete({
+  key: 'township-heron-fields-mow-2026-07-20',
+  property: 'township-heron-fields',
   division: DIVISION_LAWNCARE,
   serviceType: 'mowing',
   date: '2026-07-20',
@@ -1686,9 +1686,9 @@ const quakerParkJulyId = addComplete({
   crewNote: 'Crew A finished their route early and brought a third mower over. Cut it by an hour.',
 })
 
-const quakerParkAugustId = addComplete({
-  key: 'westfield-quaker-park-mow-2026-08-10',
-  property: 'westfield-quaker-park',
+const heronFieldsAugustId = addComplete({
+  key: 'township-heron-fields-mow-2026-08-10',
+  property: 'township-heron-fields',
   division: DIVISION_LAWNCARE,
   serviceType: 'mowing',
   date: '2026-08-10',
@@ -1741,8 +1741,8 @@ addSkipped({
 })
 
 addComplete({
-  key: 'callahan-rangeline-mow-2026-08-19',
-  property: 'callahan-rangeline',
+  key: 'dental-larkhaven-pkwy-mow-2026-08-19',
+  property: 'dental-larkhaven-pkwy',
   division: DIVISION_LAWNCARE,
   serviceType: 'mowing',
   date: '2026-08-19',
@@ -1755,8 +1755,8 @@ addComplete({
 })
 
 addComplete({
-  key: 'callahan-146th-mow-2026-08-12',
-  property: 'callahan-146th',
+  key: 'dental-market-sq-mow-2026-08-12',
+  property: 'dental-market-sq',
   division: DIVISION_LAWNCARE,
   serviceType: 'mowing',
   date: '2026-08-12',
@@ -1769,8 +1769,8 @@ addComplete({
 })
 
 addComplete({
-  key: 'bexley-zionsville-mow-2026-08-14',
-  property: 'bexley-zionsville',
+  key: 'storage-old-mill-mow-2026-08-14',
+  property: 'storage-old-mill',
   division: DIVISION_LAWNCARE,
   serviceType: 'mowing',
   date: '2026-08-14',
@@ -1784,8 +1784,8 @@ addComplete({
 })
 
 addComplete({
-  key: 'westfield-city-hall-mow-2026-08-14',
-  property: 'westfield-city-hall',
+  key: 'township-hall-mow-2026-08-14',
+  property: 'township-hall',
   division: DIVISION_LAWNCARE,
   serviceType: 'mowing',
   date: '2026-08-14',
@@ -1860,8 +1860,8 @@ addComplete({
 
 // Snow, Dec–Feb. Commercial pushes are larger tickets and materials are always in play.
 addComplete({
-  key: 'callahan-rangeline-snow-2026-01-14',
-  property: 'callahan-rangeline',
+  key: 'dental-larkhaven-pkwy-snow-2026-01-14',
+  property: 'dental-larkhaven-pkwy',
   division: DIVISION_SNOW,
   serviceType: 'snow',
   date: '2026-01-14',
@@ -1878,8 +1878,8 @@ addComplete({
 })
 
 addComplete({
-  key: 'westfield-city-hall-snow-2026-01-14',
-  property: 'westfield-city-hall',
+  key: 'township-hall-snow-2026-01-14',
+  property: 'township-hall',
   division: DIVISION_SNOW,
   serviceType: 'snow',
   date: '2026-01-14',
@@ -1951,12 +1951,12 @@ addComplete({
   materialsUsed: 'Sand on the front walk only — NO SALT property.',
 })
 
-// Bexley is a SEASONAL FLAT contract: the season is billed once, so an individual push
+// Fernhollow Self Storage is a SEASONAL FLAT contract: the season is billed once, so an individual push
 // legitimately generates no separate revenue. revenue_micros null here means "billed elsewhere",
 // which is why the column is nullable rather than defaulting to zero.
 addComplete({
-  key: 'bexley-96th-snow-2026-01-14',
-  property: 'bexley-96th',
+  key: 'storage-quarry-rd-snow-2026-01-14',
+  property: 'storage-quarry-rd',
   division: DIVISION_SNOW,
   serviceType: 'snow',
   date: '2026-01-14',
@@ -1972,8 +1972,8 @@ addComplete({
 })
 
 addComplete({
-  key: 'bexley-zionsville-snow-2026-02-04',
-  property: 'bexley-zionsville',
+  key: 'storage-old-mill-snow-2026-02-04',
+  property: 'storage-old-mill',
   division: DIVISION_SNOW,
   serviceType: 'snow',
   date: '2026-02-04',
@@ -2056,8 +2056,8 @@ visitAccumulator.push({
 
 assistAccumulator.push(
   {
-    id: seedId('assist', 'quaker-park-july-crew-a'),
-    visitId: quakerParkJulyId,
+    id: seedId('assist', 'heron-fields-july-crew-a'),
+    visitId: heronFieldsJulyId,
     crewId: crewIdFor(CREW_A),
     assistingCrew: CREW_A,
     laborHours: '3.50',
@@ -2066,8 +2066,8 @@ assistAccumulator.push(
     assistingCrewSize: 2,
   },
   {
-    id: seedId('assist', 'quaker-park-august-crew-a'),
-    visitId: quakerParkAugustId,
+    id: seedId('assist', 'heron-fields-august-crew-a'),
+    visitId: heronFieldsAugustId,
     crewId: crewIdFor(CREW_A),
     assistingCrew: CREW_A,
     // Hours genuinely unknown — the office knows Crew A helped but not for how long. Recording
@@ -2137,25 +2137,25 @@ const photoSpecs: {
     byteSize: 258_774,
   },
   {
-    key: 'callahan-snow-ramp',
-    visitId: seedId('visit', 'callahan-rangeline-snow-2026-01-14'),
-    storageKey: 'visits/2026/01/14/callahan-rangeline/ada-ramp-cleared.jpg',
+    key: 'dental-snow-ramp',
+    visitId: seedId('visit', 'dental-larkhaven-pkwy-snow-2026-01-14'),
+    storageKey: 'visits/2026/01/14/dental-larkhaven-pkwy/ada-ramp-cleared.jpg',
     caption: 'ADA ramp cleared and salted, 5:02am',
     takenAt: businessInstant('2026-01-14', '05:02'),
     byteSize: 224_560,
   },
   {
-    key: 'callahan-snow-lot',
-    visitId: seedId('visit', 'callahan-rangeline-snow-2026-01-14'),
-    storageKey: 'visits/2026/01/14/callahan-rangeline/lot-cleared.jpg',
+    key: 'dental-snow-lot',
+    visitId: seedId('visit', 'dental-larkhaven-pkwy-snow-2026-01-14'),
+    storageKey: 'visits/2026/01/14/dental-larkhaven-pkwy/lot-cleared.jpg',
     caption: 'Lot cleared before opening',
     takenAt: businessInstant('2026-01-14', '05:18'),
     byteSize: 240_003,
   },
   {
-    key: 'cityhall-snow-entrance',
-    visitId: seedId('visit', 'westfield-city-hall-snow-2026-01-14'),
-    storageKey: 'visits/2026/01/14/westfield-city-hall/east-entrance-0618.jpg',
+    key: 'township-hall-snow-entrance',
+    visitId: seedId('visit', 'township-hall-snow-2026-01-14'),
+    storageKey: 'visits/2026/01/14/township-hall/east-entrance-0618.jpg',
     caption: 'East entrance and ADA spaces, 6:18am — ahead of the 6:30 contract time',
     takenAt: businessInstant('2026-01-14', '06:18'),
     byteSize: 233_190,
@@ -2169,9 +2169,9 @@ const photoSpecs: {
     byteSize: 198_442,
   },
   {
-    key: 'bexley-snow-aisles',
-    visitId: seedId('visit', 'bexley-96th-snow-2026-01-14'),
-    storageKey: 'visits/2026/01/14/bexley-96th/drive-aisles-cleared.jpg',
+    key: 'storage-snow-aisles',
+    visitId: seedId('visit', 'storage-quarry-rd-snow-2026-01-14'),
+    storageKey: 'visits/2026/01/14/storage-quarry-rd/drive-aisles-cleared.jpg',
     caption: 'Drive aisles open, office door salted',
     takenAt: businessInstant('2026-01-14', '04:05'),
     byteSize: 276_355,
@@ -2200,17 +2200,17 @@ const photoSpecs: {
     byteSize: 269_014,
   },
   {
-    key: 'bexley-fence-line',
-    visitId: seedId('visit', 'bexley-zionsville-mow-2026-08-14'),
-    storageKey: 'visits/2026/08/14/bexley-zionsville/fence-line-trimmed.jpg',
+    key: 'storage-fence-line',
+    visitId: seedId('visit', 'storage-old-mill-mow-2026-08-14'),
+    storageKey: 'visits/2026/08/14/storage-old-mill/fence-line-trimmed.jpg',
     caption: '40+ posts trimmed by hand — a full tank of string',
     takenAt: businessInstant('2026-08-14', '12:15'),
     byteSize: 254_669,
   },
   {
-    key: 'quaker-park-shelters',
-    visitId: quakerParkJulyId,
-    storageKey: 'visits/2026/07/20/westfield-quaker-park/shelters-picked-up.jpg',
+    key: 'heron-fields-shelters',
+    visitId: heronFieldsJulyId,
+    storageKey: 'visits/2026/07/20/township-heron-fields/shelters-picked-up.jpg',
     caption: 'Shelters picked up before mowing',
     takenAt: businessInstant('2026-07-20', '06:50'),
     byteSize: 247_310,

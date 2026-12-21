@@ -353,7 +353,7 @@ describe('emailed invoices require an email address', () => {
   })
 
   it('allows mail or QuickBooks delivery with no email', () => {
-    // Harlan Boyce is billed by post and Callahan Dental through QuickBooks. Neither needs an address.
+    // Harlan Boyce is billed by post and Larkhaven Dental through QuickBooks. Neither needs an address.
     expect(
       createCustomerSchema.safeParse(minimal({ invoiceDeliveryMethod: 'mail' })).success,
     ).toBe(true)

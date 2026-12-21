@@ -356,7 +356,7 @@ describe('assembleDayBoard — money', () => {
       date: '2026-08-21',
       stops: [
         stop({ visitId: 'ridgeline', status: 'complete', revenueMicros: 395_000_000n }),
-        stop({ visitId: 'bexley', status: 'complete', revenueMicros: 245_000_000n }),
+        stop({ visitId: 'fernhollow', status: 'complete', revenueMicros: 245_000_000n }),
       ],
       laborHoursByCrew: new Map(),
       assistHoursByCrew: new Map(),

@@ -11,8 +11,8 @@ const renderer = createSharpPlaceholderRenderer()
 
 const request = {
   caption: 'East entrance and ADA spaces, 6:18am — ahead of the 6:30 contract time',
-  storageKey: 'visits/2026/01/14/westfield-city-hall/east-entrance-0618.jpg',
-  seedKey: 'visits/2026/01/14/westfield-city-hall/east-entrance-0618.jpg',
+  storageKey: 'visits/2026/01/14/township-hall/east-entrance-0618.jpg',
+  seedKey: 'visits/2026/01/14/township-hall/east-entrance-0618.jpg',
 }
 
 describe('hueFor', () => {
@@ -39,8 +39,8 @@ describe('hueFor', () => {
 describe('escapeXml', () => {
   it('escapes the characters that would make the SVG unparseable', () => {
     // '40+ posts trimmed by hand' is a real seeded caption; an '&' in one is one edit away.
-    expect(escapeXml('Ridgeline & Bexley <lot> "north"')).toBe(
-      'Ridgeline &amp; Bexley &lt;lot&gt; &quot;north&quot;',
+    expect(escapeXml('Ridgeline & Fernhollow <lot> "north"')).toBe(
+      'Ridgeline &amp; Fernhollow &lt;lot&gt; &quot;north&quot;',
     )
   })
 

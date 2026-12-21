@@ -357,7 +357,7 @@ describe('labour hours reconcile with the timestamps and the headcount', () => {
   // timestamps that supposedly produced it.
   //
   // THE FAILURE IT PREVENTS is a wrong business decision, not a wrong pixel: the owner reads
-  // Westfield Commons at $34/hr against a $50 threshold and cannot tell whether the account is
+  // Larkhaven Commons at $34/hr against a $50 threshold and cannot tell whether the account is
   // unprofitable or the data is wrong. He drops a good customer or keeps a bad one.
   async function parents(tx: Sql) {
     const [division] = await tx<{ id: string }[]>`

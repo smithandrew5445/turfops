@@ -399,7 +399,7 @@ describe('assembleCustomerList', () => {
     // The rows arrive already ordered by the SQL. Re-sorting them here would be a second ordering to
     // keep in agreement with the first.
     const list = assembleCustomerList({
-      rows: [rowNamed('c2', 'Bexley'), rowNamed('c1', 'Ridgeline')],
+      rows: [rowNamed('c2', 'Fernhollow'), rowNamed('c1', 'Ridgeline')],
       countRows: [
         { customerId: 'c1', propertyCount: 3 },
         { customerId: 'c2', propertyCount: 2 },
@@ -408,14 +408,14 @@ describe('assembleCustomerList', () => {
       filters: DEFAULT_FILTERS,
     })
 
-    expect(list.rows.map((row) => row.name)).toEqual(['Bexley', 'Ridgeline'])
+    expect(list.rows.map((row) => row.name)).toEqual(['Fernhollow', 'Ridgeline'])
   })
 
   it('sorts by property count when asked, ascending', () => {
     // The count arrives from a SECOND statement, so ordering by it in the first would order by a
     // column that is not there — which is why this sort is in memory.
     const list = assembleCustomerList({
-      rows: [rowNamed('c1', 'Ridgeline'), rowNamed('c2', 'Bexley'), rowNamed('c3', 'Marge')],
+      rows: [rowNamed('c1', 'Ridgeline'), rowNamed('c2', 'Fernhollow'), rowNamed('c3', 'Marge')],
       countRows: [
         { customerId: 'c1', propertyCount: 3 },
         { customerId: 'c2', propertyCount: 2 },
@@ -430,7 +430,7 @@ describe('assembleCustomerList', () => {
 
   it('sorts by property count descending, largest account first', () => {
     const list = assembleCustomerList({
-      rows: [rowNamed('c3', 'Marge'), rowNamed('c1', 'Ridgeline'), rowNamed('c2', 'Bexley')],
+      rows: [rowNamed('c3', 'Marge'), rowNamed('c1', 'Ridgeline'), rowNamed('c2', 'Fernhollow')],
       countRows: [
         { customerId: 'c1', propertyCount: 3 },
         { customerId: 'c2', propertyCount: 2 },
@@ -440,7 +440,7 @@ describe('assembleCustomerList', () => {
       filters: { ...DEFAULT_FILTERS, sort: 'properties', dir: 'desc' },
     })
 
-    expect(list.rows.map((row) => row.name)).toEqual(['Ridgeline', 'Bexley', 'Marge'])
+    expect(list.rows.map((row) => row.name)).toEqual(['Ridgeline', 'Fernhollow', 'Marge'])
   })
 
   it('breaks a property-count tie alphabetically, ascending, in both directions', () => {
@@ -466,7 +466,7 @@ describe('assembleCustomerList', () => {
   })
 
   it('does not mutate the rows it was given', () => {
-    const rows = [rowNamed('c1', 'Ridgeline'), rowNamed('c2', 'Bexley')]
+    const rows = [rowNamed('c1', 'Ridgeline'), rowNamed('c2', 'Fernhollow')]
     const original = rows.map((row) => row.name)
 
     assembleCustomerList({

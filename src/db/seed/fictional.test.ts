@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { userRows } from './accounts'
-import { customerRows, propertyRows } from './data'
+import { assistRows, customerRows, photoRows, propertyRows, visitRows } from './data'
 
 // THE DEMO DATA POINTS AT NOTHING REAL. This file is the tripwire for a legal requirement, not a style
 // preference: the seed is public on the demo and in the repository, and it carries gate codes, dogs,
@@ -26,7 +26,7 @@ const RESERVED_EMAIL = /@(?:[a-z0-9-]+\.)*(?:example\.(?:com|net|org)|[a-z0-9-]+
 
 /** The real geography the seed used before it was fictionalised. None of it may come back. */
 const REAL_PLACES =
-  /Maple Grove|Plymouth|Rogers|Kingsview|Ranchview|Lawndale|Ithaca|Orchid Ln|Hemlock Ln|Grove Dr|Fountains Dr|Rice Lake|Territorial|Elm Creek|Weaver Lake|Zachary|Arbor Lakes|Callahan Dental|Bexley Storage/i
+  /Maple Grove|Plymouth|Rogers|Kingsview|Ranchview|Lawndale|Ithaca|Orchid Ln|Hemlock Ln|Grove Dr|Fountains Dr|Rice Lake|Territorial|Elm Creek|Weaver Lake|Zachary|Arbor Lakes|Callahan|Bexley|Westfield|Quaker|Rangeline|Zionsville|Eagletown|146th|96th/i
 
 describe('the seed is fictional', () => {
   it('puts every coordinate in verified open water', () => {
@@ -60,7 +60,10 @@ describe('the seed is fictional', () => {
   })
 
   it('names no real place or business that the seed once used', () => {
-    const text = JSON.stringify([customerRows, propertyRows])
+    // Visits and photos too: their keys feed the ids, and a photo's storage key is a visible URL path.
+    // Until 2026-12-21 the keys and storage paths still said "callahan-rangeline" and the like.
+    const text = JSON.stringify([customerRows, propertyRows, visitRows, photoRows, assistRows], (_key, value: unknown) =>
+      typeof value === 'bigint' ? value.toString() : value)
     expect(text.match(REAL_PLACES)?.[0] ?? null).toBeNull()
   })
 })
