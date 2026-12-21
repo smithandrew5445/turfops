@@ -104,7 +104,6 @@ npx playwright test --reporter=line
 ## Owner actions outstanding
 
 - Make the GitHub repo public. The personal site's "read the code" links 404 until then.
-- Verify `[owner's personal email]` on GitHub so commits count on the contribution graph.
 - Log the Vercel CLI in on this machine (`npx vercel login`) so deploys and env checks work here.
 - Add the S3 (R2) values to `.env` from your password manager if you want photos locally.
 - Provision a VPS when phase 2 becomes real. It unblocks TURF-043.

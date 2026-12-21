@@ -14,39 +14,40 @@ These were held in the assistant's per-project memory, which does NOT travel wit
 are written here because on 2026-08-31 the owner moved to a different Claude account, and a fresh
 assistant would otherwise violate them without any signal that a rule existed.
 
-### 1. TurfOps is INDEPENDENT of [former employer], the owner's employer
+### 1. TurfOps is independent of any employer, and the repo never names one
 
-No shared account, credential, or billing relationship. It is a personal portfolio piece and the
-owner's own business tool — not employer work product, and anything deployed into a [former employer]-connected
-account muddies ownership.
+It is a personal portfolio piece and the owner's own business tool. No employer account,
+credential, billing relationship or work product belongs anywhere in it. The owner has since left
+the employer this rule was written about (2026-12). The rule stands for any future one, and the
+history was rewritten on 2026-12-21 to remove that employer's name and internal details.
 
-- **Never deploy to AWS.** Cloudflare R2 for storage (S3-compatible, so the adapter is unchanged),
-  Neon or a VPS for Postgres, Vercel or a VPS for hosting. Geocoding (US Census) and weather
-  (NWS/NOAA) are keyless, so they need no account at all.
+- **No AWS.** Cloudflare R2 for storage (S3-compatible, so the adapter is unchanged), Neon or a VPS
+  for Postgres, Vercel or a VPS for hosting. Geocoding (US Census) and weather (NWS/NOAA) are
+  keyless, so they need no account at all.
 - **Never add an AWS SDK dependency.** `src/adapters/storage/s3.ts` hand-rolls SigV4 with
-  `node:crypto` and reads only `S3_*`, so it cannot pick up an ambient AWS identity. An AWS SDK's
-  default credential chain **would** — the shell often carries `AWS_PROFILE=[former employer]-prod-developer` —
-  and would silently authenticate as [former employer] with no error. This is the single most important reason
-  the adapter rule exists.
+  `node:crypto` and reads only `S3_*`, so it cannot pick up an ambient AWS identity. An SDK's default
+  credential chain would, silently, from whatever `AWS_PROFILE` the shell carries. That is the
+  portability budget's rule 5 as much as an ownership one.
 - Every vendor signup uses a personal email and a personal payment method.
-
-**The accepted coupling — decided 2026-08-22, do not re-raise.** Claude Code itself may run through
-[former employer] infrastructure; the owner was shown that exposure and explicitly accepted it. The line drawn
-is that the **tooling** may be the employer's, while the **deploy, code, files, and git repo must all
-be independent.**
+- **Never commit employer names, internal project names, or details of an employer's systems**,
+  including in résumé or personal-site planning, which belongs in its own repository.
 
 ### 2. Never publish or push without being asked
 
 The repo is `git@github.com:smithandrew5445/turfops.git`. Pushing, deploying, or creating anything
 public is an explicit-request-only action, every time. Prior permission does not carry forward.
 
-### 3. Git identity may not link commits to the profile
+### 3. Commits use the GitHub no-reply address, not a personal email
 
-Commits are authored as `Andrew Smith`, and the repo-local `user.email` is
-`[owner's personal email]` overriding a machine-global employer address. If that email is not
-verified on the GitHub account, pushed commits will not appear on the contribution graph — which
-undercuts the point of a portfolio project. Unverified as of 2026-08-31; worth the owner checking
-GitHub → Settings → Emails.
+Every commit is authored `Andrew Smith <25306751+smithandrew5445@users.noreply.github.com>`. The
+history was rewritten to this on 2026-12-21, and the repo-local `user.email` is set to it. GitHub
+attributes no-reply commits to the account, so they count on the contribution graph without
+publishing an inbox. **On any other machine, set it before committing:**
+
+```bash
+git config user.name "Andrew Smith"
+git config user.email "25306751+smithandrew5445@users.noreply.github.com"
+```
 
 ### 4. Two rules from `CLAUDE.md` that are quietly easy to break
 
