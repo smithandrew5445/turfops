@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { photoRows } from '@/db/seed/data'
 import { photos } from '@/db/schema/photos'
 
-import { PHOTO_PRESERVED_COLUMNS } from './demo-reset'
+import { PHOTO_PRESERVED_COLUMNS, seededPhotosOnMovedVisits } from './demo-reset'
 
 // TURF-044. The nightly reset restores the seed's own rows over whatever a visitor left in them, and
 // `photos.byte_size` is the one column it must NOT restore — the seed writes the size of the object it
@@ -41,5 +41,39 @@ describe('PHOTO_PRESERVED_COLUMNS', () => {
     // field on a photo, so it must never appear here — the demo would accumulate defacement.
     expect([...PHOTO_PRESERVED_COLUMNS]).not.toContain('caption')
     expect([...PHOTO_PRESERVED_COLUMNS]).not.toContain('moderationStatus')
+  })
+})
+
+// TURF-080. A seeded photo left on a visit the seed has moved it off blocked every nightly reset: the
+// purge kept the photo and could not delete the visit under it.
+describe('seededPhotosOnMovedVisits', () => {
+  const seeded = [
+    { id: 'photo-a', visitId: 'visit-today' },
+    { id: 'photo-b', visitId: 'visit-fixed' },
+  ]
+
+  it('finds a seeded photo the database holds on a different visit', () => {
+    const held = [
+      { id: 'photo-a', visitId: 'visit-yesterday' },
+      { id: 'photo-b', visitId: 'visit-fixed' },
+    ]
+    expect(seededPhotosOnMovedVisits(held, seeded)).toEqual(['photo-a'])
+  })
+
+  it('leaves a visitor photo to the ordinary purge', () => {
+    // Not seeded, so it is not this function's to delete. purgeStrangers removes it by id.
+    expect(seededPhotosOnMovedVisits([{ id: 'visitor-photo', visitId: 'visit-today' }], seeded)).toEqual([])
+  })
+
+  it('finds nothing when every seeded photo is where the seed puts it', () => {
+    expect(seededPhotosOnMovedVisits(seeded, seeded)).toEqual([])
+  })
+
+  it('catches the real case: the make-up photo is on a visit whose id comes from a moving date', () => {
+    const makeup = photoRows.find((row) => row.storageKey.includes('growth-after-rainout'))
+    expect(makeup, 'the make-up photo is gone from the seed; re-point this test').toBeDefined()
+    const held = [{ id: makeup!.id as string, visitId: 'f6020d45-a46e-5d2d-abd3-1343a68b2dc3' }]
+    const seed = photoRows.map((row) => ({ id: row.id as string, visitId: row.visitId as string }))
+    expect(seededPhotosOnMovedVisits(held, seed)).toEqual([makeup!.id])
   })
 })

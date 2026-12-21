@@ -1,4 +1,4 @@
-import { type SQL, notInArray, sql } from 'drizzle-orm'
+import { type SQL, inArray, notInArray, sql } from 'drizzle-orm'
 import type { PgTable } from 'drizzle-orm/pg-core'
 
 import type { db } from '@/db/client'
@@ -83,6 +83,10 @@ export async function resetDemoDatabase(writer: Writer): Promise<ResetReport> {
   // it rather than aborting, and the restore below rewrites that column from the seed's own row.
   // That is why the purge needs no pre-pass to unlink reschedule chains, unlike the e2e teardowns.
   for (const target of PURGE_ORDER) {
+    // Before `visits`, which is the delete these photos would otherwise block.
+    if (target.name === 'visits') {
+      purged.push({ table: 'photos (seeded, on a visit the seed no longer has)', rows: await purgeMovedPhotos(writer) })
+    }
     const rows = await purgeStrangers(writer, target.name, target.table, target.seededIds)
     purged.push({ table: target.name, rows })
   }
@@ -213,6 +217,45 @@ async function purgeStrangers(
     .where(notInArray(idColumn as never, [...seededIds]) as SQL)
     .returning({ id: idColumn as never })
 
+  return deleted.length
+}
+
+/**
+ * Ids of seeded photos the database holds on a different visit from the one the seed puts them on.
+ *
+ * WHY A SEEDED PHOTO CAN BE ON THE WRONG VISIT (TURF-080). Some seeded visits take their key, and so
+ * their id, from a date derived from today: the Hollen make-up visit is `hollen-mow-makeup-<date>`.
+ * The photo on it has a fixed key. So as the clock moves, the photo row in the database still
+ * points at the make-up visit of the day it was last written, a visit the seed no longer owns. The
+ * purge keeps the photo (its id is seeded) and then deletes that visit, which
+ * `photos_visit_id_visits_id_fk` (`on delete restrict`) refuses. The whole reset rolled back on
+ * every run once the date moved. Production had been in that state since about 2026-08-31.
+ */
+export function seededPhotosOnMovedVisits(
+  held: readonly { id: string; visitId: string }[],
+  seeded: readonly { id: string; visitId: string }[],
+): string[] {
+  const seededVisitOf = new Map(seeded.map((row) => [row.id, row.visitId]))
+  return held
+    .filter((row) => {
+      const visitId = seededVisitOf.get(row.id)
+      return visitId !== undefined && visitId !== row.visitId
+    })
+    .map((row) => row.id)
+}
+
+/**
+ * Delete the seeded photos sitting on a visit the seed has moved them off. The restore below inserts
+ * them again on the right visit, and the route's object upload measures `byte_size` again, so
+ * nothing is lost. Updating them in place is not possible here: the visit they belong on may not
+ * exist until the restore writes it.
+ */
+async function purgeMovedPhotos(writer: Writer): Promise<number> {
+  const held = await writer.select({ id: photos.id, visitId: photos.visitId }).from(photos)
+  const seeded = photoRows.map((row) => ({ id: row.id as string, visitId: row.visitId as string }))
+  const moved = seededPhotosOnMovedVisits(held, seeded)
+  if (moved.length === 0) return 0
+  const deleted = await writer.delete(photos).where(inArray(photos.id, moved)).returning({ id: photos.id })
   return deleted.length
 }
 
