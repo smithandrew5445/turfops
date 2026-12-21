@@ -3,7 +3,7 @@
 Where each goal stands. Update a row when something ships, and change the date.
 The detail stays in the ticket; this file is the scoreboard.
 
-**Last updated:** 2026-10-02
+**Last updated:** 2026-12-21
 
 Legend: ✅ done · 🟡 partial / in progress · ⬜ not started · 🚫 out of scope by decision
 
@@ -53,7 +53,7 @@ means someone can see the result.
 | No-salt exception, recorded and enforced | ✅ | TURF-028 (d) |
 | Materials purchase reconciliation | ⬜ | TURF-016 |
 | Billable equipment hours | ⬜ | TURF-017 |
-| Where snow may not be piled | ⬜ | TURF-037 |
+| Where snow may not be piled | ✅ | TURF-037 (on `work/2026-12-21`) |
 | Who was driving (subcontractors) | ⬜ | TURF-038 |
 
 ## 5. Portability budget (the phase-2 move must be a config change)

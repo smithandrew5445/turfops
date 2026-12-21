@@ -4,7 +4,7 @@ Where to pick up, and what state the app is in. Keep this short. It is a jumping
 not a history: detail belongs in the tickets, and the long traps list lives in
 `docs/session-handoff.md`.
 
-**Last updated:** 2026-10-02
+**Last updated:** 2026-12-21
 
 ---
 
@@ -24,12 +24,22 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 | `main` | Everything below is merged locally. **Not pushed and not deployed.** |
 | Live demo | https://turfops-mu.vercel.app. **Not** `turfops.vercel.app`, which is someone else's app |
 | Deployed code | `7876a7c`, verified live 2026-08-31, so the live demo is behind `main` |
-| Tests (2026-10-02, local) | 1891 unit (79 files) · 102 integration + 1 skipped · e2e 176 passed, 1 failed (below) |
-| Migrations | 14 (0000–0013); 0012–0013 are on `chore/security-dependency-upgrade` |
+| Tests (2026-12-21, local) | 1919 unit (82 files) · 104 integration + 1 skipped · e2e 185+ passed, 1 failed (the S3 one, below) |
+| Migrations | 15 (0000–0014). 0014 (`snow_pile_restrictions`) is on `work/2026-12-21`, not yet on `main` |
 | Seed data | Fully fictional since 2026-12-11: invented towns, 555-01xx phones, pins in open water in Lake Superior. `src/db/seed/fictional.test.ts` enforces it |
 | ADRs | 16 (ADR-0010 amended for Central time) |
-| Tickets | 76 files, TURF-001 → TURF-076 |
+| Tickets | 77 files, TURF-001 → TURF-077 |
 | CI | `.github/workflows/verify.yml` exists |
+
+### Done on 2026-12-21, on branch `work/2026-12-21` (local, not pushed)
+
+- **TURF-077**: the odometer prompt is in the page flow and no longer covers stop controls on a phone.
+- **TURF-072**: `e2e/seed-freshness.setup.ts` fails the e2e run once, by name, when the seed is stale.
+- **TURF-037**: where snow may not be piled. Migration 0014; route row and stop on snow, office record
+  unscoped, and editable on the property form.
+- **TURF-063**: `extractSignedUrls` in `src/adapters/storage/`.
+- **TURF-061**: `npm run smoke:photos`. Built, but **not yet run against production**.
+- The landing-page smoke spec no longer races the signed-in redirect.
 
 ### Done on 2026-10-02, waiting to deploy
 
@@ -48,25 +58,29 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 
 ### Local machine
 
-- Native **PostgreSQL 18** on port 5433 (Windows service `postgresql-x64-18`), matching
-  `.env.example`. A local `.env` exists, with generated local-only secrets.
+- **Mac (since 2026-12-21):** Postgres.app on port **5432**, database `turfops`, user `andrew`, no
+  password. The local `.env` points there, with generated local-only secrets. Cloned over HTTPS
+  because this machine has no SSH key on GitHub.
+- Windows (earlier): native PostgreSQL 18 on port 5433, matching `.env.example`.
 - **S3 is unset**, so seeded photos and binder images 404 locally. That is the one e2e failure
   (`info.spec.ts` › publish control, failing on console 404s). It is environmental, not a regression.
 - `*.ppk` is gitignored. `git-sourcetree-ssh.ppk` sits in the repo root and must never be committed.
 
 ## Pick up next, in order
 
-1. **Deploy** when asked: push `main`, deploy, then run the e2e suite against production with
-   `--workers=1`. The nightly reset reseeds the demo with the Minnesota data.
+1. **Deploy** when asked: merge `work/2026-12-21`, push `main`, deploy, call `/api/admin/migrate`
+   (0012–0014 are pending in production), run `npm run smoke:photos`, then run the e2e suite against
+   production with `--workers=1`.
 2. **TURF-043: backups.** The scripts exist and one restore was verified. Scheduled backups and a
    restore against the business DB both need a VPS, which does not exist yet. This blocks phase 2.
-3. **The odometer prompt covers stop controls on a phone.** It floats over the materials section
-   until dismissed (found 2026-10-02, not yet ticketed).
+3. **The seed mows in December.** Today's seeded route (2026-12-21) is nearly all mowing, which is
+   wrong for Minnesota and makes the snow features invisible on the crew screen. It is a demo-realism
+   problem, not yet ticketed.
 4. **The rest of snow:** TURF-016 (materials reconciliation), 017 (billable equipment hours),
-   037 (where not to pile), 038 (who was driving).
+   038 (who was driving).
 5. **TURF-069: crew membership.** Unblocked, and both halves were chosen. Read the ticket's rulings
    and traps before starting.
-6. Smaller open items: TURF-061, 063, 070, 071 (revoke old R2 tokens), 072, 073, 075.
+6. Smaller open items: TURF-070, 071 (revoke old R2 tokens), 073, 075.
 
 ## Before you debug anything
 
