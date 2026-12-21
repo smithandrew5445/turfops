@@ -2,6 +2,8 @@ import postgres from 'postgres'
 import { expect, test } from './fixtures'
 
 import { businessLocalDate } from '../src/lib/datetime'
+import { TODAY } from '../src/db/seed/data'
+import { seedId } from '../src/db/seed/ids'
 import { restoreSeededVisits } from './restore-visits'
 import { withSeededDayLock } from './seeded-day-lock'
 
@@ -53,10 +55,12 @@ async function withTreatmentCurrent<T>(body: (visitId: string) => Promise<T>): P
   try {
     const [mow] = await sql<{ id: string }[]>`
       select id from visits where scheduled_date = ${today} and status = 'in_progress' limit 1`
+    // BY ID, NOT BY SERVICE TYPE: the seed makes this stop a treatment in the growing season and a
+    // snow push from Nov 15 (`IS_SNOW_SEASON`). The test is about the treatment presets, so the type
+    // is set explicitly below and `restoreSeededVisits` puts the seeded one back.
     const [treatment] = await sql<{ id: string }[]>`
       select id from visits
-      where scheduled_date = ${today} and service_type = 'treatment' and status = 'scheduled'
-      limit 1`
+      where id = ${seedId('visit', `cofield-treatment-${TODAY}`)} and status = 'scheduled'`
 
     if (treatment === undefined) {
       // RESTORE BEFORE THROWING, and this is scar tissue rather than caution. The first version threw
@@ -73,6 +77,7 @@ async function withTreatmentCurrent<T>(body: (visitId: string) => Promise<T>): P
 
     if (mow !== undefined) await sql`update visits set status = 'scheduled' where id = ${mow.id}`
     await sql`update visits set display_sequence = 10 where id = ${treatment.id}`
+    await sql`update visits set service_type = 'treatment' where id = ${treatment.id}`
 
     try {
       return await body(treatment.id)
@@ -294,13 +299,27 @@ test.describe('recording materials on the crew screen', () => {
 
   test('a mowing stop shows no materials control', async ({ page }) => {
     // THE GATE. Mowing is most of the book, and a field nobody fills on the busiest screen in the app
-    // is worse than no field. The seeded current stop is a mow, so this needs no setup — which is
-    // also what makes it a real check rather than one arranged to pass.
-    await page.goto('/today')
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 20_000 })
+    // is worse than no field.
+    //
+    // THE CURRENT STOP IS MADE A MOW EXPLICITLY. It used to rely on the seeded current stop being one,
+    // which stopped being true when the seed went seasonal: from Nov 15 it is a plow push, which SHOULD
+    // show the control. Only the service type changes, so what is asserted is still the gate itself.
+    await withSeededDayLock(async () => {
+      const sql = connect()
+      try {
+        await sql`
+          update visits set service_type = 'mowing'
+          where scheduled_date = ${businessLocalDate()} and status = 'in_progress'`
+        await page.goto('/today')
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 20_000 })
 
-    await expect(page.getByRole('heading', { name: /What did you (spread|apply)/ })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Bulk salt' })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Grub control' })).toHaveCount(0)
+        await expect(page.getByRole('heading', { name: /What did you (spread|apply)/ })).toHaveCount(0)
+        await expect(page.getByRole('button', { name: 'Bulk salt' })).toHaveCount(0)
+        await expect(page.getByRole('button', { name: 'Grub control' })).toHaveCount(0)
+      } finally {
+        await restoreSeededVisits()
+        await sql.end()
+      }
+    })
   })
 })

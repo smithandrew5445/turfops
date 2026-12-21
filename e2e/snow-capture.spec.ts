@@ -3,6 +3,8 @@ import postgres from 'postgres'
 import { expect, test } from './fixtures'
 
 import { businessLocalDate } from '../src/lib/datetime'
+import { TODAY } from '../src/db/seed/data'
+import { seedId } from '../src/db/seed/ids'
 import { restoreSeededVisits } from './restore-visits'
 import { withSeededDayLock } from './seeded-day-lock'
 
@@ -25,26 +27,33 @@ function connect() {
   return postgres(url, { max: 1, onnotice: () => {} })
 }
 
-/** Today's seeded treatment stop, made current. `asSnow` also turns it into a snow push. */
+/**
+ * Today's seeded scheduled stop on the no-salt property, made current and given the service type the
+ * test is about: `snow` when `asSnow`, `treatment` otherwise.
+ *
+ * FOUND BY ID AND TYPED EXPLICITLY, so the spec holds in both seasons. The seed makes this stop a
+ * treatment in the growing season and a snow push in winter (`IS_SNOW_SEASON`); selecting it by
+ * `service_type = 'treatment'` found nothing from Nov 15 on. `restoreSeededVisits` puts the seeded
+ * service type back afterwards.
+ */
 async function withBorrowedStop<T>(
   asSnow: boolean,
   body: (visitId: string) => Promise<T>,
 ): Promise<T> {
   const sql = connect()
   const today = businessLocalDate()
+  const borrowedId = seedId('visit', `cofield-treatment-${TODAY}`)
   try {
     const [stop] = await sql<{ id: string }[]>`
-      select id from visits
-      where scheduled_date = ${today} and service_type = 'treatment' and status = 'scheduled'
-      limit 1`
+      select id from visits where id = ${borrowedId} and status = 'scheduled'`
     if (stop === undefined) {
       // Restore before throwing: a guard that leaves the day mutated wedges every later run.
       await restoreSeededVisits()
-      throw new Error('no scheduled treatment stop on today’s route to borrow')
+      throw new Error('the seeded scheduled stop on the no-salt property is missing — re-seed')
     }
     await sql`update visits set status = 'scheduled' where scheduled_date = ${today} and status = 'in_progress'`
     await sql`update visits set display_sequence = 10 where id = ${stop.id}`
-    if (asSnow) await sql`update visits set service_type = 'snow' where id = ${stop.id}`
+    await sql`update visits set service_type = ${asSnow ? 'snow' : 'treatment'} where id = ${stop.id}`
     try {
       return await body(stop.id)
     } finally {

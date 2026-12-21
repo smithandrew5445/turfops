@@ -396,7 +396,10 @@ test.describe('field today screen (populated)', () => {
 
   test('note presets toggle without typing and report their state', async ({ page }) => {
     await page.goto(FIELD_URL)
-    const preset = page.getByRole('button', { name: 'Turf issue' })
+    // "Gate issue" because it is in EVERY service type's preset list: the current stop is a mow in the
+    // growing season and a plow push in snow season (`IS_SNOW_SEASON`), and this test is about the
+    // toggle, not about which presets a mow gets.
+    const preset = page.getByRole('button', { name: 'Gate issue' })
     await expect(preset).toHaveAttribute('aria-pressed', 'false')
     await preset.click()
     await expect(preset).toHaveAttribute('aria-pressed', 'true')

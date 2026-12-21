@@ -28,7 +28,7 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 | Migrations | 15 (0000–0014). 0014 (`snow_pile_restrictions`) is on `work/2026-12-21`, not yet on `main` |
 | Seed data | Fully fictional since 2026-12-11: invented towns, 555-01xx phones, pins in open water in Lake Superior. `src/db/seed/fictional.test.ts` enforces it |
 | ADRs | 16 (ADR-0010 amended for Central time) |
-| Tickets | 77 files, TURF-001 → TURF-077 |
+| Tickets | 78 files, TURF-001 → TURF-078 |
 | CI | `.github/workflows/verify.yml` exists |
 
 ### Done on 2026-12-21, on branch `work/2026-12-21` (local, not pushed)
@@ -40,6 +40,7 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 - **TURF-063**: `extractSignedUrls` in `src/adapters/storage/`.
 - **TURF-061**: `npm run smoke:photos`. Built, but **not yet run against production**.
 - The landing-page smoke spec no longer races the signed-in redirect.
+- **TURF-078**: the demo is seasonal. Plow nights Nov 15 – Mar 31, growing season unchanged.
 
 ### Done on 2026-10-02, waiting to deploy
 
@@ -73,9 +74,8 @@ not a history: detail belongs in the tickets, and the long traps list lives in
    production with `--workers=1`.
 2. **TURF-043: backups.** The scripts exist and one restore was verified. Scheduled backups and a
    restore against the business DB both need a VPS, which does not exist yet. This blocks phase 2.
-3. **The seed mows in December.** Today's seeded route (2026-12-21) is nearly all mowing, which is
-   wrong for Minnesota and makes the snow features invisible on the crew screen. It is a demo-realism
-   problem, not yet ticketed.
+3. ~~The seed mows in December.~~ Fixed in TURF-078: from Nov 15 to Mar 31 today's route is a plow
+   night. After deploying it, check that the first nightly reset purges the old December mowing rows.
 4. **The rest of snow:** TURF-016 (materials reconciliation), 017 (billable equipment hours),
    038 (who was driving).
 5. **TURF-069: crew membership.** Unblocked, and both halves were chosen. Read the ticket's rulings

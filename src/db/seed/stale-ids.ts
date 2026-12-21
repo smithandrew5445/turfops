@@ -1,6 +1,6 @@
 import { VISIT_STATUSES } from '@/domain/visits/status'
 
-import { addDays } from './calendar'
+import { addDays, mowCadenceEndFor } from './calendar'
 import { TODAY } from './data'
 import { seedId } from './ids'
 
@@ -63,14 +63,14 @@ const LOOKBACK_DAYS = 45
  * `data.ts`'s ACTUAL ids for the current anchor. So if the cadence in `data.ts` changes and this does
  * not, a test fails naming both — which is the honest cost of the shortcut.
  */
-function hollenMowDatesFor(anchor: string): string[] {
-  return Array.from({ length: 21 }, (_, index) => addDays(addDays(anchor, -7 * 20), index * 7))
+function hollenMowDatesFor(cadenceEnd: string): string[] {
+  return Array.from({ length: 21 }, (_, index) => addDays(addDays(cadenceEnd, -7 * 20), index * 7))
 }
 
 /** Every visit key whose spelling depends on the anchor date. The complete list — verified by
  *  grepping `data.ts` for interpolated keys, of which there are exactly three sites. */
-function driftingVisitKeysFor(anchor: string): string[] {
-  const mowDates = hollenMowDatesFor(anchor)
+function driftingVisitKeysFor(anchor: string, cadenceEnd: string): string[] {
+  const mowDates = hollenMowDatesFor(cadenceEnd)
   // Week 11 of 21 is the rain-out, and the makeup lands four days later. Both mirror `data.ts`.
   const rainDate = mowDates[10] ?? mowDates[0]
   if (rainDate === undefined) return []
@@ -113,11 +113,29 @@ function driftingVisitKeysFor(anchor: string): string[] {
  * orphan survives the filter.
  */
 export function staleVisitIds(today: string = TODAY): readonly string[] {
-  const current = new Set(driftingVisitKeysFor(today).map((key) => seedId('visit', key)))
+  // CURRENT is only what THIS run writes: the cadence ends at `mowCadenceEndFor(today)`, which is the
+  // expression `HOLLEN_MOW_DATES` in data.ts uses (pinned by stale-ids.test.ts).
+  const current = new Set(
+    driftingVisitKeysFor(today, mowCadenceEndFor(today)).map((key) => seedId('visit', key)),
+  )
 
   const stale = new Set<string>()
-  for (let daysBack = 1; daysBack <= LOOKBACK_DAYS; daysBack += 1) {
-    for (const key of driftingVisitKeysFor(addDays(today, -daysBack))) {
+  // FROM 0, NOT 1: a legacy run earlier TODAY (the nightly reset on old code, then a deploy and a
+  // re-seed the same afternoon) wrote rows keyed on today's anchor under the old formula. Measured on
+  // the first seasonal run: the rain-delay makeup from this morning's legacy seed survived the purge.
+  // For daysBack 0 the new-formula candidates are exactly `current`, so only legacy rows can surface.
+  for (let daysBack = 0; daysBack <= LOOKBACK_DAYS; daysBack += 1) {
+    const anchor = addDays(today, -daysBack)
+    // A PAST RUN MAY HAVE USED EITHER CADENCE, so both are candidates. Before the seed went seasonal
+    // (2026-12-21) the cadence ended on the anchor itself in every month, and a database last seeded
+    // by that code, as production was, holds those rows. Recognising only the new formula would
+    // orphan them on the first seasonal run, which is TURF-064 again. Listing the legacy formula is
+    // free: it only emits `seedId` values, and anything the current run writes is subtracted.
+    const candidates = new Set([
+      ...driftingVisitKeysFor(anchor, mowCadenceEndFor(anchor)),
+      ...driftingVisitKeysFor(anchor, anchor),
+    ])
+    for (const key of candidates) {
       const id = seedId('visit', key)
       if (!current.has(id)) stale.add(id)
     }

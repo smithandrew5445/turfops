@@ -6,7 +6,7 @@ import { dollarsToMicros, type Micros } from '@/lib/money'
 
 import { CREW_A, CREW_B, crewIdFor, DIVISION_LANDSCAPE, DIVISION_LAWNCARE, DIVISION_SNOW, USER_OFFICE } from './accounts'
 import { addDays } from './calendar'
-import { TODAY } from './data'
+import { MOW_CADENCE_END, TODAY } from './data'
 import { seedId } from './ids'
 
 // Slice 2 seed — the equipment list, and a reassignment history that actually demonstrates the
@@ -338,7 +338,11 @@ export const equipmentRows: EquipmentRow[] = [
  * seed date. The row KEYS below still spell the original dates: they are stable identifiers, not
  * dates, and changing them would orphan rows on an already-seeded database.
  */
-export const RIGHT_SIZING_SWAP_DATE = addDays(TODAY, -7 * 10)
+//
+// Anchored to MOW_CADENCE_END rather than TODAY since the seed went seasonal: in snow season the mows
+// stop at the end of October, and a swap ten weeks before a December TODAY would leave the 52" with
+// too few mows after it for /costing to compare.
+export const RIGHT_SIZING_SWAP_DATE = addDays(MOW_CADENCE_END, -7 * 10)
 
 export const assignmentRows: AssignmentRow[] = [
   // THE RIGHT-SIZING EXPERIMENT. Two rows, one crew, one machine change, a labelled boundary.

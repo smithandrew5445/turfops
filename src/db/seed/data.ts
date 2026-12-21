@@ -18,7 +18,15 @@ import {
 } from './accounts'
 import { businessLocalDate } from '@/lib/datetime'
 
-import { addDays, businessInstant, laborHours, plusMinutes, weeklyFrom } from './calendar'
+import {
+  addDays,
+  businessInstant,
+  isSnowSeason,
+  laborHours,
+  mowCadenceEndFor,
+  plusMinutes,
+  weeklyFrom,
+} from './calendar'
 import { seedId } from './ids'
 
 // The demo dataset. Realistic enough that a hiring manager reads it as a business's real book,
@@ -64,6 +72,27 @@ import { seedId } from './ids'
  * identity; TODAY is the value it carries.
  */
 export const TODAY = businessLocalDate()
+
+/**
+ * WHETHER TODAY'S ROUTE IS A PLOW NIGHT (Nov 15 – Mar 31; see `isSnowSeason`).
+ *
+ * Today's stops keep the SAME keys, crews, statuses and order in both seasons; only the work changes
+ * (`seasonal` below). That is deliberate: ids are UUIDv5 of the key, so a seasonal key would orphan rows
+ * twice a year, and the e2e suite's structure (an in-progress stop, a held stop, a cross-crew assist,
+ * a scheduled materials stop on the no-salt property) holds in both seasons by construction.
+ */
+export const IS_SNOW_SEASON = isSnowSeason(TODAY)
+
+/** Where the weekly mowing history ends: TODAY in the growing season, Oct 31 in snow season. */
+export const MOW_CADENCE_END = mowCadenceEndFor(TODAY)
+
+/** The growing-season spec, or the snow-season one. Both must carry the same `key`. */
+function seasonal<T extends { key: string }>(growing: T, snow: T): T {
+  if (growing.key !== snow.key) {
+    throw new Error(`seasonal(): ${growing.key} and ${snow.key} must share a key, or a row orphans`)
+  }
+  return IS_SNOW_SEASON ? snow : growing
+}
 
 type CustomerRow = InferInsertModel<typeof customers>
 type PropertyRow = InferInsertModel<typeof properties>
@@ -824,7 +853,7 @@ function addPhoto(spec: {
  * weekday drifts with the clock, which is honest: a weekly mow moves when a crew catches up after
  * rain, and `HOLLEN_RAIN_DATE` below is that story already.
  */
-const HOLLEN_MOW_DATES = weeklyFrom(addDays(TODAY, -7 * 20), 21)
+const HOLLEN_MOW_DATES = weeklyFrom(addDays(MOW_CADENCE_END, -7 * 20), 21)
 /**
  * The rained-out week — DERIVED FROM THE CADENCE, not a literal, because line ~805 matches it by
  * EQUALITY against a date in `HOLLEN_MOW_DATES`. A hardcoded '2026-06-19' silently stops matching
@@ -1030,49 +1059,117 @@ addSkipped({
  * +7 from today keeps the story ("mowed this morning, back next week") and cannot collide: the
  * cadence never runs past TODAY.
  */
-addScheduled({
-  key: `hollen-mow-${addDays(TODAY, 7)}`,
-  property: 'hollen-ridgeway',
-  division: DIVISION_LAWNCARE,
-  serviceType: 'mowing',
-  date: addDays(TODAY, 7),
-  crew: CREW_A,
-})
+//
+// IN SNOW SEASON there is no next mow, so the same key carries Hollen's spring cleanup instead: the
+// next thing actually on the books. The key still spells TODAY + 7 because keys are identifiers, not
+// dates (stale-ids.ts already purges it as the anchor moves), and it cannot collide with the cadence,
+// which ends on Oct 31 in snow season.
+const SPRING_CLEANUP_DATE = `${Number(TODAY.slice(0, 4)) + (Number(TODAY.slice(5, 7)) >= 11 ? 1 : 0)}-04-06`
+addScheduled(
+  seasonal(
+    {
+      key: `hollen-mow-${addDays(TODAY, 7)}`,
+      property: 'hollen-ridgeway',
+      division: DIVISION_LAWNCARE,
+      serviceType: 'mowing',
+      date: addDays(TODAY, 7),
+      crew: CREW_A,
+    },
+    {
+      key: `hollen-mow-${addDays(TODAY, 7)}`,
+      property: 'hollen-ridgeway',
+      division: DIVISION_LANDSCAPE,
+      serviceType: 'cleanup_spring',
+      date: SPRING_CLEANUP_DATE,
+      crew: CREW_A,
+      crewNote: 'Spring cleanup once the beds thaw. Check the reflector stakes came out of the lawn.',
+    },
+  ),
+)
 
-// --- Today's route, 2026-08-21 -----------------------------------------------------------------
+// --- Today's route ------------------------------------------------------------------------------
 //
 // The most important date in this file. Both crews get a full day: Crew A already partly worked
 // (so /today shows completed stops, one in progress, and stops still ahead), Crew B is out on a
-// commercial run. The Hollen mow above is already on this date for Crew A.
+// commercial run. In the growing season the Hollen mow above is already on this date for Crew A.
+//
+// IN SNOW SEASON THE SAME STOPS ARE A PLOW NIGHT (see `IS_SNOW_SEASON`): an overnight storm, Crew A on
+// the residential drives with a straight blade, Crew B on the commercial lots with the V-plow and
+// spreader. Same keys, statuses and order; only the work changes. Inches are PER PASS, never the storm
+// total, and per-push prices follow the ranges stated at the top of this section.
 
-addComplete({
-  key: 'raghunathan-mow-2026-08-21',
-  property: 'raghunathan-arden',
-  division: DIVISION_LAWNCARE,
-  serviceType: 'mowing',
-  date: TODAY,
-  crew: CREW_A,
-  crewSize: 2,
-  startsAt: '07:35',
-  minutes: 32,
-  revenue: '48.00',
-  equipment: '36" walk-behind, Stihl trimmer',
-})
+const RESIDENTIAL_PLOW = '8\' straight blade, F-250, shovel'
+const COMMERCIAL_PLOW = '9\' V-plow, 2 yd V-box'
 
-addComplete({
-  key: 'petrosky-mow-2026-08-21',
-  property: 'petrosky-fallbrook',
-  division: DIVISION_LAWNCARE,
-  serviceType: 'mowing',
-  date: TODAY,
-  crew: CREW_A,
-  crewSize: 2,
-  startsAt: '08:15',
-  minutes: 49,
-  revenue: '68.00',
-  equipment: '52" Toro, Stihl trimmer, backpack blower',
-  crewNote: 'Trampoline moved to the fence line, put it back after.',
-})
+addComplete(
+  seasonal(
+    {
+      key: 'raghunathan-mow-2026-08-21',
+      property: 'raghunathan-arden',
+      division: DIVISION_LAWNCARE,
+      serviceType: 'mowing',
+      date: TODAY,
+      crew: CREW_A,
+      crewSize: 2,
+      startsAt: '07:35',
+      minutes: 32,
+      revenue: '48.00',
+      equipment: '36" walk-behind, Stihl trimmer',
+    },
+    {
+      key: 'raghunathan-mow-2026-08-21',
+      property: 'raghunathan-arden',
+      division: DIVISION_SNOW,
+      serviceType: 'snow',
+      date: TODAY,
+      crew: CREW_A,
+      crewSize: 1,
+      startsAt: '04:15',
+      minutes: 21,
+      revenue: '55.00',
+      equipment: RESIDENTIAL_PLOW,
+      accumulationInches: '3.0',
+      crewNote: 'Drive and walk. Mailbox dug out.',
+    },
+  ),
+)
+
+addComplete(
+  seasonal(
+    {
+      key: 'petrosky-mow-2026-08-21',
+      property: 'petrosky-fallbrook',
+      division: DIVISION_LAWNCARE,
+      serviceType: 'mowing',
+      date: TODAY,
+      crew: CREW_A,
+      crewSize: 2,
+      startsAt: '08:15',
+      minutes: 49,
+      revenue: '68.00',
+      equipment: '52" Toro, Stihl trimmer, backpack blower',
+      crewNote: 'Trampoline moved to the fence line, put it back after.',
+    },
+    {
+      // The pile-restriction property (TURF-037), and the note says the crew followed it.
+      key: 'petrosky-mow-2026-08-21',
+      property: 'petrosky-fallbrook',
+      division: DIVISION_SNOW,
+      serviceType: 'snow',
+      date: TODAY,
+      crew: CREW_A,
+      crewSize: 1,
+      startsAt: '04:45',
+      minutes: 29,
+      revenue: '65.00',
+      equipment: RESIDENTIAL_PLOW,
+      accumulationInches: '3.5',
+      materialsUsed: 'Treated salt · 1 bag at the front walk',
+      materialsBilled: '18.00',
+      crewNote: 'Apron pile pushed left of the drive, off the septic side. Stakes intact.',
+    },
+  ),
+)
 
 /**
  * WHICH TREATMENT ROUND A TWIN CITIES CREW IS ON, BY MONTH (TURF-076, from `green-thumb`).
@@ -1080,9 +1177,10 @@ addComplete({
  * Crabgrass pre-emergent late Apr–mid May (soil ~50–55°F); grub preventive Jun–mid Jul; curative grub
  * control mid Aug–mid Sep, while grubs are small and near the surface; fall fertilizer and broadleaf
  * Sep–Oct, with a winterizer late Oct–early Nov before the ground freezes. Minnesota restricts lawn
- * phosphorus without a soil test, so the fertilizer lines say no-P. Dec–Mar has no treatment round —
- * the seed still needs a materials stop to show the control, so it reads as a late winterizer, which
- * is the least-wrong option rather than a claim that crews fertilize frozen ground.
+ * phosphorus without a soil test, so the fertilizer lines say no-P. The fallback below is a late
+ * winterizer, which is true into early November. From Nov 15 the seed is in snow season and these
+ * stops are plow pushes instead (`IS_SNOW_SEASON`), so this never claims a crew fertilizes frozen
+ * ground.
  */
 function treatmentRoundFor(isoDate: string): {
   materials: string
@@ -1149,24 +1247,46 @@ const TREATMENT_ROUND = treatmentRoundFor(TODAY)
 // division and inventing one would be a data model change to serve a demo. `toFieldDivision` reads the
 // division NAME, so this renders as lawncare on the crew screen, which is why the materials control
 // gates on the SERVICE TYPE rather than the division.
-addComplete({
-  key: `hollen-treatment-${TODAY}`,
-  property: 'hollen-ridgeway',
-  division: DIVISION_LAWNCARE,
-  serviceType: 'treatment',
-  date: TODAY,
-  crew: CREW_A,
-  crewSize: 2,
-  startsAt: '07:05',
-  minutes: 44,
-  revenue: '105.00',
-  equipment: 'Scotts rotary spreader, re-entry flags',
-  // What a crew actually writes: the preset's label, then the product and an approximate count, not a
-  // measured weight — the shape the field control composes.
-  materialsUsed: TREATMENT_ROUND.materials,
-  materialsBilled: '48.00',
-  crewNote: TREATMENT_ROUND.crewNote,
-})
+addComplete(
+  seasonal(
+    {
+      key: `hollen-treatment-${TODAY}`,
+      property: 'hollen-ridgeway',
+      division: DIVISION_LAWNCARE,
+      serviceType: 'treatment',
+      date: TODAY,
+      crew: CREW_A,
+      crewSize: 2,
+      startsAt: '07:05',
+      minutes: 44,
+      revenue: '105.00',
+      equipment: 'Scotts rotary spreader, re-entry flags',
+      // What a crew actually writes: the preset's label, then the product and an approximate count,
+      // not a measured weight — the shape the field control composes.
+      materialsUsed: TREATMENT_ROUND.materials,
+      materialsBilled: '48.00',
+      crewNote: TREATMENT_ROUND.crewNote,
+    },
+    {
+      // In snow season the completed materials record is a salted push: the same ~1/3 of the invoice.
+      key: `hollen-treatment-${TODAY}`,
+      property: 'hollen-ridgeway',
+      division: DIVISION_SNOW,
+      serviceType: 'snow',
+      date: TODAY,
+      crew: CREW_A,
+      crewSize: 1,
+      startsAt: '03:40',
+      minutes: 24,
+      revenue: '55.00',
+      equipment: RESIDENTIAL_PLOW,
+      accumulationInches: '3.0',
+      materialsUsed: 'Treated salt · 1 bag at the walk and the steps',
+      materialsBilled: '18.00',
+      crewNote: 'First pass of the night. Still coming down.',
+    },
+  ),
+)
 
 // A TREATMENT STILL AHEAD TODAY, on the NO-SALT property — the stop where a crew can actually USE the
 // materials capture rather than read a record of it.
@@ -1186,15 +1306,31 @@ addComplete({
 // itself is reachable only in snow season, and that is honest rather than convenient.
 //
 // Its note follows the same seasonal round as the Hollen application above.
-addScheduled({
-  key: `cofield-treatment-${TODAY}`,
-  property: 'cofield-birch-hollow',
-  division: DIVISION_LAWNCARE,
-  serviceType: 'treatment',
-  date: TODAY,
-  crew: CREW_A,
-  crewNote: `${TREATMENT_ROUND.upcomingNote} NO SALT property — check the flag before anything else goes down.`,
-})
+//
+// IN SNOW SEASON it is the cleanup pass on the same no-salt drive, and that is where the comparison
+// above finally fires by clicking: pick a salt preset on this stop and the crew screen asks why.
+addScheduled(
+  seasonal(
+    {
+      key: `cofield-treatment-${TODAY}`,
+      property: 'cofield-birch-hollow',
+      division: DIVISION_LAWNCARE,
+      serviceType: 'treatment',
+      date: TODAY,
+      crew: CREW_A,
+      crewNote: `${TREATMENT_ROUND.upcomingNote} NO SALT property — check the flag before anything else goes down.`,
+    },
+    {
+      key: `cofield-treatment-${TODAY}`,
+      property: 'cofield-birch-hollow',
+      division: DIVISION_SNOW,
+      serviceType: 'snow',
+      date: TODAY,
+      crew: CREW_A,
+      crewNote: 'Cleanup pass once it stops. NO SALT property — sand from the bucket in the garage.',
+    },
+  ),
+)
 
 // In progress right now — the office "who is on site" view needs a live row, and the crew screen
 // needs an open visit to close out.
@@ -1202,83 +1338,177 @@ const cofieldTodayId = seedId('visit', 'cofield-mow-2026-08-21')
 visitAccumulator.push({
   id: cofieldTodayId,
   propertyId: propertyId('cofield-birch-hollow'),
-  divisionId: DIVISION_LAWNCARE,
-  serviceType: 'mowing',
+  divisionId: IS_SNOW_SEASON ? DIVISION_SNOW : DIVISION_LAWNCARE,
+  serviceType: IS_SNOW_SEASON ? 'snow' : 'mowing',
   scheduledDate: TODAY,
   status: 'in_progress',
   crewId: crewIdFor(CREW_A),
   assignedCrew: CREW_A,
-  arrivalAt: businessInstant(TODAY, '10:22'),
+  arrivalAt: businessInstant(TODAY, IS_SNOW_SEASON ? '05:20' : '10:22'),
   arrivalSource: 'manual',
-  equipmentUsed: '36" walk-behind, Stihl trimmer',
+  equipmentUsed: IS_SNOW_SEASON ? RESIDENTIAL_PLOW : '36" walk-behind, Stihl trimmer',
 })
 
-addScheduled({
-  key: 'callahan-146th-mow-2026-08-21',
-  property: 'callahan-146th',
-  division: DIVISION_LAWNCARE,
-  serviceType: 'mowing',
-  date: TODAY,
-  crew: CREW_A,
-})
+addScheduled(
+  seasonal(
+    {
+      key: 'callahan-146th-mow-2026-08-21',
+      property: 'callahan-146th',
+      division: DIVISION_LAWNCARE,
+      serviceType: 'mowing',
+      date: TODAY,
+      crew: CREW_A,
+    },
+    {
+      key: 'callahan-146th-mow-2026-08-21',
+      property: 'callahan-146th',
+      division: DIVISION_SNOW,
+      serviceType: 'snow',
+      date: TODAY,
+      crew: CREW_A,
+    },
+  ),
+)
 
-addScheduled({
-  key: 'ridgeline-entry-mow-2026-08-21',
-  property: 'ridgeline-entry',
-  division: DIVISION_LAWNCARE,
-  serviceType: 'mowing',
-  date: TODAY,
-  crew: CREW_A,
-  crewNote: 'Board meeting is Tuesday, not today — normal schedule.',
-})
+addScheduled(
+  seasonal(
+    {
+      key: 'ridgeline-entry-mow-2026-08-21',
+      property: 'ridgeline-entry',
+      division: DIVISION_LAWNCARE,
+      serviceType: 'mowing',
+      date: TODAY,
+      crew: CREW_A,
+      crewNote: 'Board meeting is Tuesday, not today — normal schedule.',
+    },
+    {
+      key: 'ridgeline-entry-mow-2026-08-21',
+      property: 'ridgeline-entry',
+      division: DIVISION_SNOW,
+      serviceType: 'snow',
+      date: TODAY,
+      crew: CREW_A,
+      crewNote: 'Entry drive and the monument walk before 7am. Residents leave early.',
+    },
+  ),
+)
 
 // Crew B, commercial run. The clubhouse is the day's cross-crew help case.
-const ridgelineClubhouseTodayId = addComplete({
-  key: 'ridgeline-clubhouse-mow-2026-08-21',
-  property: 'ridgeline-clubhouse',
-  division: DIVISION_LAWNCARE,
-  serviceType: 'mowing',
-  date: TODAY,
-  crew: CREW_B,
-  crewSize: 3,
-  startsAt: '07:20',
-  minutes: 118,
-  revenue: '395.00',
-  equipment: '60" Scag, 52" Toro, 2x trimmer, blower',
-  crewNote: 'Crew A came over after their Arden stop and took the pool surround.',
-})
+const ridgelineClubhouseTodayId = addComplete(
+  seasonal(
+    {
+      key: 'ridgeline-clubhouse-mow-2026-08-21',
+      property: 'ridgeline-clubhouse',
+      division: DIVISION_LAWNCARE,
+      serviceType: 'mowing',
+      date: TODAY,
+      crew: CREW_B,
+      crewSize: 3,
+      startsAt: '07:20',
+      minutes: 118,
+      revenue: '395.00',
+      equipment: '60" Scag, 52" Toro, 2x trimmer, blower',
+      crewNote: 'Crew A came over after their Arden stop and took the pool surround.',
+    },
+    {
+      // Still the day's cross-crew help case: Crew A's shovels on the walks while B plows the lot.
+      key: 'ridgeline-clubhouse-mow-2026-08-21',
+      property: 'ridgeline-clubhouse',
+      division: DIVISION_SNOW,
+      serviceType: 'snow',
+      date: TODAY,
+      crew: CREW_B,
+      crewSize: 3,
+      startsAt: '02:30',
+      minutes: 105,
+      revenue: '385.00',
+      equipment: COMMERCIAL_PLOW,
+      accumulationInches: '3.5',
+      materialsUsed: 'Bulk salt · ~600 lb, lot and drive aisles',
+      materialsBilled: '120.00',
+      crewNote: 'Crew A came over after their Arden stop and shoveled the pool-house walks.',
+    },
+  ),
+)
 
-addComplete({
-  key: 'bexley-96th-mow-2026-08-21',
-  property: 'bexley-96th',
-  division: DIVISION_LAWNCARE,
-  serviceType: 'mowing',
-  date: TODAY,
-  crew: CREW_B,
-  crewSize: 3,
-  startsAt: '09:40',
-  minutes: 71,
-  revenue: '245.00',
-  equipment: '60" Scag, 2x trimmer, blower',
-})
+addComplete(
+  seasonal(
+    {
+      key: 'bexley-96th-mow-2026-08-21',
+      property: 'bexley-96th',
+      division: DIVISION_LAWNCARE,
+      serviceType: 'mowing',
+      date: TODAY,
+      crew: CREW_B,
+      crewSize: 3,
+      startsAt: '09:40',
+      minutes: 71,
+      revenue: '245.00',
+      equipment: '60" Scag, 2x trimmer, blower',
+    },
+    {
+      // Bexley is a seasonal flat contract (see the January rows): a push bills nothing on its own.
+      key: 'bexley-96th-mow-2026-08-21',
+      property: 'bexley-96th',
+      division: DIVISION_SNOW,
+      serviceType: 'snow',
+      date: TODAY,
+      crew: CREW_B,
+      crewSize: 2,
+      startsAt: '04:25',
+      minutes: 80,
+      revenue: null,
+      equipment: COMMERCIAL_PLOW,
+      accumulationInches: '3.5',
+      materialsUsed: 'Bulk salt · ~450 lb, drive aisles and the office door',
+      crewNote: 'Seasonal flat contract — no per-push billing.',
+    },
+  ),
+)
 
-addScheduled({
-  key: 'bexley-zionsville-mow-2026-08-21',
-  property: 'bexley-zionsville',
-  division: DIVISION_LAWNCARE,
-  serviceType: 'mowing',
-  date: TODAY,
-  crew: CREW_B,
-})
+addScheduled(
+  seasonal(
+    {
+      key: 'bexley-zionsville-mow-2026-08-21',
+      property: 'bexley-zionsville',
+      division: DIVISION_LAWNCARE,
+      serviceType: 'mowing',
+      date: TODAY,
+      crew: CREW_B,
+    },
+    {
+      key: 'bexley-zionsville-mow-2026-08-21',
+      property: 'bexley-zionsville',
+      division: DIVISION_SNOW,
+      serviceType: 'snow',
+      date: TODAY,
+      crew: CREW_B,
+      crewNote: 'Seasonal flat contract. Loading dock first, trucks at 6.',
+    },
+  ),
+)
 
-addScheduled({
-  key: 'westfield-city-hall-mow-2026-08-21',
-  property: 'westfield-city-hall',
-  division: DIVISION_LAWNCARE,
-  serviceType: 'mowing',
-  date: TODAY,
-  crew: CREW_B,
-})
+addScheduled(
+  seasonal(
+    {
+      key: 'westfield-city-hall-mow-2026-08-21',
+      property: 'westfield-city-hall',
+      division: DIVISION_LAWNCARE,
+      serviceType: 'mowing',
+      date: TODAY,
+      crew: CREW_B,
+    },
+    {
+      key: 'westfield-city-hall-mow-2026-08-21',
+      property: 'westfield-city-hall',
+      division: DIVISION_SNOW,
+      serviceType: 'snow',
+      date: TODAY,
+      crew: CREW_B,
+      crewNote: 'Public lot and the accessible ramp before staff arrive.',
+    },
+  ),
+)
 
 // THE SUSPENDED-ACCOUNT STOP, on today's route on purpose.
 //
@@ -1304,8 +1534,8 @@ addScheduled({
 addScheduled({
   key: 'boyce-kestrel-mow-2026-08-21',
   property: 'boyce-kestrel',
-  division: DIVISION_LAWNCARE,
-  serviceType: 'mowing',
+  division: IS_SNOW_SEASON ? DIVISION_SNOW : DIVISION_LAWNCARE,
+  serviceType: IS_SNOW_SEASON ? 'snow' : 'mowing',
   date: TODAY,
   crew: CREW_A,
   // No mention of a balance, a dollar figure, or how far overdue the account is. The crew screen
@@ -1949,9 +2179,16 @@ const photoSpecs: {
   {
     key: 'petrosky-septic-lid',
     visitId: seedId('visit', 'petrosky-mow-2026-08-21'),
-    storageKey: 'visits/2026/08/21/petrosky-fallbrook/septic-lid-marked.jpg',
-    caption: 'Septic lid re-marked with a flag',
-    takenAt: businessInstant(TODAY, '08:40'),
+    // SEASONAL STORAGE KEY, not only a seasonal caption: the placeholder image is rendered FROM the
+    // caption and never re-uploaded once its key exists, so a winter caption on the summer key would
+    // show the summer picture forever.
+    storageKey: IS_SNOW_SEASON
+      ? 'visits/winter/petrosky-fallbrook/apron-pile-placed.jpg'
+      : 'visits/2026/08/21/petrosky-fallbrook/septic-lid-marked.jpg',
+    caption: IS_SNOW_SEASON
+      ? 'Apron pile left of the drive, clear of the septic field'
+      : 'Septic lid re-marked with a flag',
+    takenAt: businessInstant(TODAY, IS_SNOW_SEASON ? '05:10' : '08:40'),
     byteSize: 212_887,
   },
   {
@@ -1981,9 +2218,11 @@ const photoSpecs: {
   {
     key: 'clubhouse-pool-surround',
     visitId: ridgelineClubhouseTodayId,
-    storageKey: 'visits/2026/08/21/ridgeline-clubhouse/pool-surround.jpg',
-    caption: 'Pool surround done by Crew A',
-    takenAt: businessInstant(TODAY, '08:35'),
+    storageKey: IS_SNOW_SEASON
+      ? 'visits/winter/ridgeline-clubhouse/pool-house-walks.jpg'
+      : 'visits/2026/08/21/ridgeline-clubhouse/pool-surround.jpg',
+    caption: IS_SNOW_SEASON ? 'Pool-house walks shoveled by Crew A' : 'Pool surround done by Crew A',
+    takenAt: businessInstant(TODAY, IS_SNOW_SEASON ? '04:10' : '08:35'),
     byteSize: 259_781,
   },
 ]

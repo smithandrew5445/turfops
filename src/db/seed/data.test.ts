@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import { addDays } from './calendar'
-import { TODAY, visitRows } from './data'
+import { IS_SNOW_SEASON, TODAY, visitRows } from './data'
+import { seedId } from './ids'
 import { assignmentRows, equipmentDailyLogRows, RIGHT_SIZING_SWAP_DATE } from './equipment'
 import { MIN_SAMPLE_FOR_RATE } from '@/components/office/job-costing-view-model'
 import { CREW_A } from './accounts'
@@ -270,8 +271,15 @@ describe('every seeded visit id is unique', () => {
     // visit far in the future is either a literal (which will drift into the cadence) or derived
     // from TODAY (which cannot) — and the only legitimate future row in this demo is Hollen's next
     // weekly mow at +7. A row further out is the smell that preceded the outage.
+    //
+    // ONE DERIVED EXCEPTION, in snow season only: the same `hollen-mow-<TODAY+7>` key carries Hollen's
+    // spring cleanup, booked for April. It cannot collide with the cadence, which ends on Oct 31 in snow
+    // season, and it is exempted BY ID so a second far-future row still fails here.
     const horizon = addDays(TODAY, 8)
-    const beyond = visitRows.filter((row) => row.scheduledDate > horizon)
+    const springCleanupId = seedId('visit', `hollen-mow-${addDays(TODAY, 7)}`)
+    const beyond = visitRows.filter(
+      (row) => row.scheduledDate > horizon && !(IS_SNOW_SEASON && row.id === springCleanupId),
+    )
 
     expect(
       beyond.map((row) => row.scheduledDate),

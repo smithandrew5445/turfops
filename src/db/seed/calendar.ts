@@ -62,3 +62,37 @@ export function laborHours(spanMinutes: number, crewSize: number): string {
   const hundredths = Math.round((spanMinutes * crewSize * 100) / 60)
   return `${Math.floor(hundredths / 100)}.${String(hundredths % 100).padStart(2, '0')}`
 }
+
+/**
+ * WHETHER A DATE FALLS IN THE TWIN CITIES SNOW SEASON, as the demo models it: Nov 15 – Mar 31.
+ *
+ * The seed is clock-derived and the demo resets nightly all year, so "today's route" has to be work a
+ * Minnesota crew actually does on the day someone opens the app. Before this, every seed date got a
+ * mowing route, so a December visitor saw crews mowing frozen lawns, and the snow features (depth,
+ * salt, the no-salt warning, the pile restriction) were invisible on the crew screen all winter.
+ *
+ * The window is a modelling choice, not a forecast: real plowing starts with the first storm. Mid-
+ * November is when a Twin Cities operation has the blades on and mowing is done; April is when the
+ * plows come off. In snow season the demo is a plow night every day, which is the least-wrong option:
+ * a winter route with no snow on it would hide the same features the mowing route did.
+ */
+export function isSnowSeason(isoDate: string): boolean {
+  const month = Number(isoDate.slice(5, 7))
+  const day = Number(isoDate.slice(8, 10))
+  return month === 12 || month <= 3 || (month === 11 && day >= 15)
+}
+
+/**
+ * WHERE THE WEEKLY MOWING HISTORY ENDS for a seed run on `isoDate`.
+ *
+ * In the growing season, on the day itself, so the longest-running account has a mow on today's route.
+ * In snow season, Oct 31 of the season just finished, so the history (and everything derived from it:
+ * the rain-out, its makeup, the right-sizing swap) reads as last year's mowing instead of mows
+ * running into January.
+ */
+export function mowCadenceEndFor(isoDate: string): string {
+  if (!isSnowSeason(isoDate)) return isoDate
+  const year = Number(isoDate.slice(0, 4))
+  const month = Number(isoDate.slice(5, 7))
+  return `${month >= 11 ? year : year - 1}-10-31`
+}

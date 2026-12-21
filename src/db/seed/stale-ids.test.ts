@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { VISIT_STATUSES } from '@/domain/visits/status'
 
-import { addDays } from './calendar'
+import { addDays, mowCadenceEndFor } from './calendar'
 import { statusEventRows, TODAY, visitRows } from './data'
 import { seedId } from './ids'
 import { staleStatusEventIds, staleVisitIds } from './stale-ids'
@@ -109,7 +109,7 @@ describe('the duplicated cadence stays in step with data.ts', () => {
     // Derived from the seed's own rows rather than restated: every visit whose id matches a
     // `hollen-mow-*` key for today's cadence must be one this module also generates.
     const mowDates = Array.from({ length: 21 }, (_, index) =>
-      addDays(addDays(TODAY, -7 * 20), index * 7),
+      addDays(addDays(mowCadenceEndFor(TODAY), -7 * 20), index * 7),
     )
     const expectedIds = mowDates.map((date) => seedId('visit', `hollen-mow-${date}`))
     const actualIds = new Set(visitRows.map((row) => row.id))
@@ -122,6 +122,26 @@ describe('the duplicated cadence stays in step with data.ts', () => {
       'the cadence in stale-ids.ts no longer matches the visits data.ts actually seeds — ' +
         'update hollenMowDatesFor() to match, or the purge will miss orphans',
     ).toEqual([])
+  })
+
+  it('purges what the pre-seasonal seed wrote, including a run earlier the same day', () => {
+    // Before 2026-12-21 the mowing cadence ended on the anchor in every month. A database last seeded by
+    // that code (production was) holds a December cadence the seasonal seed never writes, and the first
+    // seasonal run must clear it — including rows from a legacy run earlier THAT day, which is how the
+    // rain-delay makeup survived the first local run. Snow-season anchor, legacy formula.
+    const anchor = '2026-12-21'
+    const legacyRain = addDays(anchor, -70)
+    const stale = new Set(staleVisitIds(anchor))
+    expect(stale.has(seedId('visit', `hollen-mow-${anchor}`))).toBe(true)
+    expect(stale.has(seedId('visit', `hollen-mow-makeup-${addDays(legacyRain, 4)}`))).toBe(true)
+  })
+
+  it('never offers a row the current seasonal run writes', () => {
+    const anchor = '2026-12-21'
+    const end = mowCadenceEndFor(anchor)
+    const stale = new Set(staleVisitIds(anchor))
+    expect(stale.has(seedId('visit', `hollen-mow-${end}`))).toBe(false)
+    expect(stale.has(seedId('visit', `hollen-treatment-${anchor}`))).toBe(false)
   })
 
   it('covers every status-event suffix the seed actually writes', () => {
