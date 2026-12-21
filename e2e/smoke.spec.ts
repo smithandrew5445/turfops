@@ -34,6 +34,9 @@ test('the landing page offers a way in', async ({ page }) => {
   await page.goto('/')
   const signIn = page.getByRole('link', { name: /sign in|try it|open the demo/i }).first()
   await expect(signIn).toBeVisible()
-  await signIn.click()
-  await expect(page).toHaveURL(/\/sign-in/)
+  // THE HREF, NOT A CLICK. This file runs in the SIGNED-IN projects, and /sign-in bounces an
+  // authenticated visitor to their role home — so following the link races that redirect: the office
+  // session usually sampled /sign-in in time and the crew session usually landed on /today first.
+  // The click-through is asserted signed out, where it means something, in public-pages.spec.ts.
+  await expect(signIn).toHaveAttribute('href', /^\/sign-in(\?|$)/)
 })
