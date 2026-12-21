@@ -62,6 +62,7 @@ function stop(overrides: Partial<Record<string, unknown>> = {}): RouteStop {
     requiresAccessCode: false,
     hasAnimalWarning: false,
     isNoSalt: false,
+    snowPileRestrictions: null,
     crewNotes: null,
     gateDetails: null,
     parkingNotes: null,

@@ -1,4 +1,4 @@
-import { KeyRound, PawPrint, Snowflake } from 'lucide-react'
+import { KeyRound, MountainSnow, PawPrint, Snowflake } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { StandingCrewNote } from '@/components/office/property-view-model'
 
@@ -15,6 +15,7 @@ const FLAG_META = {
   access_code: { Icon: KeyRound, label: 'Access code' },
   animal_warning: { Icon: PawPrint, label: 'Animal on site' },
   no_salt: { Icon: Snowflake, label: 'No salt' },
+  no_pile: { Icon: MountainSnow, label: 'Where not to pile snow' },
 } as const
 
 export type StandingNotesPanelProps = {

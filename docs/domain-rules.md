@@ -415,7 +415,7 @@ Also missing from the flag set, with more urgency than `requires_access_code`: *
 
 Piling snow on a septic field, over a hydrant, against a garage door, blocking a neighbour's sightline, or on turf that will be dead in April causes more disputes and more real damage than a missed access code. Unlike salt, **the damage is done by the FIRST push and is unfixable.** Related site facts in the same family: driveway markers and stakes, and irrigation heads near the plow line.
 
-This belongs in the flag set. **TURF-037** carries it.
+This belongs in the flag set. **TURF-037** carries it. **Built 2026-12-21**: `properties.snow_pile_restrictions`, free text whose presence is the flag. It is scoped to `snow` on the crew screens and unscoped on the office record, and driveway markers and irrigation heads go in the same note.
 
 ### Edit permissions
 Office can edit anytime. Crew can ADD notes (field conditions change), but cannot delete or edit existing notes (prevents accidental loss of critical info like gate codes). Office reviews crew-added notes and merges them into the canonical note.

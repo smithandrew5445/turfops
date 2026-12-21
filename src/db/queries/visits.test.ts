@@ -63,6 +63,7 @@ function stop(overrides: Partial<RouteStop> = {}): RouteStop {
     hasAnimalWarning: false,
     isNoSalt: false,
     noSaltAlternative: 'none',
+    snowPileRestrictions: null,
     crewNotes: null,
     // A fixed instant, not `new Date()`: the notes-changed label is asserted below and a moving
     // fixture would make that assertion depend on the day the suite runs.
@@ -321,6 +322,38 @@ describe('the context label under a route stop (CORRECTION 1)', () => {
 
     getRouteForDate.mockResolvedValue(route([{ serviceType: 'snow', isNoSalt: true }]))
     expect((await getTodayForCrew(CREW)).route[0]?.flags).toEqual(['no_salt'])
+  })
+
+  it('carries the pile restriction onto the ROW on a snow night, and nowhere else (TURF-037)', async () => {
+    // The route list is where this flag earns its keep: the driver decides where the pile goes on
+    // approach, before arriving, and a restriction read after the first push is read too late.
+    getRouteForDate.mockResolvedValue(
+      route([{ serviceType: 'snow', snowPileRestrictions: 'Septic field, east lawn' }]),
+    )
+    expect((await getTodayForCrew(CREW)).route[0]?.flags).toEqual(['no_pile'])
+
+    getRouteForDate.mockResolvedValue(
+      route([{ serviceType: 'mowing', snowPileRestrictions: 'Septic field, east lawn' }]),
+    )
+    expect((await getTodayForCrew(CREW)).route[0]?.flags).toEqual([])
+  })
+
+  it('states where not to pile in the imperative, with the property’s own words (TURF-037)', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([{ serviceType: 'snow', snowPileRestrictions: '  Not over the hydrant at the curb  ' }]),
+    )
+    const notes = (await getTodayForCrew(CREW)).currentVisit!.crewNotes
+    const flag = notes.find((n) => n.flag === 'no_pile')
+    // The verb leads: "hydrant at the curb" on its own could be read as where the pile GOES.
+    expect(flag?.body).toBe('Don’t pile snow: Not over the hydrant at the curb')
+  })
+
+  it('raises no pile flag from whitespace alone', async () => {
+    // The column refuses blank text, but a row written before the constraint or by a raw script must
+    // not put an empty amber line on a snow stop.
+    getRouteForDate.mockResolvedValue(route([{ serviceType: 'snow', snowPileRestrictions: '   ' }]))
+    const notes = (await getTodayForCrew(CREW)).currentVisit!.crewNotes
+    expect(notes.some((n) => n.flag === 'no_pile')).toBe(false)
   })
 
   it('dates the standing notes separately from the route', async () => {

@@ -41,7 +41,7 @@ export type StandingCrewNote = {
   id: string
   body: string
   /** High-stakes flags surface above the free text (domain-rules §6). */
-  flag: 'access_code' | 'animal_warning' | 'no_salt' | null
+  flag: 'access_code' | 'animal_warning' | 'no_salt' | 'no_pile' | null
 }
 
 /**
@@ -73,6 +73,18 @@ export function noSaltNoteBody(
       // The one true prohibition, and the only case where "traction material only" is honest.
       return 'NO SALT at this property. Traction material only — nothing that melts.'
   }
+}
+
+/**
+ * The crew-facing where-not-to-pile line (TURF-037). Shared by the office record and the crew
+ * queries for the same reason `noSaltNoteBody` is: the two screens must never word one restriction
+ * two ways.
+ *
+ * The instruction LEADS and the property's own words follow. The glyph alone is ambiguous in
+ * sunlight, and "septic field, east side" without a verb could be read as where the pile GOES.
+ */
+export function noPileNoteBody(restrictions: string): string {
+  return `Don’t pile snow: ${restrictions.trim()}`
 }
 
 export type PropertyDetails = {
@@ -146,6 +158,9 @@ export type PropertyFormValues = {
   /** Only meaningful when `isNoSalt` — the form rejects an alternative without the flag, matching
    *  `properties_no_salt_alternative_needs_flag`. */
   noSaltAlternative: 'none' | 'sand_or_grit_ok' | 'pet_safe_deicer_ok' | 'customer_supplies_own'
+  /** Where snow may not be piled (TURF-037). Empty string when there is no restriction: the
+   *  column is null then, and the form normalises blank back to null. */
+  snowPileRestrictions: string
 }
 
 /**

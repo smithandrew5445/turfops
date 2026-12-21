@@ -269,6 +269,13 @@ const propertyFields = {
     .enum(NO_SALT_ALTERNATIVES, { message: 'Choose what the crew may use instead.' })
     .nullish()
     .transform((value) => value ?? 'none'),
+
+  // WHERE SNOW MAY NOT BE PILED (TURF-037). Free text, because the "where" is the whole content and
+  // is not closeable to a picker. Blank becomes null, and null is "no restriction" — the column has
+  // no separate boolean to disagree with it, and `properties_snow_pile_restrictions_not_blank`
+  // refuses the blank-but-flagged state outright. 1,000 characters: a few sentences about one lot,
+  // not a second copy of the crew notes.
+  snowPileRestrictions: multilineNotes(1_000),
 }
 
 /**

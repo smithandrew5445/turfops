@@ -35,7 +35,7 @@ import type {
   VisitPhoto,
   VisitStatus,
 } from '@/components/office/property-view-model'
-import { noSaltNoteBody } from '@/components/office/property-view-model'
+import { noPileNoteBody, noSaltNoteBody } from '@/components/office/property-view-model'
 
 import {
   getPropertyActivityThread,
@@ -127,6 +127,15 @@ function deriveStandingNotes(
       id: 'flag-no-salt',
       body: noSaltNoteBody(property.noSaltAlternative),
       flag: 'no_salt',
+    })
+  }
+  // Unscoped here like the other flags: the office record has no service type, and planning a
+  // winter at agreement time is exactly when the pile restriction needs to be in view.
+  if (property.snowPileRestrictions !== null && property.snowPileRestrictions.trim() !== '') {
+    notes.push({
+      id: 'flag-no-pile',
+      body: noPileNoteBody(property.snowPileRestrictions),
+      flag: 'no_pile',
     })
   }
 
@@ -448,6 +457,7 @@ export async function getPropertyForEdit(
       hasAnimalWarning: properties.hasAnimalWarning,
       isNoSalt: properties.isNoSalt,
       noSaltAlternative: properties.noSaltAlternative,
+      snowPileRestrictions: properties.snowPileRestrictions,
     })
     .from(properties)
     .where(and(eq(properties.id, propertyId), isNull(properties.deletedAt)))
@@ -485,6 +495,7 @@ export async function getPropertyForEdit(
     hasAnimalWarning: row.hasAnimalWarning,
     isNoSalt: row.isNoSalt,
     noSaltAlternative: row.noSaltAlternative,
+    snowPileRestrictions: row.snowPileRestrictions ?? '',
   }
 }
 

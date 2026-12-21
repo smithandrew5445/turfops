@@ -35,7 +35,7 @@ import type {
   ServiceHold,
 } from '@/components/field/field-view-model'
 import type { StandingCrewNote, ServiceType, VisitStatus } from '@/components/office/property-view-model'
-import { noSaltNoteBody } from '@/components/office/property-view-model'
+import { noPileNoteBody, noSaltNoteBody } from '@/components/office/property-view-model'
 
 import { resolveInitialCrewSize } from '@/components/field/crew-size'
 import { getRouteForDate, type RouteStop } from './todays-route'
@@ -226,6 +226,9 @@ const FLAG_SERVICE_SCOPE: Record<
   access_code: null,
   animal_warning: null,
   no_salt: ['snow'],
+  // Snow only, for the reason no-salt is: a pile restriction on a July mow is noise, and noise is
+  // how the amber panel stops being read by the night it matters (TURF-037).
+  no_pile: ['snow'],
 }
 
 function isFlagRelevant(
@@ -290,6 +293,13 @@ function deriveCrewNotes(stop: RouteStop): readonly StandingCrewNote[] {
       id: 'flag-no-salt',
       body: noSaltNoteBody(stop.noSaltAlternative),
       flag: 'no_salt',
+    })
+  }
+  if (stop.snowPileRestrictions !== null && stop.snowPileRestrictions.trim() !== '') {
+    notes.push({
+      id: 'flag-no-pile',
+      body: noPileNoteBody(stop.snowPileRestrictions),
+      flag: 'no_pile',
     })
   }
   for (const [key, body] of [

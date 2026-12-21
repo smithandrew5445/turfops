@@ -312,6 +312,32 @@ describe('crew notes — multi-line, newlines preserved (TURF-002)', () => {
   })
 })
 
+describe('where not to pile snow (TURF-037)', () => {
+  it('keeps the property’s own words, line breaks included', () => {
+    const text = 'Septic field — east lawn\nHydrant at the curb'
+    expect(
+      createPropertySchema.parse(validCreate({ snowPileRestrictions: text })).snowPileRestrictions,
+    ).toBe(text)
+  })
+
+  it('stores blank as null, because blank text would raise the flag with nothing to read', () => {
+    // Matches `properties_snow_pile_restrictions_not_blank`: the presence of text IS the flag.
+    expect(
+      createPropertySchema.parse(validCreate({ snowPileRestrictions: '  \n ' })).snowPileRestrictions,
+    ).toBeNull()
+  })
+
+  it('treats an absent key as no restriction, so a trimmed no-JS form saves', () => {
+    expect(createPropertySchema.parse(validCreate()).snowPileRestrictions).toBeNull()
+  })
+
+  it('refuses an essay, with a message against the field', () => {
+    expect(errorsFor(validCreate({ snowPileRestrictions: 'x'.repeat(1_001) }))).toHaveProperty(
+      'snowPileRestrictions',
+    )
+  })
+})
+
 describe('updatePropertySchema', () => {
   it('requires a property id', () => {
     const parsed = updatePropertySchema.safeParse(validCreate())

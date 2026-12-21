@@ -79,6 +79,9 @@ export type RouteStop = {
   /** What the crew MAY use instead. A bare prohibition forces a choice between the flag and a
    *  hazard, and that false choice is what ADR-0016 turns on (TURF-028 (a)). */
   noSaltAlternative: 'none' | 'sand_or_grit_ok' | 'pet_safe_deicer_ok' | 'customer_supplies_own'
+  /** Where snow may not be piled (TURF-037). Null when there is no restriction — the text's
+   *  presence is the flag. Read on the route list, on approach, which is when the pile is decided. */
+  snowPileRestrictions: string | null
   /** TURF-002. The laminated card in the truck. */
   crewNotes: string | null
   /**
@@ -135,6 +138,7 @@ const ROUTE_STOP_COLUMNS = {
   hasAnimalWarning: properties.hasAnimalWarning,
   isNoSalt: properties.isNoSalt,
   noSaltAlternative: properties.noSaltAlternative,
+  snowPileRestrictions: properties.snowPileRestrictions,
   crewNotes: properties.crewNotes,
   propertyUpdatedAt: properties.updatedAt,
   gateDetails: properties.gateDetails,

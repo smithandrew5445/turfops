@@ -317,6 +317,8 @@ type PropertySpec = {
   isNoSalt?: boolean
   /** TURF-028 (a). Only valid with `isNoSalt` — `properties_no_salt_alternative_needs_flag`. */
   noSaltAlternative?: 'none' | 'sand_or_grit_ok' | 'pet_safe_deicer_ok' | 'customer_supplies_own'
+  /** TURF-037. Where snow may not be piled; absent means no restriction. */
+  snowPileRestrictions?: string
   isActive?: boolean
 }
 
@@ -356,6 +358,11 @@ const propertySpecs: PropertySpec[] = [
     crewNotes:
       'Septic lids in the back yard, roughly 8 ft off the deck — do not run the 60" over them, they have cracked one before.\nTrampoline moves around; drag it, do not trim around it.',
     obstacles: 'Two septic lids behind the deck. Trampoline.',
+    // TURF-037's visible reader: a snow account with a septic field, which is the case the ticket
+    // leads with. The same lids the mowing note warns about, a different failure — compaction and
+    // frost damage nobody sees until spring.
+    snowPileRestrictions:
+      'Nothing on the back lawn — the septic field is behind the deck.\nNot against the garage door; push the apron pile to the left of the drive.\nReflector stakes mark the edge of the drive on the right. Do not shear them off.',
   },
   {
     key: 'cofield-birch-hollow',
@@ -628,6 +635,7 @@ export const propertyRows: PropertyRow[] = propertySpecs.map((spec) => {
     hasAnimalWarning: spec.hasAnimalWarning ?? false,
     isNoSalt: spec.isNoSalt ?? false,
     noSaltAlternative: spec.noSaltAlternative ?? 'none',
+    snowPileRestrictions: spec.snowPileRestrictions ?? null,
     routeSortOrder: spec.routeSortOrder,
     isActive: spec.isActive ?? true,
   }

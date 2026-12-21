@@ -122,6 +122,7 @@ function toColumns(data: CreatePropertyInput | UpdatePropertyInput) {
     hasAnimalWarning: data.hasAnimalWarning,
     isNoSalt: data.isNoSalt,
     noSaltAlternative: data.noSaltAlternative,
+    snowPileRestrictions: data.snowPileRestrictions,
   }
 }
 
@@ -318,6 +319,7 @@ export async function submitPropertyForm(
     hasAnimalWarning: formData.get('hasAnimalWarning'),
     isNoSalt: formData.get('isNoSalt'),
     noSaltAlternative: formData.get('noSaltAlternative'),
+    snowPileRestrictions: formData.get('snowPileRestrictions'),
   }
 
   const result = isEdit ? await updateProperty(input) : await createProperty(input)

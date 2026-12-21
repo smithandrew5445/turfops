@@ -124,6 +124,8 @@ export type PropertyActivityThread = {
     isNoSalt: boolean
     /** What the crew MAY use instead, when `isNoSalt` is set (TURF-028 (a)). */
     noSaltAlternative: 'none' | 'sand_or_grit_ok' | 'pet_safe_deicer_ok' | 'customer_supplies_own'
+    /** Where snow may not be piled (TURF-037); null when unrestricted. */
+    snowPileRestrictions: string | null
     routeSortOrder: number
     isActive: boolean
     customerId: string
@@ -219,6 +221,7 @@ export async function getPropertyActivityThread(
       hasAnimalWarning: properties.hasAnimalWarning,
       isNoSalt: properties.isNoSalt,
       noSaltAlternative: properties.noSaltAlternative,
+      snowPileRestrictions: properties.snowPileRestrictions,
       routeSortOrder: properties.routeSortOrder,
       isActive: properties.isActive,
       customerId: properties.customerId,

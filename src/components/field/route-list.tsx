@@ -14,7 +14,7 @@
 // like two different things depending on which device the crew grabbed.
 
 import Link from 'next/link'
-import { AlertTriangle, Ban, Check, KeyRound, PawPrint, Snowflake } from 'lucide-react'
+import { AlertTriangle, Ban, Check, KeyRound, MountainSnow, PawPrint, Snowflake } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { FieldDivision, RouteStop } from './field-view-model'
 import { useVisitProgress, type VisitProgress } from './use-visit-progress'
@@ -45,6 +45,7 @@ const FLAG_ROW_META: Record<
   access_code: { Icon: KeyRound, label: 'access code needed' },
   animal_warning: { Icon: PawPrint, label: 'animal on site' },
   no_salt: { Icon: Snowflake, label: 'no salt' },
+  no_pile: { Icon: MountainSnow, label: 'snow pile restriction' },
 }
 
 function StopRow({

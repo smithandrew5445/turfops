@@ -579,6 +579,24 @@ export function PropertyForm({
         />
 
         {/*
+          WHERE SNOW MAY NOT BE PILED (TURF-037). No checkbox: writing something here IS the flag,
+          and a box beside a text field invites one without the other. Free text, because the
+          "where" is the content and a picker would lose "not against the neighbour's fence on the
+          west side". Like no-salt it never stops the crew working; it is on the route list so the
+          driver reads it on approach, which is when the pile is decided.
+        */}
+        <NoteField
+          id="property-snow-pile"
+          name="snowPileRestrictions"
+          label="Where not to pile snow"
+          hint="Leave blank if anywhere sensible is fine. Septic field, hydrant, garage door, a neighbour's sightline, turf that would die — and driveway markers or irrigation heads near the plow line. Shown on snow visits only."
+          rows={3}
+          defaultValue={property?.snowPileRestrictions ?? ''}
+          isInvalid={fields.snowPileRestrictions !== undefined}
+        />
+        <FieldError id="property-snow-pile-error" message={fields.snowPileRestrictions} />
+
+        {/*
           CREW NOTES, WITH ROOM. Eight rows and a monospace face: these notes are full of gate
           codes where a 1, a 7 and an l must be distinguishable, and the line structure is the
           format — the field screen renders each line separately at arm's length, so a note that

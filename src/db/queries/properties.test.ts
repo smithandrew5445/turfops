@@ -47,6 +47,7 @@ function property(
     hasAnimalWarning: false,
     isNoSalt: false,
     noSaltAlternative: 'none',
+    snowPileRestrictions: null,
     routeSortOrder: 3,
     isActive: true,
     customerId: 'cust-1',
@@ -399,6 +400,19 @@ describe('standing crew notes', () => {
     )
     const record = await getPropertyRecord('prop-1', OFFICE)
     expect(record!.crewNotes.some((n) => n.flag === 'no_salt')).toBe(true)
+  })
+
+  it('shows where not to pile snow on the office record, unscoped (TURF-037)', async () => {
+    // Same asymmetry as no-salt: the office plans the winter at agreement time, on a record that has
+    // no service type, so the restriction is always in view here even though the crew sees it on
+    // snow stops only.
+    getPropertyActivityThread.mockResolvedValue(
+      thread([], { snowPileRestrictions: 'Garage door on the north side' }),
+    )
+    const record = await getPropertyRecord('prop-1', OFFICE)
+    expect(record!.crewNotes.find((n) => n.flag === 'no_pile')?.body).toBe(
+      'Don’t pile snow: Garage door on the north side',
+    )
   })
 
   it('does not mention salt at all on a property without the flag', async () => {
