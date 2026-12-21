@@ -122,6 +122,21 @@ export const properties = pgTable(
     // on `customers`.
     noSaltAlternative: noSaltAlternative('no_salt_alternative').notNull().default('none'),
 
+    // WHERE SNOW MAY NOT BE PILED (TURF-037, domain-rules § 6.6): a septic field, a hydrant, a garage
+    // door, a neighbour's sightline, turf that will be dead in April. The highest-liability snow note
+    // in the trade, because unlike salt the damage is done by the FIRST push and cannot be undone.
+    //
+    // ONE NULLABLE TEXT COLUMN, NOT A BOOLEAN PLUS A NOTE. The flag IS the presence of text: a boolean
+    // beside a free-text note can disagree with it (set with nothing to say where, or a "where" with
+    // the flag off), and the "where" is the entire content — "not against the neighbour's fence on the
+    // west side" is not closeable to a picker. Driveway markers and irrigation heads near the plow
+    // line belong here too: the same push, the same failure, discovered in April.
+    //
+    // Like no-salt it DOES NOT GATE START (ADR-0016): the damage happens at the push, mid-visit, and
+    // the driver on a snow night may be a subcontractor the app cannot name. Its value is in being
+    // READ EARLY, on the route list, while the driver is still deciding where the pile goes.
+    snowPileRestrictions: text('snow_pile_restrictions'),
+
     // Manual route sequencing instead of a routing API — see CLAUDE.md § Cost rules.
     routeSortOrder: integer('route_sort_order').notNull().default(0),
 
@@ -183,6 +198,17 @@ export const properties = pgTable(
     check(
       'properties_no_salt_alternative_needs_flag',
       sql`${t.noSaltAlternative} = 'none' or ${t.isNoSalt}`,
+    ),
+
+    // Blank text would raise the flag with nothing to read. The form normalises blank to null; this
+    // makes that the database's rule rather than one caller's habit.
+    //
+    // A REGEX, NOT `btrim(...) <> ''`. One-argument `btrim` strips SPACES only, so "\n\t" passed
+    // it — caught by integration/schema.test.ts on the first run. `[^[:space:]]` asks for one
+    // character that is not whitespace of any kind.
+    check(
+      'properties_snow_pile_restrictions_not_blank',
+      sql`${t.snowPileRestrictions} is null or ${t.snowPileRestrictions} ~ '[^[:space:]]'`,
     ),
   ],
 )

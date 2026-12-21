@@ -99,6 +99,13 @@
       "when": 1796937981789,
       "tag": "0013_better_auth_oauth_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797883067774,
+      "tag": "0014_snow_pile_restrictions",
+      "breakpoints": true
     }
   ]
 }

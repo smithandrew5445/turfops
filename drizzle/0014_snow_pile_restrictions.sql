@@ -1,0 +1,2 @@
+ALTER TABLE "properties" ADD COLUMN "snow_pile_restrictions" text;--> statement-breakpoint
+ALTER TABLE "properties" ADD CONSTRAINT "properties_snow_pile_restrictions_not_blank" CHECK ("properties"."snow_pile_restrictions" is null or "properties"."snow_pile_restrictions" ~ '[^[:space:]]');

@@ -484,3 +484,35 @@ describe('cross-crew help: the constraints a mock cannot see (TURF-045)', () => 
     })
   })
 })
+
+describe('where snow may not be piled (TURF-037)', () => {
+  // The presence of text IS the flag, so blank text would raise an amber line with nothing to read.
+  // The form normalises blank to null; this proves the database refuses it from any other writer too.
+  async function insertProperty(tx: Sql, restrictions: string | null) {
+    const [customer] = await tx<{ id: string }[]>`
+      insert into customers (name) values ('Pile Test') returning id
+    `
+    return tx<{ snow_pile_restrictions: string | null }[]>`
+      insert into properties (customer_id, address_line1, city, state, postal_code, snow_pile_restrictions)
+      values (${customer!.id}, '9 Test Way', 'Testville', 'MN', '55000', ${restrictions})
+      returning snow_pile_restrictions
+    `
+  }
+
+  it('stores the restriction verbatim, and null as "no restriction"', async () => {
+    await inRolledBackTransaction(sql, async (tx) => {
+      const [withText] = await insertProperty(tx, 'Septic field — east lawn\nHydrant at the curb')
+      expect(withText?.snow_pile_restrictions).toBe('Septic field — east lawn\nHydrant at the curb')
+      const [without] = await insertProperty(tx, null)
+      expect(without?.snow_pile_restrictions).toBeNull()
+    })
+  })
+
+  it('refuses whitespace-only text', async () => {
+    await inRolledBackTransaction(sql, async (tx) => {
+      await expectRejectedBy('properties_snow_pile_restrictions_not_blank', () =>
+        insertProperty(tx, ' \n\t '),
+      )
+    })
+  })
+})
