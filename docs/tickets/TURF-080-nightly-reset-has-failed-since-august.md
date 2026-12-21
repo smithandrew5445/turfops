@@ -1,7 +1,7 @@
 # TURF-080: the nightly demo reset has failed since about 2026-08-31
 
 Slice: demo integrity (follows TURF-036)
-Status: review — 2026-12-21
+Status: done — 2026-12-21
 Size: S
 
 ## Why
@@ -21,4 +21,4 @@ since then has probably failed, so visitor edits to the demo have not been undon
 - [x] Reproduced on a scratch database (a seeded photo moved onto the stale make-up visit): the reset
       failed with the production error before the fix and completes after it
 - [x] Unit tests for `seededPhotosOnMovedVisits`, including the real make-up photo
-- [ ] Deployed: one authorized reset run on production returns 200
+- [x] Deployed: the reset on production returned 200 twice in a row. The first run purged 26 stale visits and 73 status events

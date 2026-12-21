@@ -1,7 +1,7 @@
 # TURF-079: the nightly reset uploads no photo objects
 
 Slice: demo integrity (follows TURF-044, found by TURF-061's smoke check)
-Status: review — 2026-12-21
+Status: done — 2026-12-21
 Size: S
 
 ## Why
@@ -19,4 +19,4 @@ reseeds by hand.
 - [x] A failed upload makes the route return 500, with the counts in the body
 - [x] An unconfigured bucket is still a success, as it is for the seed
 - [x] Unit test: `src/app/api/cron/reset-demo/route.test.ts`, verified red on the old route
-- [ ] Deployed: one authorized reset run, then `npm run smoke:photos` passes against production
+- [x] Deployed: a reset run uploaded 14 photos and 2 info images, and `npm run smoke:photos` passes against production (200 image/jpeg)
