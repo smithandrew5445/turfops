@@ -1,7 +1,7 @@
 # TURF-072: a stale seed fails the e2e suite in a way that looks like a code regression
 
 Slice: tooling / test infrastructure
-Status: open — filed 2026-08-31 after it cost a wrong diagnosis.
+Status: done — 2026-12-21. Filed 2026-08-31 after it cost a wrong diagnosis.
 Size: XS. One test, or one line in an existing spec.
 
 ## What happened
@@ -49,3 +49,16 @@ fix because it hides the condition rather than naming it, and silently re-seedin
 debugging against deliberately-modified rows is the same class of surprise the `E2E_DATABASE_URL`
 opt-in was designed to avoid (see `playwright.config.ts`). A named failure that tells you the one
 command to run is better than a fix you did not ask for.
+
+## Resolution — 2026-12-21
+
+Built as `e2e/seed-freshness.setup.ts`, in the `setup` project rather than as a spec, so every
+signed-in project depends on it and a stale seed fails ONCE, by name, before any crew spec runs.
+
+It is stricter than the sketch above: rather than counting any visit dated today (which a one-off job
+booked by `visit-scheduling.spec.ts` could satisfy), it asks for the rows the seed would write today,
+by id AND date. Some seeded visits keep a fixed id across days, so id alone would match a stale row.
+
+Verified both ways against a local database: green on a fresh seed; with today's visits moved back two
+days it fails with "the seeded day is stale: none of the seed's 13 visits for 2026-12-21 are in the
+database. Run `npm run db:seed`."; green again after `npm run db:seed`.

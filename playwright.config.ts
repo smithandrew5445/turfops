@@ -70,7 +70,7 @@ export default defineConfig({
     // Signs in through the real form once per role and saves the session (e2e/auth.setup.ts).
     // A `dependencies` entry rather than a global-setup file so it appears in the report as a
     // named step: when the session is what broke, that is the line you want to read.
-    { name: 'setup', testMatch: /auth\.setup\.ts/ },
+    { name: 'setup', testMatch: /(auth|seed-freshness)\.setup\.ts/ },
 
     // `sign-in.spec.ts` is excluded from both authenticated projects: it must run signed OUT
     // (see the `signed-out` project below), and it is the one spec that deliberately trips the
