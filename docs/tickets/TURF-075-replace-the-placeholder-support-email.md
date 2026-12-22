@@ -1,7 +1,7 @@
 # TURF-075: Replace the placeholder support email
 
 Slice: cross-cutting — the public front door
-Status: todo
+Status: review — 2026-12-21
 Size: S
 
 ## Why
@@ -10,11 +10,13 @@ requests. A legal page whose contact address goes nowhere tells a reader that no
 answering, and a hiring manager who clicks it finds that out.
 
 ## Acceptance criteria
-- [ ] Owner chooses the address. It must be a personal or project address, never an employer one
-      (handoff § STANDING CONSTRAINTS 1), and it will be public and scraped
-- [ ] `brand.supportEmail` in `src/config/brand.ts` is the only place it changes (ADR-0004)
-- [ ] `brand.test.ts` rejects `example.com`, so the placeholder cannot ship again unnoticed
-- [ ] `/privacy` and `/terms` render the new address as a working `mailto:` link
+- [x] Owner chooses the address: `support@andrewsmithdev.com`, an alias on the owner's own domain
+      forwarded by ImprovMX, so the destination inbox can change without a code change
+- [x] `brand.supportEmail` in `src/config/brand.ts` is the only place it changes (ADR-0004)
+- [x] `brand.test.ts` rejects reserved example domains and personal-inbox domains
+- [x] `/privacy` and `/terms` render the new address as a `mailto:` link (unchanged markup)
+- [ ] Mail to the address arrives: ImprovMX domain added, MX and SPF records on andrewsmithdev.com,
+      and a test message received
 
 ## Notes
 Split out of TURF-074 on 2026-10-02. The owner chose to leave the placeholder in place until the

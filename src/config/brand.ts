@@ -4,7 +4,13 @@
 export const brand = {
   name: 'TurfOps', // placeholder — will change
   legalName: 'TurfOps',
-  supportEmail: 'support@example.com',
+  /**
+   * Public contact on /privacy and /terms (TURF-075). A forwarding alias on the owner's domain, not
+   * an inbox: ImprovMX forwards it, and where it lands is changed in ImprovMX's dashboard with no
+   * code change and no record of the destination in this repo or in public DNS. Not tied to the
+   * product name, so it survives the rename.
+   */
+  supportEmail: 'support@andrewsmithdev.com',
   /**
    * The number a crew radios when a write is permanently rejected (TURF-013).
    *
