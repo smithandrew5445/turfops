@@ -45,7 +45,8 @@ vi.mock('@/db/seed/photo-objects', () => ({
   objectStorageConfigured: () => storageConfigured.value,
 }))
 vi.mock('@/db/destructive/orphaned-objects', () => ({ sweepOrphanedObjects: sweep }))
-vi.mock('@/adapters/storage/s3', () => ({ createS3FileStore: () => ({}), s3ConfigFromEnv: () => ({}) }))
+vi.mock('@/adapters/storage/s3', () => ({ createS3FileStore: () => ({ kind: 's3' }), s3ConfigFromEnv: () => ({}) }))
+vi.mock('@/adapters/storage/retry', () => ({ withStorageRetry: (store: object) => ({ ...store, retrying: true }) }))
 vi.mock('@/db/seed/info-image-objects', () => ({ uploadSeededInfoImageObjects: uploadInfoImages }))
 
 const { POST } = await import('./route')
@@ -142,6 +143,16 @@ describe('POST /api/cron/reset-demo', () => {
     const input = sweep.mock.calls[0]?.[2] as { bucket: string; seededKeys: string[] }
     expect(input.bucket).toBe('turfops-demo-photos')
     expect(input.seededKeys).toEqual(expect.arrayContaining(photoRows.map((row) => row.storageKey)))
+  })
+
+  it('gives the uploads and the sweep the same retrying store', async () => {
+    storageConfigured.value = true
+    await POST(authorizedRequest())
+    const photoStore = (uploadPhotos.mock.calls[0]?.[2] as { fileStore: unknown }).fileStore
+    const imageStore = (uploadInfoImages.mock.calls[0]?.[2] as { fileStore: unknown }).fileStore
+    expect(photoStore).toEqual({ kind: 's3', retrying: true })
+    expect(imageStore).toBe(photoStore)
+    expect(sweep.mock.calls[0]?.[1]).toBe(photoStore)
   })
 
   it('does not sweep when storage is not configured', async () => {

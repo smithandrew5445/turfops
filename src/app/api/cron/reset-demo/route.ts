@@ -3,6 +3,7 @@ import { resetDemoDatabase } from '@/db/destructive/demo-reset'
 import { db } from '@/db/client'
 import { pruneExpiredSessions } from '@/db/maintenance/prune-sessions'
 import { pruneExpiredRateLimits } from '@/db/maintenance/prune-rate-limits'
+import { withStorageRetry } from '@/adapters/storage/retry'
 import { createS3FileStore, s3ConfigFromEnv } from '@/adapters/storage/s3'
 import { type OrphanSweepReport, sweepOrphanedObjects } from '@/db/destructive/orphaned-objects'
 import { photoRows } from '@/db/seed/data'
@@ -82,20 +83,25 @@ async function handle(request: Request): Promise<Response> {
 
   const report = await db.transaction(async (tx) => resetDemoDatabase(tx))
 
+  // One store for the uploads and the sweep, retrying a call that fails as unavailable. A single R2
+  // 500 on one HEAD failed a whole run on 2026-12-21. Undefined when storage is not configured, which
+  // the upload functions report as a supported state.
+  const fileStore = objectStorageConfigured() ? withStorageRetry(createS3FileStore(s3ConfigFromEnv())) : undefined
+
   const photoObjects = await uploadSeededPhotoObjects(db, photoRows.map((row) => ({
     id: row.id as string,
     storageKey: row.storageKey,
     caption: row.caption ?? null,
-  })))
+  })), { fileStore })
   const infoImageObjects = await uploadSeededInfoImageObjects(db, infoImageRows.map((row) => ({
     id: row.id as string,
     storageKey: row.storageKey,
     altText: row.altText,
-  })))
+  })), { fileStore })
 
   // After the uploads, so the seeded objects exist and their rows are the ones the sweep keeps.
-  const orphanedObjects: OrphanSweepReport = objectStorageConfigured()
-    ? await sweepOrphanedObjects(db, createS3FileStore(s3ConfigFromEnv()), {
+  const orphanedObjects: OrphanSweepReport = fileStore !== undefined
+    ? await sweepOrphanedObjects(db, fileStore, {
         bucket: process.env.S3_BUCKET,
         seededKeys: [...photoRows.map((row) => row.storageKey), ...infoImageRows.map((row) => row.storageKey)],
       })

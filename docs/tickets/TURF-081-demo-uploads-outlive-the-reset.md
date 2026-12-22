@@ -29,4 +29,6 @@ people the owner knows nothing about.
 
 The second run's response was a 500 because R2 returned HTTP 500 to one HEAD in the seeded-object
 upload step, not the sweep. The object was present. A single retry on a 5xx in the upload step would
-keep one vendor blip from failing a night's run; not done yet.
+keep one vendor blip from failing a night's run. Done the same day: the reset's uploads and sweep now
+share one store that retries an `unavailable` result up to twice, after 500ms and then 1s
+(`src/adapters/storage/retry.ts`).
