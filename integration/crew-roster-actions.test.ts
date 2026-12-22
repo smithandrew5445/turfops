@@ -18,7 +18,8 @@ vi.mock('@/db/client', () => ({
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }))
 
 const { setSessionProvider, resetSessionProvider } = await import('@/auth/session-provider')
-const { addCrewPerson, endCrewPerson, moveCrewPerson } = await import('@/actions/crew-people')
+const { addCrewPerson, confirmCrewRoster, endCrewPerson, moveCrewPerson, renameCrewPerson } =
+  await import('@/actions/crew-people')
 const { getCrewRoster } = await import('@/db/queries/crew-roster')
 
 const TODAY = '2026-08-21'
@@ -89,9 +90,12 @@ describe('who may use the roster', () => {
       await addCrewPerson({ ...luis(), firstName: 'Other' }, TODAY),
       await moveCrewPerson({ assignmentId: id, crewId: crewB, startsOn: '2026-08-01' }, TODAY),
       await endCrewPerson({ assignmentId: id, releasedOn: '2026-08-01' }, TODAY),
+      await renameCrewPerson({ assignmentId: id, firstName: 'Other', lastName: 'Name' }),
+      await confirmCrewRoster({ crewId: crewA }, TODAY),
     ]
-    expect(results.map((result) => result.ok)).toEqual([false, false, false])
-    expect(await rows()).toMatchObject([{ crew: 'Crew A', to: null }])
+    expect(results.map((result) => result.ok)).toEqual([false, false, false, false, false])
+    expect(await sql`select id from crews where roster_confirmed_on is not null`).toHaveLength(0)
+    expect(await rows()).toMatchObject([{ crew: 'Crew A', first_name: 'Test', to: null }])
     expect(await getCrewRoster({ role: 'crew' }, TODAY)).toBeNull()
   })
 })
@@ -176,5 +180,64 @@ describe('ending someone’s time', () => {
       error: { code: 'ASSIGNMENT_NOT_FOUND' },
     })
     expect(await rows()).toMatchObject([{ to: '2026-08-14' }])
+  })
+})
+
+describe('avoiding and fixing typos', () => {
+  it('stops a near miss, and adds it once told it is a different person', async () => {
+    await addOne()
+    const nearMiss = { ...luis(), firstName: 'Tesst' }
+    expect(await addCrewPerson(nearMiss, TODAY)).toMatchObject({
+      ok: false,
+      error: { code: 'SIMILAR_NAME', message: expect.stringContaining('Test Person') },
+    })
+    expect(await rows()).toHaveLength(1)
+    expect((await addCrewPerson({ ...nearMiss, isDifferentPerson: 'on' }, TODAY)).ok).toBe(true)
+  })
+
+  it('brings somebody back under the name on record, ignoring any typed name', async () => {
+    const id = await addOne()
+    await endCrewPerson({ assignmentId: id, releasedOn: '2026-07-01' }, TODAY)
+    const back = { ...luis(), returningId: id, firstName: 'Tesst', crewId: crewB, assignedOn: '2026-08-01' }
+    expect(await addCrewPerson(back, TODAY)).toMatchObject({ data: { personName: 'Test Person' } })
+    expect(await rows()).toMatchObject([{ first_name: 'Test' }, { first_name: 'Test', crew: 'Crew B' }])
+  })
+
+  it('corrects every row the person has', async () => {
+    const id = await addOne()
+    await moveCrewPerson({ assignmentId: id, crewId: crewB, startsOn: '2026-08-10' }, TODAY)
+    await renameCrewPerson({ assignmentId: id, firstName: 'Tess', lastName: 'Person' })
+    expect((await rows()).map((row) => row.first_name)).toEqual(['Tess', 'Tess'])
+  })
+
+  it('joins a misspelled past entry to the right person', async () => {
+    const id = await addOne()
+    await endCrewPerson({ assignmentId: id, releasedOn: '2026-07-01' }, TODAY)
+    await addCrewPerson(
+      { ...luis(), firstName: 'Tess', assignedOn: '2026-07-02', isDifferentPerson: 'on' },
+      TODAY,
+    )
+    const result = await renameCrewPerson({ assignmentId: id, firstName: 'Tess', lastName: 'Person' })
+    expect(result.ok).toBe(true)
+    expect((await rows()).map((row) => row.first_name)).toEqual(['Tess', 'Tess'])
+  })
+
+  it('will not join two people who were on one crew at the same time', async () => {
+    const id = await addOne()
+    await addCrewPerson({ ...luis(), firstName: 'Tess', isDifferentPerson: 'on' }, TODAY)
+    const result = await renameCrewPerson({ assignmentId: id, firstName: 'Tess', lastName: 'Person' })
+    expect(result).toMatchObject({ ok: false, error: { code: 'NAME_TAKEN' } })
+    expect((await rows()).map((row) => row.first_name).sort()).toEqual(['Tess', 'Test'])
+  })
+})
+
+describe('confirming a roster', () => {
+  it('records today on that crew only', async () => {
+    await addOne()
+    expect((await getCrewRoster({ role: 'office' }, TODAY))?.crews[0]?.isStale).toBe(true)
+    expect(await confirmCrewRoster({ crewId: crewA }, TODAY)).toEqual({ ok: true, data: { crewName: 'Crew A' } })
+    expect((await getCrewRoster({ role: 'office' }, TODAY))?.crews[0]?.isStale).toBe(false)
+    const others = await sql`select id from crews where id = ${crewB} and roster_confirmed_on is null`
+    expect(others).toHaveLength(1)
   })
 })

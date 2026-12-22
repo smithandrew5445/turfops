@@ -25,10 +25,10 @@ on a snow night). It is unblocked and its design rulings are already in the tick
 ticket's rulings and traps, then plan it before writing code. It is the foundation for TURF-038.
 
 **In progress on the local branch `turf-069-crew-membership`, not pushed or deployed.** Steps 1 to 3 of
-the ticket's build order are done: the reset can empty a table, the roster table exists (migration 0015),
+the ticket's build order are done: the reset can empty a table, the roster table exists (migrations 0015 and 0016),
 and the office roster screen is at `/crews`. Next is step 4, who was on which truck on a date.
 
-- Production does not have migration 0015. Apply it when this ships.
+- Production does not have migrations 0015 and 0016. Apply them when this ships.
 - `e2e/crew-size.spec.ts:171` is flaky, and was before this branch (4 of 8 runs failed on `ae7548b`): it
   waits for "Saved on this device", which can disappear before the check sees it. Not fixed yet.
 

@@ -27,7 +27,12 @@ export async function getCrewRoster(
 
   const [crewRows, personRows] = await Promise.all([
     db
-      .select({ id: crews.id, name: crews.name, isActive: crews.isActive })
+      .select({
+        id: crews.id,
+        name: crews.name,
+        isActive: crews.isActive,
+        confirmedOn: crews.rosterConfirmedOn,
+      })
       .from(crews)
       .orderBy(asc(crews.sortOrder), asc(crews.name)),
     db

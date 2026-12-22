@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest'
 
 import {
   buildCrewRoster,
+  findSimilarName,
   STALE_AFTER_DAYS,
   type RosterRow,
 } from './crews-roster-view-model'
 
 const TODAY = '2026-08-21'
-const CREW_A = { id: 'a', name: 'Crew A', isActive: true }
-const CREW_B = { id: 'b', name: 'Crew B', isActive: true }
+const CREW_A = { id: 'a', name: 'Crew A', isActive: true, confirmedOn: null }
+const CREW_B = { id: 'b', name: 'Crew B', isActive: true, confirmedOn: null }
 
 let nextId = 0
 function person(overrides: Partial<RosterRow> = {}): RosterRow {
@@ -76,5 +77,57 @@ describe('buildCrewRoster', () => {
     const retired = { ...CREW_A, isActive: false }
     expect(buildCrewRoster([retired], [person()], TODAY).crews).toHaveLength(1)
     expect(buildCrewRoster([retired], [], TODAY).crews).toHaveLength(0)
+  })
+})
+
+describe('confirming a roster', () => {
+  const confirmed = (confirmedOn: string) =>
+    buildCrewRoster([{ ...CREW_A, confirmedOn }], [person({ assignedOn: '2026-01-05' })], TODAY)
+      .crews[0]!
+
+  it('stops the question for a season, and keeps the date of the last change', () => {
+    expect(confirmed('2026-08-01')).toMatchObject({
+      asOf: '2026-01-05',
+      confirmedOn: '2026-08-01',
+      isStale: false,
+    })
+    expect(confirmed('2026-04-22').isStale).toBe(true)
+  })
+
+  it('ignores a confirmation older than the last change', () => {
+    expect(confirmed('2026-01-04').confirmedOn).toBeNull()
+  })
+})
+
+describe('people offered again', () => {
+  it('lists each past person once, from their latest time, and nobody on a crew now', () => {
+    const { returning } = buildCrewRoster(
+      [CREW_A],
+      [
+        person({ firstName: 'Back', assignedOn: '2025-04-01', releasedOn: '2025-10-30' }),
+        person({
+          firstName: 'BACK',
+          assignedOn: '2026-04-01',
+          releasedOn: '2026-07-01',
+          employmentType: 'seasonal',
+        }),
+        person({ firstName: 'Here', assignedOn: '2025-04-01', releasedOn: '2025-10-30' }),
+        person({ firstName: 'Here' }),
+      ],
+      TODAY,
+    )
+    expect(returning).toMatchObject([{ name: 'BACK Person', employmentType: 'seasonal' }])
+  })
+})
+
+describe('findSimilarName', () => {
+  const known = ['Rosa Ibáñez', 'Al Lee']
+
+  it.each(['Rosa Ibanez', 'Rosa Ibáñes', 'Roas Ibáñez', 'Al Leed'])('catches %s', (name) => {
+    expect(findSimilarName(name, known)).not.toBeNull()
+  })
+
+  it.each(['rosa ibáñez', 'Rosa Marsh', 'Al Bee Lee', 'Cy Lee'])('lets %s through', (name) => {
+    expect(findSimilarName(name, known)).toBeNull()
   })
 })

@@ -20,6 +20,9 @@ export const EMPLOYMENT_TYPE_LABELS: Readonly<Record<EmploymentType, string>> = 
 /** About one season. Past this, an unchanged roster gets a plain question beside it. */
 export const STALE_AFTER_DAYS = 120
 
+/** The add form shows its "different person" box when the action fails with this. */
+export const SIMILAR_NAME_CODE = 'SIMILAR_NAME'
+
 export type RosterRow = {
   id: string
   crewId: string
@@ -30,19 +33,32 @@ export type RosterRow = {
   releasedOn: string | null
 }
 
-export type RosterCrewRow = { id: string; name: string; isActive: boolean }
+export type RosterCrewRow = {
+  id: string
+  name: string
+  isActive: boolean
+  /** The last day the owner said "still right". */
+  confirmedOn: string | null
+}
 
-export type RosterCrew = RosterCrewRow & {
+/** Somebody who has been on a crew and is not on one now, offered so their name is not retyped.
+ *  `id` is their latest assignment. */
+export type ReturningPerson = { id: string; name: string; employmentType: EmploymentType }
+
+export type RosterCrew = Omit<RosterCrewRow, 'confirmedOn'> & {
   /** On the crew today, or due to start. */
   people: readonly RosterRow[]
   /** The last day this crew's roster changed. Null when nothing has taken effect yet. */
   asOf: string | null
+  /** Set only when the owner confirmed the roster after its last change. */
+  confirmedOn: string | null
   isStale: boolean
 }
 
 export type CrewRoster = {
   crews: readonly RosterCrew[]
   past: readonly (RosterRow & { crewName: string })[]
+  returning: readonly ReturningPerson[]
   today: string
 }
 
@@ -57,13 +73,21 @@ export function buildCrewRoster(
     const own = rows.filter((row) => row.crewId === crew.id)
     const people = own.filter((row) => !hasEnded(row)).sort(byName)
     const asOf = lastChange(own, today)
+    const confirmedOn =
+      asOf !== null && crew.confirmedOn !== null && crew.confirmedOn > asOf
+        ? crew.confirmedOn
+        : null
+    const checkedOn = confirmedOn ?? asOf
     return {
       ...crew,
       people,
       asOf,
+      confirmedOn,
       // Asked only of a roster that claims somebody: an empty crew is not a stale claim.
       isStale:
-        people.length > 0 && asOf !== null && inclusiveDays(asOf, today) - 1 > STALE_AFTER_DAYS,
+        people.length > 0 &&
+        checkedOn !== null &&
+        inclusiveDays(checkedOn, today) - 1 > STALE_AFTER_DAYS,
     }
   })
 
@@ -77,6 +101,7 @@ export function buildCrewRoster(
     // A retired crew appears only while someone is still recorded on it, so they can be moved off.
     crews: cards.filter((crew) => crew.isActive || crew.people.length > 0),
     past,
+    returning: returningPeople(rows, past),
     today,
   }
 }
@@ -94,4 +119,58 @@ function lastChange(rows: readonly RosterRow[], today: string): string | null {
     .flatMap((row) => [row.assignedOn, row.releasedOn])
     .filter((date): date is string => date !== null && date <= today)
   return dates.sort().at(-1) ?? null
+}
+
+export const personKey = (person: { firstName: string; lastName: string }) =>
+  `${person.firstName} ${person.lastName}`.toLowerCase()
+
+/** `past` is newest first, so the first row seen for a name is their latest. */
+function returningPeople(
+  rows: readonly RosterRow[],
+  past: readonly RosterRow[],
+): readonly ReturningPerson[] {
+  const pastIds = new Set(past.map((row) => row.id))
+  const onCrew = new Set(rows.filter((row) => !pastIds.has(row.id)).map(personKey))
+  const latest = new Map<string, RosterRow>()
+  for (const row of past) {
+    const key = personKey(row)
+    if (!onCrew.has(key) && !latest.has(key)) latest.set(key, row)
+  }
+  return [...latest.values()].sort(byName).map((row) => ({
+    id: row.id,
+    name: `${row.firstName} ${row.lastName}`,
+    employmentType: row.employmentType,
+  }))
+}
+
+/**
+ * A known name that `name` looks like a misspelling of, or null. A name already known, in any case, is
+ * not a misspelling. Accents are ignored, so "Ordonez" finds "Ordoñez".
+ */
+export function findSimilarName(name: string, known: readonly string[]): string | null {
+  if (known.some((other) => other.toLowerCase() === name.toLowerCase())) return null
+  const plain = withoutAccents(name)
+  // Short names sit close together by chance, so they get less slack.
+  const slack = plain.length < 8 ? 1 : 2
+  return known.find((other) => editDistance(plain, withoutAccents(other)) <= slack) ?? null
+}
+
+function withoutAccents(name: string): string {
+  return name.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+}
+
+function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index)
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i]
+    for (let j = 1; j <= b.length; j += 1) {
+      current[j] = Math.min(
+        (previous[j] ?? 0) + 1,
+        (current[j - 1] ?? 0) + 1,
+        (previous[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1),
+      )
+    }
+    previous = current
+  }
+  return previous[b.length] ?? 0
 }

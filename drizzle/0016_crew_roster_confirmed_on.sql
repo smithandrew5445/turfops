@@ -1,0 +1,1 @@
+ALTER TABLE "crews" ADD COLUMN "roster_confirmed_on" date;

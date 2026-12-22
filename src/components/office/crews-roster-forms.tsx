@@ -4,26 +4,38 @@
 // useFormStatus disables the button while a submit is in flight. Without JavaScript the forms still
 // post. The Server Actions are the authority on every rule here.
 
-import { useActionState } from 'react'
+import { useActionState, useState } from 'react'
 import { useFormStatus } from 'react-dom'
 
 import {
   submitAddCrewPersonForm,
+  submitConfirmCrewRosterForm,
   submitEndCrewPersonForm,
   submitMoveCrewPersonForm,
+  submitRenameCrewPersonForm,
   type RosterFormState,
 } from '@/actions/crew-people'
 import { Button } from '@/components/ui/button'
 import { TextField } from '@/components/ui/field'
 import { cn } from '@/lib/utils'
-import { EMPLOYMENT_TYPE_LABELS, EMPLOYMENT_TYPES } from './crews-roster-view-model'
+import {
+  EMPLOYMENT_TYPE_LABELS,
+  EMPLOYMENT_TYPES,
+  SIMILAR_NAME_CODE,
+  type ReturningPerson,
+} from './crews-roster-view-model'
 import type { CrewOption } from './visit-form-view-model'
 
 const EMPTY: RosterFormState = {}
 
 function errorsFrom(state: RosterFormState) {
   const error = state.result && !state.result.ok ? state.result.error : undefined
-  return { message: error?.message, fields: error?.fields ?? {}, values: state.values ?? {} }
+  return {
+    code: error?.code,
+    message: error?.message,
+    fields: error?.fields ?? {},
+    values: state.values ?? {},
+  }
 }
 
 /** Always in the DOM, because a live region inserted along with its text is often not announced. */
@@ -39,11 +51,21 @@ function ErrorRegion({ id, message }: { id: string; message?: string }) {
   )
 }
 
-function SubmitButton({ label, variant }: { label: string; variant: 'accent' | 'outline' }) {
+function SubmitButton({
+  label,
+  describes,
+  variant,
+}: {
+  label: string
+  /** What the button is about, for a screen reader when several on the page read the same. */
+  describes?: string
+  variant: 'accent' | 'outline'
+}) {
   const { pending } = useFormStatus()
   return (
     <Button type="submit" variant={variant} size="lg" disabled={pending}>
       {pending ? 'Saving…' : label}
+      {describes === undefined ? null : <span className="sr-only">: {describes}</span>}
     </Button>
   )
 }
@@ -77,6 +99,8 @@ function SelectField({
   placeholder,
   options,
   defaultValue = '',
+  isRequired = true,
+  onChange,
   error,
 }: {
   id: string
@@ -85,6 +109,8 @@ function SelectField({
   placeholder: string
   options: readonly { value: string; label: string }[]
   defaultValue?: string
+  isRequired?: boolean
+  onChange?: (value: string) => void
   error?: string
 }) {
   const errorId = `${id}-error`
@@ -99,8 +125,9 @@ function SelectField({
         key={defaultValue}
         id={id}
         name={name}
-        required
+        required={isRequired}
         defaultValue={defaultValue}
+        onChange={onChange && ((event) => onChange(event.target.value))}
         aria-invalid={error !== undefined || undefined}
         aria-describedby={error === undefined ? undefined : errorId}
         className={cn(
@@ -127,32 +154,84 @@ function SelectField({
 const crewChoices = (crews: readonly CrewOption[]) =>
   crews.map((crew) => ({ value: crew.id, label: crew.name }))
 
-export function AddPersonForm({ crews }: { crews: readonly CrewOption[] }) {
+export function AddPersonForm({
+  crews,
+  returning,
+}: {
+  crews: readonly CrewOption[]
+  returning: readonly ReturningPerson[]
+}) {
   const [state, formAction] = useActionState(submitAddCrewPersonForm, EMPTY)
-  const { message, fields, values } = errorsFrom(state)
+  const { message } = errorsFrom(state)
 
   return (
     <form action={formAction} noValidate className="max-w-2xl space-y-4">
       <ErrorRegion id="add-person-error" message={message} />
+      {/* Keyed by attempt so the fields, and the choice of who, restart from what was submitted. */}
+      <AddPersonFields key={state.attempt ?? 0} state={state} crews={crews} returning={returning} />
+      <div className="flex flex-wrap items-center gap-3">
+        <SubmitButton label="Add to crew" variant="accent" />
+        <p role="status" className="text-sm text-ink-muted">
+          {state.result?.ok
+            ? `Added ${state.result.data.personName} to ${state.result.data.crewName}.`
+            : ''}
+        </p>
+      </div>
+    </form>
+  )
+}
+
+function AddPersonFields({
+  state,
+  crews,
+  returning,
+}: {
+  state: RosterFormState
+  crews: readonly CrewOption[]
+  returning: readonly ReturningPerson[]
+}) {
+  const { code, fields, values } = errorsFrom(state)
+  const [returningId, setReturningId] = useState(values.returningId ?? '')
+  const chosen = returning.find((person) => person.id === returningId)
+
+  return (
+    <>
+      {returning.length === 0 ? null : (
+        <SelectField
+          id="add-person-who"
+          name="returningId"
+          label="Who"
+          placeholder="Somebody new"
+          isRequired={false}
+          options={returning.map((person) => ({ value: person.id, label: person.name }))}
+          defaultValue={values.returningId}
+          onChange={setReturningId}
+          error={fields.returningId}
+        />
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
-        <InputField
-          id="add-person-first"
-          name="firstName"
-          label="First name"
-          autoComplete="off"
-          maxLength={80}
-          defaultValue={values.firstName}
-          error={fields.firstName}
-        />
-        <InputField
-          id="add-person-last"
-          name="lastName"
-          label="Last name"
-          autoComplete="off"
-          maxLength={80}
-          defaultValue={values.lastName}
-          error={fields.lastName}
-        />
+        {chosen === undefined ? (
+          <>
+            <InputField
+              id="add-person-first"
+              name="firstName"
+              label="First name"
+              autoComplete="off"
+              maxLength={80}
+              defaultValue={values.firstName}
+              error={fields.firstName}
+            />
+            <InputField
+              id="add-person-last"
+              name="lastName"
+              label="Last name"
+              autoComplete="off"
+              maxLength={80}
+              defaultValue={values.lastName}
+              error={fields.lastName}
+            />
+          </>
+        ) : null}
         <SelectField
           id="add-person-type"
           name="employmentType"
@@ -162,7 +241,7 @@ export function AddPersonForm({ crews }: { crews: readonly CrewOption[] }) {
             value: type,
             label: EMPLOYMENT_TYPE_LABELS[type],
           }))}
-          defaultValue={values.employmentType}
+          defaultValue={values.employmentType ?? chosen?.employmentType}
           error={fields.employmentType}
         />
         <SelectField
@@ -185,14 +264,66 @@ export function AddPersonForm({ crews }: { crews: readonly CrewOption[] }) {
         defaultValue={values.assignedOn}
         error={fields.assignedOn}
       />
-      <div className="flex flex-wrap items-center gap-3">
-        <SubmitButton label="Add to crew" variant="accent" />
-        <p role="status" className="text-sm text-ink-muted">
-          {state.result?.ok
-            ? `Added ${state.result.data.personName} to ${state.result.data.crewName}.`
-            : ''}
-        </p>
-      </div>
+      {code === SIMILAR_NAME_CODE ? (
+        <label className="flex min-h-touch items-center gap-3 text-base text-ink">
+          <input type="checkbox" name="isDifferentPerson" className="size-6" />
+          This is a different person
+        </label>
+      ) : null}
+    </>
+  )
+}
+
+/** Corrects the spelling everywhere this person appears. */
+export function FixNameForm({
+  assignmentId,
+  firstName,
+  lastName,
+}: {
+  assignmentId: string
+  firstName: string
+  lastName: string
+}) {
+  const [state, formAction] = useActionState(submitRenameCrewPersonForm, EMPTY)
+  const { message, fields, values } = errorsFrom(state)
+  const id = `name-${assignmentId}`
+
+  return (
+    <form action={formAction} noValidate className="space-y-3">
+      <h3 className="font-display text-base font-bold text-ink">Fix the name</h3>
+      <p className="text-sm text-ink-muted">
+        Corrects it everywhere they appear, including the past list.
+      </p>
+      <ErrorRegion id={`${id}-error`} message={message} />
+      <input type="hidden" name="assignmentId" value={assignmentId} />
+      <InputField
+        id={`${id}-first`}
+        name="firstName"
+        label="Correct first name"
+        autoComplete="off"
+        maxLength={80}
+        defaultValue={values.firstName ?? firstName}
+        error={fields.firstName}
+      />
+      <InputField
+        id={`${id}-last`}
+        name="lastName"
+        label="Correct last name"
+        autoComplete="off"
+        maxLength={80}
+        defaultValue={values.lastName ?? lastName}
+        error={fields.lastName}
+      />
+      <SubmitButton label="Save the name" variant="outline" />
+    </form>
+  )
+}
+
+export function ConfirmRosterForm({ crewId, crewName }: { crewId: string; crewName: string }) {
+  return (
+    <form action={submitConfirmCrewRosterForm} className="mt-2">
+      <input type="hidden" name="crewId" value={crewId} />
+      <SubmitButton label="Yes, still right" describes={crewName} variant="outline" />
     </form>
   )
 }

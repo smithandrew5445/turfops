@@ -228,7 +228,9 @@ numbers (permitted by the baseline, but no feature needs one yet).
 
 1. [x] `PURGE_ALL` in the reset
 2. [x] `crew_person_assignments` (migration 0015)
-3. [x] Office roster screen at `/crews`, with the "as of" date
+3. [x] Office roster screen at `/crews`, with the "as of" date. Typos: people from before are
+   offered by name, a near miss is stopped, and a name can be corrected everywhere it appears. "Yes,
+   still right" clears the season-old question (migration 0016, `crews.roster_confirmed_on`)
 4. [ ] Who was on which truck on a date
 5. [ ] Half B on the visit. The seed's visit rows must set the new column to null explicitly, because
    the reset only restores columns those rows mention

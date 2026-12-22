@@ -1,6 +1,6 @@
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/panel'
 import { formatDate, parseCalendarDate } from '@/lib/datetime'
-import { EndPersonForm, MovePersonForm } from './crews-roster-forms'
+import { ConfirmRosterForm, EndPersonForm, FixNameForm, MovePersonForm } from './crews-roster-forms'
 import {
   EMPLOYMENT_TYPE_LABELS,
   type CrewRoster,
@@ -32,12 +32,19 @@ export function CrewRosterCard({
       <PanelHeader title={crew.isActive ? crew.name : `${crew.name} (retired)`} titleId={titleId} />
       <PanelBody>
         {crew.asOf === null ? null : (
-          <p className="text-sm text-ink-muted">As of {day(crew.asOf)}</p>
+          <p className="text-sm text-ink-muted">
+            As of {day(crew.asOf)}
+            {crew.confirmedOn === null ? null : ` · checked ${day(crew.confirmedOn)}`}
+          </p>
         )}
         {crew.isStale && crew.asOf !== null ? (
-          <p className="mt-1 text-sm font-medium text-ink">
-            Nothing has changed here since {day(crew.asOf)}. Still right?
-          </p>
+          <div className="mt-2 rounded-sm border border-hairline px-3 py-3">
+            <p className="text-sm font-medium text-ink">
+              Nothing has changed here since {day(crew.asOf)}. Are these still the right people? If
+              not, update them below.
+            </p>
+            <ConfirmRosterForm crewId={crew.id} crewName={crew.name} />
+          </div>
         ) : null}
 
         {crew.people.length === 0 ? (
@@ -52,28 +59,54 @@ export function CrewRosterCard({
                 <p className="text-sm text-ink-muted">
                   {EMPLOYMENT_TYPE_LABELS[person.employmentType]} · {datesOf(person, today)}
                 </p>
-                {person.releasedOn === null ? (
-                  <details className="mt-1">
-                    <summary className="flex min-h-touch cursor-pointer items-center text-sm font-semibold text-ink underline decoration-hairline-strong underline-offset-2">
-                      Move or end
-                      <span className="sr-only">
-                        : {person.firstName} {person.lastName}
-                      </span>
-                    </summary>
-                    <div className="mt-2 space-y-6 rounded-sm border border-hairline px-3 py-3">
+                <PersonActions label="Change" person={person}>
+                  {person.releasedOn === null ? (
+                    <>
                       {otherCrews.length === 0 ? null : (
                         <MovePersonForm assignmentId={person.id} crews={otherCrews} />
                       )}
                       <EndPersonForm assignmentId={person.id} />
-                    </div>
-                  </details>
-                ) : null}
+                    </>
+                  ) : null}
+                </PersonActions>
               </li>
             ))}
           </ul>
         )}
       </PanelBody>
     </Panel>
+  )
+}
+
+/** Everything that can be done to one person, folded away. Fixing the name is always offered. */
+function PersonActions({
+  label,
+  person,
+  children,
+}: {
+  label: string
+  person: RosterRow
+  children?: React.ReactNode
+}) {
+  return (
+    <details className="mt-1">
+      <summary className="flex min-h-touch cursor-pointer items-center text-sm font-semibold text-ink underline decoration-hairline-strong underline-offset-2">
+        {label}
+        <span className="sr-only">
+          : {person.firstName} {person.lastName}
+        </span>
+      </summary>
+      <div className="mt-2 max-w-xl space-y-6 rounded-sm border border-hairline px-3 py-3">
+        {children}
+        {/* Keyed by the name, so after a fix the form starts from the corrected one. */}
+        <FixNameForm
+          key={`${person.firstName} ${person.lastName}`}
+          assignmentId={person.id}
+          firstName={person.firstName}
+          lastName={person.lastName}
+        />
+      </div>
+    </details>
   )
 }
 
@@ -99,6 +132,7 @@ export function PastRoster({ past }: { past: CrewRoster['past'] }) {
               </span>{' '}
               · {person.crewName} · {EMPLOYMENT_TYPE_LABELS[person.employmentType]} ·{' '}
               {day(person.assignedOn)} to {day(person.releasedOn ?? person.assignedOn)}
+              <PersonActions label="Fix the name" person={person} />
             </li>
           ))}
         </ul>

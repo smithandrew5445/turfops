@@ -90,7 +90,7 @@ export default async function CrewsPage() {
         >
           Add someone to a crew
         </h2>
-        <AddPersonForm crews={activeCrews} />
+        <AddPersonForm crews={activeCrews} returning={roster.returning} />
       </section>
     </>
   )

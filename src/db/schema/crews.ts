@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import {
   boolean,
   check,
+  date,
   index,
   integer,
   pgTable,
@@ -112,6 +113,10 @@ export const crews = pgTable(
      * A stored per-row value satisfies that test by construction — it cannot depend on the set.
      */
     colorTone: text('color_tone').notNull(),
+
+    // The last day the owner said this crew's roster was still right without changing it (TURF-069).
+    // It answers the "nothing has changed here since…" question, which nothing else could clear.
+    rosterConfirmedOn: date('roster_confirmed_on'),
 
     // There is deliberately NO `crew_size` HERE. TURF-020 defines `labor_hours` as
     // `(departure − arrival) × crew size` and requires the number to be AUDITABLE against the

@@ -9,13 +9,16 @@ import { E2E_PREFIX } from './test-prefix'
 // (see the hook note in test-prefix.ts).
 
 const FIRST = `${E2E_PREFIX}TURF069`
+const MISSPELLED = `${E2E_PREFIX}TURF06`
 
 async function removeTestPeople(): Promise<void> {
   const url = process.env.DATABASE_URL
   if (!url) throw new Error('DATABASE_URL is not set; this spec performs real writes.')
   const sql = postgres(url, { max: 1, onnotice: () => {} })
   try {
-    await sql`delete from crew_person_assignments where first_name = ${FIRST}`
+    await sql`delete from crew_person_assignments where first_name in (${FIRST}, ${MISSPELLED})`
+    // The spec presses "Yes, still right". Nothing seeded sets this column.
+    await sql`update crews set roster_confirmed_on = null where name = 'Crew A'`
   } finally {
     await sql.end()
   }
@@ -41,23 +44,23 @@ test.describe('the office crew roster', () => {
     await expect(page.getByRole('heading', { name: 'Crews', level: 1 })).toBeVisible()
 
     // A failed submit keeps what was typed, including the dropdowns.
-    await page.getByLabel('First name').fill(FIRST)
+    await page.getByLabel('First name', { exact: true }).fill(FIRST)
     await page.getByLabel('How they work for you').selectOption('seasonal')
     await page.getByLabel('Crew', { exact: true }).selectOption({ label: 'Crew A' })
     await page.getByLabel('First day on this crew').fill('2026-01-05')
     await page.getByRole('button', { name: 'Add to crew' }).click()
     await expect(page.getByText('Last name is required.')).toBeVisible()
-    await expect(page.getByLabel('First name')).toHaveValue(FIRST)
+    await expect(page.getByLabel('First name', { exact: true })).toHaveValue(FIRST)
     await expect(page.getByLabel('How they work for you')).toHaveValue('seasonal')
 
-    await page.getByLabel('Last name').fill('Rider')
+    await page.getByLabel('Last name', { exact: true }).fill('Rider')
     await page.getByRole('button', { name: 'Add to crew' }).click()
     await expect(page.getByText(`Added ${person} to Crew A.`)).toBeVisible()
     await expect(card('Crew A')).toContainText(person)
     await expect(card('Crew A')).toContainText('Seasonal · since Jan 5, 2026')
     await expect(card('Crew A')).toContainText(/As of \w+ \d+, \d{4}/)
 
-    await card('Crew A').getByText(`Move or end: ${person}`).click()
+    await card('Crew A').getByText(`Change: ${person}`).click()
     await card('Crew A').getByLabel('New crew').selectOption({ label: 'Crew B' })
     await card('Crew A').getByLabel('First day there').fill('2026-02-02')
     await card('Crew A').getByRole('button', { name: 'Move them' }).click()
@@ -65,11 +68,52 @@ test.describe('the office crew roster', () => {
     await expect(card('Crew A')).not.toContainText(person)
     await expect(card('Past')).toContainText('Jan 5, 2026 to Feb 1, 2026')
 
-    await card('Crew B').getByText(`Move or end: ${person}`).click()
+    await card('Crew B').getByText(`Change: ${person}`).click()
     await card('Crew B').getByLabel('Last day').fill('2026-03-06')
     await card('Crew B').getByRole('button', { name: 'End their time on this crew' }).click()
     await expect(card('Past')).toContainText('Feb 2, 2026 to Mar 6, 2026')
     await expect(card('Crew B')).not.toContainText(person)
+  })
+
+  test('offers people from before, catches a near miss, and fixes a name', async ({ page }) => {
+    const person = `${FIRST} Rider`
+    const card = (crew: string) => page.getByRole('region', { name: crew, exact: true })
+    await page.goto('/crews')
+
+    // The person from the test above is offered by name, with how they worked last time filled in.
+    await page.getByLabel('Who').selectOption({ label: person })
+    await expect(page.getByLabel('First name', { exact: true })).toHaveCount(0)
+    await expect(page.getByLabel('How they work for you')).toHaveValue('seasonal')
+    await page.getByLabel('Crew', { exact: true }).selectOption({ label: 'Crew A' })
+    await page.getByLabel('First day on this crew').fill('2026-04-06')
+    await page.getByRole('button', { name: 'Add to crew' }).click()
+    await expect(page.getByText(`Added ${person} to Crew A.`)).toBeVisible()
+
+    await page.getByLabel('First name', { exact: true }).fill(MISSPELLED)
+    await page.getByLabel('Last name', { exact: true }).fill('Rider')
+    await page.getByLabel('How they work for you').selectOption('employee')
+    await page.getByLabel('Crew', { exact: true }).selectOption({ label: 'Crew B' })
+    await page.getByLabel('First day on this crew').fill('2026-04-06')
+    await page.getByRole('button', { name: 'Add to crew' }).click()
+    await expect(page.locator('#add-person-error')).toContainText(`very close to ${person}`)
+    await page.getByLabel('This is a different person').check()
+    await page.getByRole('button', { name: 'Add to crew' }).click()
+    await expect(card('Crew B')).toContainText(`${MISSPELLED} Rider`)
+
+    await card('Crew B').getByText(`Change: ${MISSPELLED} Rider`).click()
+    await card('Crew B').getByLabel('Correct last name').fill('Walker')
+    await card('Crew B').getByRole('button', { name: 'Save the name' }).click()
+    await expect(card('Crew B')).toContainText(`${MISSPELLED} Walker`)
+  })
+
+  test('asks about an old roster until somebody says it is still right', async ({ page }) => {
+    const crewA = page.getByRole('region', { name: 'Crew A', exact: true })
+    await page.goto('/crews')
+    // Crew A's last change above was April 6, more than a season before the seeded day.
+    await expect(crewA).toContainText('Are these still the right people?')
+    await crewA.getByRole('button', { name: /Yes, still right/ }).click()
+    await expect(crewA).not.toContainText('Are these still the right people?')
+    await expect(crewA).toContainText(/checked \w+ \d+, \d{4}/)
   })
 })
 
