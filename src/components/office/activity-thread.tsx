@@ -222,6 +222,8 @@ function ActivityRow({
           </p>
         ) : null}
 
+        {entry.rosterNote ? <p className="mt-1 text-sm text-ink-muted">{entry.rosterNote}</p> : null}
+
         {entry.materials ? <MaterialsLine materials={entry.materials} /> : null}
 
         {entry.laborHoursLabel ? (

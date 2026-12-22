@@ -1,10 +1,11 @@
 import 'server-only'
 
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 
 import { db } from '@/db/client'
 import { customers } from '@/db/schema/customers'
 import { divisions } from '@/db/schema/divisions'
+import { crewPersonAssignments } from '@/db/schema/crew-people'
 import { crews } from '@/db/schema/crews'
 import { photos } from '@/db/schema/photos'
 import { properties } from '@/db/schema/properties'
@@ -98,6 +99,10 @@ export type PropertyActivityVisit = {
    */
   revenueMicros?: bigint | null
   materialsBilledMicros?: bigint | null
+  /** The headcount recorded at the stop, and how many people the roster had on that crew that day
+   *  (TURF-069). Both ABSENT for a role that may not see the roster. */
+  crewSize?: number | null
+  rosterSize?: number
 }
 
 export type PropertyActivityThread = {
@@ -182,6 +187,19 @@ const VISIT_MONEY_COLUMNS = {
   materialsBilledMicros: visits.materialsBilledMicros,
 } as const
 
+// Added only for a caller holding `roster:manage`. The day is the scheduled date, as in the /crews day
+// lookup, and both ends of an assignment count.
+const VISIT_ROSTER_COLUMNS = {
+  crewSize: visits.crewSize,
+  rosterSize: sql<number>`(
+    select count(*)::int from ${crewPersonAssignments}
+    where ${crewPersonAssignments.crewId} = ${visits.crewId}
+      and ${crewPersonAssignments.assignedOn} <= ${visits.scheduledDate}
+      and (${crewPersonAssignments.releasedOn} is null
+        or ${crewPersonAssignments.releasedOn} >= ${visits.scheduledDate})
+  )`,
+} as const
+
 /**
  * Load a property and its visit activity thread, newest visit first.
  *
@@ -253,9 +271,11 @@ export async function getPropertyActivityThread(
   // Hits visits_property_date_idx (property_id, deleted_at, scheduled_date desc) — the index
   // bedrock added for exactly this query. created_at breaks the tie so two visits on one date
   // (a doubled-up mow, a duplicate) have a stable order rather than a shuffling one.
-  const columns = canReadMoney
-    ? { ...VISIT_THREAD_COLUMNS, ...VISIT_MONEY_COLUMNS }
-    : VISIT_THREAD_COLUMNS
+  const columns = {
+    ...VISIT_THREAD_COLUMNS,
+    ...(canReadMoney ? VISIT_MONEY_COLUMNS : {}),
+    ...(can(viewer.role, 'roster:manage') ? VISIT_ROSTER_COLUMNS : {}),
+  }
 
   const visitRows = await db
     .select(columns)

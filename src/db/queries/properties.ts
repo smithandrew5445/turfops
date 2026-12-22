@@ -241,6 +241,18 @@ async function derivePhotos(
   )
 }
 
+/**
+ * A plain note when the recorded headcount and the roster disagree (TURF-069). Never an error: an extra
+ * hand or a day off is normal, and `crew_size` is the one that counts. An empty roster claims nothing, so
+ * it cannot disagree.
+ */
+function deriveRosterNote(visit: PropertyActivityVisit): string | null {
+  const { crewSize, rosterSize } = visit
+  if (visit.status !== 'complete' || !crewSize || !rosterSize || crewSize === rosterSize) return null
+  const people = crewSize === 1 ? '1 person' : `${crewSize} people`
+  return `${people} recorded. The crew list shows ${rosterSize} on ${visit.assignedCrew} that day.`
+}
+
 function toActivityEntry(
   visit: PropertyActivityVisit,
   estimatedMinutes: number | null,
@@ -256,6 +268,7 @@ function toActivityEntry(
     occurredAtLabel: formatDate(occurredAt),
     crewNote: visit.crewNote,
     whoWasHere: visit.whoWasHere,
+    rosterNote: deriveRosterNote(visit),
     photos,
     materials: deriveMaterials(visit),
     // Spread, so the KEY stays absent when the row query omitted it for a viewer without

@@ -218,8 +218,9 @@ test.describe('crew size makes labor hours auditable', () => {
     // count at the address and reloads to clear a stuck map must not silently lose it.
     await expect(panel.locator('p[aria-live] span').first()).toHaveText(String(chosen))
 
+    // "Saved on this device" is not asserted here: online, the write can land and the page move on before
+    // it is seen. offline-queue.spec.ts covers that message with the network cut, where it has to stay.
     await page.getByRole('button', { name: /^Complete$/ }).click()
-    await expect(page.getByText('Saved on this device')).toBeVisible({ timeout: 5_000 })
 
     // THE ASSERTION THE WHOLE SPEC IS FOR. Before the fix this poll would time out at 'in_progress':
     // the write left the device, reached the Server Action, and was rejected for a missing crew size.

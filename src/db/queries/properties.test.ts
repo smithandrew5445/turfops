@@ -614,3 +614,29 @@ describe('deferred Slice 1 seams', () => {
     expect(record?.activity[0]?.invoice).toBeNull()
   })
 })
+
+describe('the crew size and crew list disagreeing (TURF-069)', () => {
+  const noteFor = async (overrides: Partial<PropertyActivityVisit>) => {
+    getPropertyActivityThread.mockResolvedValue(thread([visit(overrides)]))
+    return (await getPropertyRecord('prop-1', OFFICE))?.activity[0]?.rosterNote
+  }
+
+  it('is noted in either direction', async () => {
+    expect(await noteFor({ crewSize: 3, rosterSize: 2 })).toBe(
+      '3 people recorded. The crew list shows 2 on Crew A that day.',
+    )
+    expect(await noteFor({ crewSize: 1, rosterSize: 2 })).toBe(
+      '1 person recorded. The crew list shows 2 on Crew A that day.',
+    )
+  })
+
+  it.each([
+    ['they agree', { crewSize: 2, rosterSize: 2 }],
+    ['nobody is on the crew list', { crewSize: 3, rosterSize: 0 }],
+    ['no headcount was recorded', { crewSize: null, rosterSize: 2 }],
+    ['the stop is not finished', { status: 'scheduled' as const, crewSize: 3, rosterSize: 2 }],
+    ['the viewer may not see the roster', {}],
+  ])('says nothing when %s', async (_label, overrides) => {
+    expect(await noteFor(overrides)).toBeNull()
+  })
+})

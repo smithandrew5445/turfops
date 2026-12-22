@@ -1,5 +1,6 @@
 import postgres from 'postgres'
 
+import { TODAY } from '../src/db/seed/data'
 import { expect, test } from './fixtures'
 import { E2E_PREFIX } from './test-prefix'
 
@@ -124,6 +125,29 @@ test.describe('the office crew roster', () => {
     await page.goto('/crews?on=2026-02-30')
     await expect(answer).toContainText('That date does not exist.')
     await expect(answer.getByRole('listitem')).toHaveCount(0)
+  })
+
+  test('notes a headcount that differs from the crew list, on the visit', async ({ page }) => {
+    // Crew A has exactly one person here, from the tests above. A finished stop with more than one
+    // recorded therefore disagrees. Before today, so no other spec is changing it.
+    const sql = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} })
+    let stop: { propertyId: string; size: number } | undefined
+    try {
+      ;[stop] = await sql<{ propertyId: string; size: number }[]>`
+        select property_id as "propertyId", crew_size as size from visits
+        where assigned_crew = 'Crew A' and status = 'complete' and crew_size > 1
+          and scheduled_date >= '2026-04-06' and scheduled_date < ${TODAY}
+        order by scheduled_date desc limit 1`
+    } finally {
+      await sql.end()
+    }
+    expect(stop, 'the seed has a Crew A stop with more than one person').toBeDefined()
+    await page.goto(`/properties/${stop!.propertyId}`)
+    await expect(
+      page
+        .getByText(`${stop!.size} people recorded. The crew list shows 1 on Crew A that day.`)
+        .first(),
+    ).toBeVisible()
   })
 
   test('asks about an old roster until somebody says it is still right', async ({ page }) => {

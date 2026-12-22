@@ -20,20 +20,13 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 
 ## Where we left off (2026-12-22)
 
-**Next: TURF-069, crew membership** (which employees are on which crew, and who drove which truck
-on a snow night). It is unblocked and its design rulings are already in the ticket. Read the
-ticket's rulings and traps, then plan it before writing code. It is the foundation for TURF-038.
-
-**In progress on the local branch `turf-069-crew-membership`, not pushed or deployed.** Steps 1 to 5 of
-the ticket's build order are done: the reset can empty a table, the roster table exists (migrations 0015 and 0016),
-and the office roster screen is at `/crews`, with a lookup of who was on which truck on a day. The crew's
-stop screen has an optional "Who was here?" box (migration 0017). Next is step 6, the office-only note
-when the crew size and the roster disagree.
+**TURF-069, crew membership, is built on the local branch `turf-069-crew-membership` and is not pushed or
+deployed.** All six steps of the ticket's build order are done: the office roster and day lookup at `/crews`,
+the optional "Who was here?" box on the crew's stop screen, and a line on the visit when the recorded
+headcount and the crew list disagree. **Next: ship it**, then TURF-038, which builds on it.
 
 - Production does not have migrations 0015, 0016 and 0017. Apply them BEFORE deploying this code: the crew
   route reads the new `visits` column.
-- `e2e/crew-size.spec.ts:171` is flaky, and was before this branch (4 of 8 runs failed on `ae7548b`): it
-  waits for "Saved on this device", which can disappear before the check sees it. Not fixed yet.
 
 ## Current state
 

@@ -294,6 +294,8 @@ export type ActivityEntry = {
   crewNote: string | null
   /** Who the crew said was there, as typed (TURF-069). Null on most visits. */
   whoWasHere: string | null
+  /** Set only when the recorded headcount and the crew list disagree for that day (TURF-069). */
+  rosterNote: string | null
   photos: readonly VisitPhoto[]
   materials: VisitMaterials | null
   /** Null on a seasonal-flat snow push that is not separately billed — not "missing". */

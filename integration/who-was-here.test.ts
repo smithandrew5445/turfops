@@ -113,6 +113,37 @@ describe('the office day lookup', () => {
   })
 })
 
+describe('the headcount beside the crew list', () => {
+  it('counts who was on that crew that day, for the office only', async () => {
+    await finish(crewA[0]!, hoursAgo(1), null)
+    await sql`
+      insert into crew_person_assignments
+        (crew_id, crew, first_name, last_name, employment_type, assigned_on, released_on)
+      select c.id, c.name, p.first, 'Person', 'employee', p.from_day::date, p.to_day::date
+      from (values
+        ('Crew A', 'Current', '2026-04-06', null), ('Crew A', 'Last day', '2026-04-06', '2027-01-05'),
+        ('Crew A', 'Gone', '2026-04-06', '2027-01-04'), ('Crew A', 'Later', '2027-01-06', null),
+        ('Crew B', 'Elsewhere', '2026-04-06', null)
+      ) as p (crew, first, from_day, to_day) join crews c on c.name = p.crew`
+    try {
+      const [row] = await sql<{ id: string }[]>`
+        select property_id as id from visits where id = ${crewA[0]!}`
+      const { getPropertyActivityThread } = await import('@/db/queries/property-activity')
+      const read = async (role: 'office' | 'crew') =>
+        (await getPropertyActivityThread(row!.id, { role }, { limit: 500 }))?.visits.find(
+          (visit) => visit.id === crewA[0],
+        )
+      expect(await read('office')).toMatchObject({ crewSize: 1, rosterSize: 2 })
+      const asCrew = await read('crew')
+      expect(asCrew).toBeDefined()
+      expect(asCrew).not.toHaveProperty('rosterSize')
+      expect(asCrew).not.toHaveProperty('crewSize')
+    } finally {
+      await sql`delete from crew_person_assignments`
+    }
+  })
+})
+
 describe('the demo reset', () => {
   it('clears names typed on finished and on still-scheduled seeded visits', async () => {
     await finish(crewA[0]!, hoursAgo(1), 'Typed by a visitor')

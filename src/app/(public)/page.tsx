@@ -210,7 +210,7 @@ export default function LandingPage() {
         </p>
 
         <dl className="mt-5 grid grid-cols-2 gap-5 sm:grid-cols-4">
-          <Stat value="2000" label="unit tests, 89 files" />
+          <Stat value="2006" label="unit tests, 89 files" />
           <Stat value="16" label="architecture decision records" />
           <Stat value="18" label="migrations, no schema drift" />
           <Stat value="74" label="seeded visits, idempotent" />

@@ -1,6 +1,6 @@
 # TURF-069: which employees are on which crew — and who drove which truck on a snow night
 
-**Status:** in-progress (2026-12-22, branch `turf-069-crew-membership`) — **UNBLOCKED 2026-08-31.** The blocking question is answered; the design changed as a
+**Status:** built, not shipped (2026-12-22, branch `turf-069-crew-membership`) — **UNBLOCKED 2026-08-31.** The blocking question is answered; the design changed as a
 result. Phase 2 only (nothing person-shaped reaches the public demo, permanently).
 **Size:** L. Two halves that must not be collapsed into one — see Ruling 3.
 **Depends on:** `PURGE_ALL` in `seeded-ids.ts` (does not exist yet — see Traps). The PII half is ruled
@@ -202,9 +202,9 @@ numbers (permitted by the baseline, but no feature needs one yet).
 ## Acceptance criteria
 
 - [x] `PURGE_ALL` exists in `seeded-ids.ts` with its own coverage test, before the table ships
-- [ ] Nothing person-shaped is reachable on the public demo; `person-shaped.test.ts` stays green and the
+- [x] Nothing person-shaped is reachable on the public demo; `person-shaped.test.ts` stays green and the
       new table is registered in it with a reason
-- [ ] One code path on both deployments; no `isDemoMode()` branch anywhere near it
+- [x] One code path on both deployments; no `isDemoMode()` branch anywhere near it
 - [x] The standing roster always renders its "as of" date, and says so plainly past ~120 days
 - [x] Half B never defaults from Half A
 - [x] No FK from any visit/photo/equipment record to a person row
@@ -212,7 +212,7 @@ numbers (permitted by the baseline, but no feature needs one yet).
 - [x] A departing person is severed, never deleted, and history still resolves
 - [x] `visits.crew_size` is unchanged and still the sole input to `visits_labor_hours_reconcile`
 - [x] "Who was on which truck on ⟨date⟩" resolves, and renders "no truck assigned" for a crew without one
-- [ ] A crew_size / roster disagreement surfaces on an office screen and blocks nothing
+- [x] A crew_size / roster disagreement surfaces on an office screen and blocks nothing
 
 ## Decisions, 2026-12-22 (owner)
 
@@ -237,7 +237,8 @@ numbers (permitted by the baseline, but no feature needs one yet).
    last finished stop, if they left it within 4 hours, so names survive midnight but do not reach the
    next morning. A box left blank or cleared carries as blank. The seed sets the column to null
    explicitly, because the reset only restores columns those rows mention
-6. [ ] The crew size / roster disagreement flag
+6. [x] The crew size / roster disagreement flag: a plain line on the visit in the office's property
+   history. Silent when the crew list is empty for that day, because an empty list claims nothing
 
 ## Notes
 
