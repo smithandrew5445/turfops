@@ -103,9 +103,10 @@ export default function PrivacyPage() {
             original sample data.
           </li>
           <li>
-            <strong>Uploaded image files:</strong> the reset removes the record of an upload, but
-            the file itself may remain in storage, unlinked from anything, until it is cleaned up
-            manually. Another reason not to upload anything personal.
+            <strong>Uploaded image files:</strong> the nightly reset deletes the record of an upload
+            and then the file itself. A file uploaded in the hour before a reset is kept until the
+            following night&apos;s reset, so no upload lasts more than about two days. Still, please
+            do not upload anything personal.
           </li>
           <li>
             <strong>Sessions:</strong> a session lasts up to 30 days and is extended while it is in

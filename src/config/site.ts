@@ -36,4 +36,4 @@ export const PUBLIC_PAGES = [
 ] as const
 
 /** Shown on the legal pages. Change it in the same edit as the text it dates. */
-export const LEGAL_LAST_UPDATED = '2026-12-11'
+export const LEGAL_LAST_UPDATED = '2026-12-22'
