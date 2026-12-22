@@ -1,0 +1,18 @@
+Copyright (c) 2026 Andrew Smith. All rights reserved.
+
+This repository is published so that its source can be read. No license is granted to use, copy,
+modify, merge, publish, distribute, sublicense or sell this software or any part of it, or to run
+it for any purpose, except where the copyright holder gives written permission.
+
+GitHub's Terms of Service let users of github.com view this repository and fork it on GitHub.
+Those rights come from GitHub's terms, not from this notice, and they do not include permission to
+use the code anywhere else.
+
+Third-party packages this project depends on keep their own licenses, which are in their own
+package directories. Nothing in this notice changes them.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OF OR OTHER DEALINGS IN THE SOFTWARE.

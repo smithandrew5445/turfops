@@ -628,3 +628,8 @@ interface we own. See ADR-0011 and `docs/adapters.md`.
 | `docs/tickets/` | `TURF-<n>` tickets, committed with the code |
 | `docs/case-study.md` | The portfolio write-up |
 | `wireframes/` | Clickable HTML wireframes, some ahead of the code |
+
+## License
+
+All rights reserved. The source is published to be read, not reused; see [`LICENSE`](LICENSE).
+Third-party dependencies keep their own licenses.
