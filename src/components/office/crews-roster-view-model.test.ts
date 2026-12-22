@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  buildCrewRoster,
+  STALE_AFTER_DAYS,
+  type RosterRow,
+} from './crews-roster-view-model'
+
+const TODAY = '2026-08-21'
+const CREW_A = { id: 'a', name: 'Crew A', isActive: true }
+const CREW_B = { id: 'b', name: 'Crew B', isActive: true }
+
+let nextId = 0
+function person(overrides: Partial<RosterRow> = {}): RosterRow {
+  nextId += 1
+  return {
+    id: `row-${nextId}`,
+    crewId: 'a',
+    firstName: 'Test',
+    lastName: 'Person',
+    employmentType: 'employee',
+    assignedOn: '2026-08-01',
+    releasedOn: null,
+    ...overrides,
+  }
+}
+
+const cardFor = (rows: RosterRow[], today = TODAY) => buildCrewRoster([CREW_A], rows, today).crews[0]!
+
+describe('buildCrewRoster', () => {
+  it('counts the last day as a day on the crew', () => {
+    expect(cardFor([person({ releasedOn: TODAY })]).people).toHaveLength(1)
+    const roster = buildCrewRoster([CREW_A], [person({ releasedOn: '2026-08-20' })], TODAY)
+    expect(roster.crews[0]!.people).toHaveLength(0)
+    expect(roster.past).toMatchObject([{ crewName: 'Crew A', releasedOn: '2026-08-20' }])
+  })
+
+  it('dates the roster by its latest change, including somebody leaving', () => {
+    const rows = [
+      person({ assignedOn: '2026-04-06' }),
+      person({ assignedOn: '2026-04-06', releasedOn: '2026-07-10' }),
+    ]
+    expect(cardFor(rows).asOf).toBe('2026-07-10')
+  })
+
+  it('does not date the roster by a change that has not happened yet', () => {
+    const rows = [person({ assignedOn: '2026-04-06' }), person({ assignedOn: '2026-08-30' })]
+    expect(cardFor(rows).asOf).toBe('2026-04-06')
+    expect(cardFor(rows).people).toHaveLength(2)
+  })
+
+  it('does not let one crew’s change make another look fresh', () => {
+    const roster = buildCrewRoster(
+      [CREW_A, CREW_B],
+      [person({ assignedOn: '2026-01-05' }), person({ crewId: 'b', assignedOn: '2026-08-20' })],
+      TODAY,
+    )
+    expect(roster.crews.map((crew) => crew.isStale)).toEqual([true, false])
+  })
+
+  it('asks whether it is still right only after the threshold has passed', () => {
+    expect(STALE_AFTER_DAYS).toBe(120)
+    // 2026-04-23 is 120 days before 2026-08-21.
+    expect(cardFor([person({ assignedOn: '2026-04-23' })]).isStale).toBe(false)
+    expect(cardFor([person({ assignedOn: '2026-04-22' })]).isStale).toBe(true)
+  })
+
+  it('does not call an empty crew stale', () => {
+    expect(cardFor([]).asOf).toBeNull()
+    expect(
+      cardFor([person({ assignedOn: '2025-04-01', releasedOn: '2025-10-30' })]).isStale,
+    ).toBe(false)
+  })
+
+  it('shows a retired crew only while somebody is still on it', () => {
+    const retired = { ...CREW_A, isActive: false }
+    expect(buildCrewRoster([retired], [person()], TODAY).crews).toHaveLength(1)
+    expect(buildCrewRoster([retired], [], TODAY).crews).toHaveLength(0)
+  })
+})

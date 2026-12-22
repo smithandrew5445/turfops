@@ -3,7 +3,7 @@ import { expectNoAxeViolations } from './axe'
 
 // The signed-in screens, each in the project whose role uses it: office pages on a desktop, the crew
 // route on a phone in the field's dark scheme.
-const OFFICE_PATHS = ['/board', '/customers', '/properties', '/equipment', '/costing', '/info']
+const OFFICE_PATHS = ['/board', '/customers', '/properties', '/equipment', '/crews', '/costing', '/info']
 
 test.describe('office screens', () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== 'office-desktop', 'office screens'))

@@ -14,16 +14,15 @@ import { z } from 'zod'
 // The schemas are exported separately from the actions so a test can exercise every validation
 // failure without a session, a database, or a request.
 
-const uuidField = (label: string) => z.string().uuid(`${label} is not a valid id.`)
+export const uuidField = (label: string) => z.string().uuid(`${label} is not a valid id.`)
 
 /**
  * A Postgres `date` column, as 'YYYY-MM-DD'. NOT `z.coerce.date()`: coercing to a JS Date
  * introduces a timezone the string never had, and a hand-over recorded for "Monday" would land on
  * Sunday for anyone west of UTC (docs/standards.md § Money and time). The same helper shape as
- * `calendarDate` in visits.schema.ts, restated because these are the only two callers and a shared
- * date primitive would be a third file for six lines.
+ * `calendarDate` in visits.schema.ts. Exported for crew-people.schema.ts, the roster's own schemas.
  */
-const calendarDate = (label: string) =>
+export const calendarDate = (label: string) =>
   z
     .string()
     .trim()

@@ -63,6 +63,7 @@ const NAV = [
   // for the odometer gap report (TURF-060), which is time-sensitive — a mileage reading nobody can
   // recall is gone — so this link is what makes that report findable at all.
   { href: '/equipment', label: 'Equipment' },
+  { href: '/crews', label: 'Crews' },
   // Analysis after the assets it analyses, and last before the reference material, because it is the
   // once-a-season question rather than a daily one. Gated on `financials:read` at the page, so a nav
   // item here is not itself an access decision.

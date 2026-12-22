@@ -205,11 +205,11 @@ numbers (permitted by the baseline, but no feature needs one yet).
 - [ ] Nothing person-shaped is reachable on the public demo; `person-shaped.test.ts` stays green and the
       new table is registered in it with a reason
 - [ ] One code path on both deployments; no `isDemoMode()` branch anywhere near it
-- [ ] The standing roster always renders its "as of" date, and says so plainly past ~120 days
+- [x] The standing roster always renders its "as of" date, and says so plainly past ~120 days
 - [ ] Half B never defaults from Half A
 - [ ] No FK from any visit/photo/equipment record to a person row
-- [ ] Names are text; no field below the baseline's line
-- [ ] A departing person is severed, never deleted, and history still resolves
+- [x] Names are text; no field below the baseline's line
+- [x] A departing person is severed, never deleted, and history still resolves
 - [ ] `visits.crew_size` is unchanged and still the sole input to `visits_labor_hours_reconcile`
 - [ ] "Who was on which truck on ⟨date⟩" resolves, and renders "no truck assigned" for a crew without one
 - [ ] A crew_size / roster disagreement surfaces on an office screen and blocks nothing
@@ -227,8 +227,8 @@ numbers (permitted by the baseline, but no feature needs one yet).
 ## Build order
 
 1. [x] `PURGE_ALL` in the reset
-2. [x] `crew_person_assignments` (migration 0015), no reader or writer yet
-3. [ ] Office roster screen, with the "as of" date
+2. [x] `crew_person_assignments` (migration 0015)
+3. [x] Office roster screen at `/crews`, with the "as of" date
 4. [ ] Who was on which truck on a date
 5. [ ] Half B on the visit. The seed's visit rows must set the new column to null explicitly, because
    the reset only restores columns those rows mention

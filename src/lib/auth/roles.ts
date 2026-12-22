@@ -92,6 +92,10 @@ export const PERMISSIONS = [
   // permissions because they are separate capabilities on the same table.
   'equipment:write:daily_log',
 
+  // The crew roster (TURF-069): people's names and employment types. One permission, not a read/write
+  // pair, because no role may see it without maintaining it.
+  'roster:manage',
+
   // The information section — shop processes and tutorials (Slice 3).
   //
   // `info:read` is the FIRST crew read permission that is not scoped to today's assigned work, and
@@ -203,6 +207,8 @@ export const CREW_FORBIDDEN_PERMISSIONS: readonly Permission[] = [
   // crew-scoped query is wired to it.
   'equipment:read:list',
   'equipment:write',
+  // Who is on which crew is office-only (TURF-069): crews do not manage or browse the roster.
+  'roster:manage',
   'photo:read:all',
   'photo:moderate',
   // Authoring the shop binder is office-only. Note that `info:READ` is deliberately granted to crew —
