@@ -1,7 +1,7 @@
 # TURF-075: Replace the placeholder support email
 
 Slice: cross-cutting — the public front door
-Status: review — 2026-12-21
+Status: done — 2026-12-22
 Size: S
 
 ## Why
@@ -15,8 +15,8 @@ answering, and a hiring manager who clicks it finds that out.
 - [x] `brand.supportEmail` in `src/config/brand.ts` is the only place it changes (ADR-0004)
 - [x] `brand.test.ts` rejects reserved example domains and personal-inbox domains
 - [x] `/privacy` and `/terms` render the new address as a `mailto:` link (unchanged markup)
-- [ ] Mail to the address arrives: ImprovMX domain added, MX and SPF records on andrewsmithdev.com,
-      and a test message received
+- [x] Mail to the address arrives: ImprovMX domain added, MX (mx1/mx2.improvmx.com) and SPF records
+      on andrewsmithdev.com via Vercel DNS, and the owner received a test message on 2026-12-22
 
 ## Notes
 Split out of TURF-074 on 2026-10-02. The owner chose to leave the placeholder in place until the
