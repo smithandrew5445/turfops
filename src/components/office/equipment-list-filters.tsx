@@ -103,7 +103,7 @@ export function EquipmentListFilters({
               className={`${CHIP_BASE} ${selected ? CHIP_ON : CHIP_OFF}`}
             >
               {option.label}
-              <span className="tabular opacity-70">{statusCount(option.value, counts)}</span>
+              <span className="tabular font-normal">{statusCount(option.value, counts)}</span>
             </Link>
           )
         })}

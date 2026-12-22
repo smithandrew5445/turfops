@@ -188,7 +188,11 @@ function StopRow({
       )}
     >
       <div className="flex items-baseline gap-2">
-        <span aria-hidden="true" className="tabular w-5 shrink-0 text-xs text-ink-subtle">
+        {/* On an on-hold row's danger tint, --ink-subtle measures 4.1:1; --ink-muted clears AA. */}
+        <span
+          aria-hidden="true"
+          className={cn('tabular w-5 shrink-0 text-xs', stop.isOnHold ? 'text-ink-muted' : 'text-ink-subtle')}
+        >
           {stop.sequence}
         </span>
         <div className="min-w-0 flex-1">
@@ -196,7 +200,7 @@ function StopRow({
             <Link href={`/properties/${stop.propertyId}`} className="font-medium text-ink hover:underline">
               {stop.addressLine1}
             </Link>
-            <span className="text-xs text-ink-subtle">{stop.city}</span>
+            <span className={cn('text-xs', stop.isOnHold ? 'text-ink-muted' : 'text-ink-subtle')}>{stop.city}</span>
           </p>
           <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-sm text-ink-muted">
             <span>{stop.customerName}</span>

@@ -44,15 +44,19 @@ function ServiceTimeRow({ serviceTime }: { serviceTime: ServiceTimeEstimate }) {
         : 'consistently under estimate'
       : null
 
+  // Two dt/dd groups, each its own direct child of the <dl>: a group nested inside another group's
+  // div is invalid, and screen readers then misread the pairs.
   return (
-    <div className="px-4 py-2">
-      <div className="flex items-baseline justify-between gap-4">
+    <>
+      {/* border-b-0!: the <dl>'s divide-y would otherwise rule a line between the estimate and its
+          average, which read as one row before this split and should still. */}
+      <div className="flex items-baseline justify-between gap-4 border-b-0! px-4 pt-2">
         <dt className="shrink-0 text-ink-muted">Est. service time</dt>
         <dd className="tabular text-right font-medium text-ink">
           {estimatedMinutes === null ? 'Not set' : formatMinutes(estimatedMinutes)}
         </dd>
       </div>
-      <div className="mt-1 flex items-baseline justify-between gap-4 text-xs">
+      <div className="flex items-baseline justify-between gap-4 px-4 pt-1 pb-2 text-xs">
         <dt className="sr-only">Average actual service time</dt>
         <dd className="ml-auto text-right text-ink-muted">
           {averageActualMinutes === null ? (
@@ -73,7 +77,7 @@ function ServiceTimeRow({ serviceTime }: { serviceTime: ServiceTimeEstimate }) {
           )}
         </dd>
       </div>
-    </div>
+    </>
   )
 }
 

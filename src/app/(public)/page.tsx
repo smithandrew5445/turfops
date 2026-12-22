@@ -35,9 +35,12 @@ export const metadata: Metadata = publicPageMetadata({
 /** A labelled figure. Prose carries the argument; these carry the numbers it rests on. */
 function Stat({ value, label }: { value: string; label: string }) {
   return (
-    <div>
-      <p className="font-mono text-2xl font-medium tabular text-ink">{value}</p>
-      <p className="mt-0.5 text-sm text-ink-muted">{label}</p>
+    // A <dl> may only hold dt/dd groups, so the label is the term and the number its description.
+    // dt comes first in the markup as the spec requires; flex-col-reverse keeps the number on top,
+    // and justify-end (the top, in a reversed column) keeps numbers aligned when labels wrap.
+    <div className="flex flex-col-reverse justify-end">
+      <dt className="mt-0.5 text-sm text-ink-muted">{label}</dt>
+      <dd className="font-mono text-2xl font-medium tabular text-ink">{value}</dd>
     </div>
   )
 }

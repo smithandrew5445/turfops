@@ -86,7 +86,11 @@
 
   --ink: var(--oat-900);
   --ink-muted: var(--oat-600);
-  --ink-subtle: var(--oat-500);
+  /* Not oat-500 (#8b877c): that measured 3.6:1 on white, under WCAG AA's 4.5:1 for text, on
+     every hint and label that used it. #6e6a62 clears 4.5:1 on all three light backgrounds
+     (white 5.4, sunken oat-50 5.1, canvas oat-100 4.8) and stays visibly lighter than
+     --ink-muted. Measured by the axe scan in e2e/accessibility.spec.ts. */
+  --ink-subtle: #6e6a62;
   --ink-inverse: var(--oat-50);
 
   /* Office primary is the deep green: authoritative, and it leaves the hi-vis

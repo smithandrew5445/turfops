@@ -165,7 +165,7 @@ export function CustomerListFilters({
               className={`${CHIP_BASE} ${selected ? CHIP_ON : CHIP_OFF}`}
             >
               {option.label}
-              <span className="tabular opacity-70">{n}</span>
+              <span className="tabular font-normal">{n}</span>
             </Link>
           )
         })}

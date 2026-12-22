@@ -95,7 +95,9 @@ function StopRow({
           // QUEUED IS QUIET: the done treatment, plus a dashed outline you notice only if you look
           // for it. On a rural route most writes are queued for minutes at a time, so a loud marker
           // here would be the normal case shouting and would train the crew to ignore the strip.
-          isDone && !isBlocked && 'opacity-55',
+          // 80%, not 55%: at 55% a done stop's muted text fell under WCAG AA's 4.5:1 (axe,
+          // 2026-12-22). A finished stop recedes; it must still be readable in sunlight.
+          isDone && !isBlocked && 'opacity-80',
           marker === 'queued' && 'outline-2 outline-offset-[-2px] outline-dashed outline-hairline-strong',
           isCurrent && 'border-2 border-accent bg-surface',
           isSkipped && !isBlocked && 'border border-skipped bg-skipped-soft',

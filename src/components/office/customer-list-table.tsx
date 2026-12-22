@@ -105,7 +105,7 @@ function ContactCell({ row }: { row: CustomerListRow }) {
         <p>
           <a
             href={`tel:${row.billingPhone.replace(/[^\d+]/g, '')}`}
-            className="tabular text-ink-muted underline decoration-hairline-strong underline-offset-2 hover:text-ink"
+            className="inline-flex min-h-6 items-center tabular text-ink-muted underline decoration-hairline-strong underline-offset-2 hover:text-ink"
           >
             {row.billingPhone}
           </a>
@@ -115,7 +115,7 @@ function ContactCell({ row }: { row: CustomerListRow }) {
         <p>
           <a
             href={`mailto:${row.billingEmail}`}
-            className="break-all text-xs text-ink-muted underline decoration-hairline-strong underline-offset-2 hover:text-ink"
+            className="inline-flex min-h-6 items-center break-all text-xs text-ink-muted underline decoration-hairline-strong underline-offset-2 hover:text-ink"
           >
             {row.billingEmail}
           </a>
