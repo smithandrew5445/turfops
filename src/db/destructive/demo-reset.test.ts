@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { photoRows } from '@/db/seed/data'
 import { photos } from '@/db/schema/photos'
 
-import { PHOTO_PRESERVED_COLUMNS, seededPhotosOnMovedVisits } from './demo-reset'
+import { PHOTO_PRESERVED_COLUMNS, seededPhotosOnMovedVisits, strangerRows } from './demo-reset'
+import { PURGE_ALL } from './seeded-ids'
 
 // TURF-044. The nightly reset restores the seed's own rows over whatever a visitor left in them, and
 // `photos.byte_size` is the one column it must NOT restore — the seed writes the size of the object it
@@ -75,5 +76,16 @@ describe('seededPhotosOnMovedVisits', () => {
     const held = [{ id: makeup!.id as string, visitId: 'f6020d45-a46e-5d2d-abd3-1343a68b2dc3' }]
     const seed = photoRows.map((row) => ({ id: row.id as string, visitId: row.visitId as string }))
     expect(seededPhotosOnMovedVisits(held, seed)).toEqual([makeup!.id])
+  })
+})
+
+describe('strangerRows', () => {
+  it('refuses an empty id list, which is what a seed module that failed to load looks like', () => {
+    expect(() => strangerRows('photos', photos.id, [])).toThrow(/Refusing to purge photos/)
+  })
+
+  it('leaves the delete unfiltered only for PURGE_ALL', () => {
+    expect(strangerRows('photos', photos.id, PURGE_ALL)).toBeUndefined()
+    expect(strangerRows('photos', photos.id, ['a-seeded-id'])).toBeDefined()
   })
 })

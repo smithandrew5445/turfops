@@ -71,6 +71,18 @@ function isId(id: string | undefined): id is string {
   return typeof id === 'string' && id !== ''
 }
 
+/**
+ * The `seededIds` value for a table the seed deliberately owns NO rows of: the reset deletes all of it.
+ *
+ * A named marker rather than an empty list, because an empty list is also what a seed module that
+ * failed to load looks like, and `not in ()` would then delete a table the demo needs. The reset
+ * keeps refusing the empty list; emptying a table has to be asked for by name.
+ *
+ * For person-shaped tables (docs/security-baseline.md § the person-shaped boundary): the demo runs the
+ * same code as the owner's instance and simply seeds nobody, so any row there was typed by a visitor.
+ */
+export const PURGE_ALL = 'purge-all'
+
 export type PurgeTarget = {
   /** SQL name, for the operator-facing log line. */
   readonly name: string
@@ -87,7 +99,7 @@ export type PurgeTarget = {
     | typeof infoArticleImages
     | typeof infoArticles
     | typeof infoCategories
-  readonly seededIds: readonly string[]
+  readonly seededIds: readonly string[] | typeof PURGE_ALL
 }
 
 /**

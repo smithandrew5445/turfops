@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import * as schema from '@/db/schema'
 
-import { PURGE_ORDER, SEEDED_IDS } from './seeded-ids'
+import { PURGE_ALL, PURGE_ORDER, SEEDED_IDS } from './seeded-ids'
 
 // THE TEST THAT KEEPS THE RESET HONEST AS THE SCHEMA GROWS.
 //
@@ -27,6 +27,12 @@ const NOT_PURGEABLE: Readonly<Record<string, string>> = {
   verifications: 'swept by Better Auth itself',
   rate_limits: 'transient counters; deleting them would reset the sign-in throttle',
 }
+
+/**
+ * Tables the reset EMPTIES. Listed by hand so that emptying one more is a decision made here, not a
+ * side effect of one word in `PURGE_ORDER`.
+ */
+const EMPTIED_BY_RESET: readonly string[] = []
 
 /**
  * Every `pgTable` the schema barrel exports, by SQL name.
@@ -76,8 +82,16 @@ describe('seeded ids', () => {
     // An empty list means `not in ()`, which deletes the whole table. `purgeStrangers` refuses it at
     // run time; this catches it at build time, where it is a five-second fix.
     for (const target of PURGE_ORDER) {
+      if (target.seededIds === PURGE_ALL) continue
       expect(target.seededIds.length, `${target.name} has no seeded ids`).toBeGreaterThan(0)
     }
+  })
+
+  it('empties only the tables named here, and the seed owns no row in any of them', () => {
+    const emptied = PURGE_ORDER.filter((target) => target.seededIds === PURGE_ALL).map((t) => t.name)
+    expect(emptied).toEqual(EMPTIED_BY_RESET)
+    // A seeded table marked PURGE_ALL would lose its demo rows on every reset.
+    expect(emptied.filter((name) => name in SEEDED_IDS)).toEqual([])
   })
 
   it('derives ids that are unique within each table', () => {

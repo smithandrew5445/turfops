@@ -15,7 +15,7 @@ import { assignmentRows, equipmentDailyLogRows, equipmentRows } from '@/db/seed/
 import { infoArticleRows, infoCategoryRows } from '@/db/seed/info'
 import { infoImageRows } from '@/db/seed/info-image-data'
 
-import { PURGE_ORDER } from './seeded-ids'
+import { PURGE_ALL, PURGE_ORDER, type PurgeTarget } from './seeded-ids'
 
 // THE DESTRUCTIVE PATH THE SEED DELIBERATELY IS NOT (TURF-036).
 //
@@ -195,27 +195,38 @@ async function purgeStrangers(
   writer: Writer,
   name: string,
   table: PgTable,
-  seededIds: readonly string[],
+  seededIds: PurgeTarget['seededIds'],
 ): Promise<number> {
   const idColumn = (table as unknown as Record<string, unknown>).id
   if (idColumn === undefined) throw new Error(`Cannot purge ${name}: no id column.`)
 
+  const deleted = await writer
+    .delete(table)
+    .where(strangerRows(name, idColumn, seededIds))
+    .returning({ id: idColumn as never })
+
+  return deleted.length
+}
+
+/** The `where` that selects a visitor's rows. `undefined` is every row, and only `PURGE_ALL` earns it. */
+export function strangerRows(
+  name: string,
+  idColumn: unknown,
+  seededIds: PurgeTarget['seededIds'],
+): SQL | undefined {
+  if (seededIds === PURGE_ALL) return undefined
+
   // An EMPTY seeded-id list would make `not in ()` delete the whole table. That is the one input
   // that turns this function into the thing the ticket is trying to prevent, so it is refused
-  // rather than handled: an empty list means the seed row module failed to load, not that the demo
-  // legitimately owns no rows.
+  // rather than handled: an empty list means the seed row module failed to load. A table the demo
+  // legitimately owns no rows of says so with `PURGE_ALL`.
   if (seededIds.length === 0) {
     throw new Error(`Refusing to purge ${name}: the seeded id list is empty, which would delete every row.`)
   }
 
   // `notInArray` wants a mutable array; the seeded id lists are readonly by design so nothing can
   // mutate the set the purge is measured against. Copying is the honest conversion.
-  const deleted = await writer
-    .delete(table)
-    .where(notInArray(idColumn as never, [...seededIds]) as SQL)
-    .returning({ id: idColumn as never })
-
-  return deleted.length
+  return notInArray(idColumn as never, [...seededIds]) as SQL
 }
 
 /**
