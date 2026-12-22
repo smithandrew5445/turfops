@@ -71,8 +71,10 @@ export default function PrivacyPage() {
         <p>
           <strong>Anything you type or upload in the demo</strong> — a customer name, a note, a
           photo — is stored so the app can work, and is visible to every other visitor using the
-          same shared login until the nightly reset. Please do not enter real personal information
-          or upload photos of real people or real property.
+          same shared login until the nightly reset. The reset deletes it, including the image files
+          of uploaded photos; a file uploaded within the hour before a reset is deleted the night
+          after. Please do not enter real personal information or upload photos of real people or
+          real property.
         </p>
       </DocumentSection>
 

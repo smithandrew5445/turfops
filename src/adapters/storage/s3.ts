@@ -6,6 +6,8 @@ import { err, ok, type Result } from '@/lib/result'
 import {
   STORAGE_ERROR_CODES,
   type FileStore,
+  type ListedObject,
+  type ObjectLister,
   type PutObjectInput,
   type SignedUrl,
   type StoredObject,
@@ -121,11 +123,20 @@ function signRequest(
     now: Date
     payloadHash: string
     extraHeaders?: Record<string, string>
+    /** A bucket-level request, such as a listing, has a query string and no key. */
+    query?: readonly (readonly [string, string])[]
   },
 ): SignedRequest {
   const { full, day } = amzDate(input.now)
   const origin = new URL(config.endpoint)
-  const canonicalUri = `/${uriEncode(config.bucket, false)}/${uriEncode(input.key, false)}`
+  const canonicalUri = input.key === ''
+    ? `/${uriEncode(config.bucket, false)}`
+    : `/${uriEncode(config.bucket, false)}/${uriEncode(input.key, false)}`
+  // Sorted by name, values encoded with slashes escaped: the canonical query string's rules.
+  const canonicalQuery = [...(input.query ?? [])]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([name, value]) => `${uriEncode(name, true)}=${uriEncode(value, true)}`)
+    .join('&')
 
   const headers: Record<string, string> = {
     host: origin.host,
@@ -147,7 +158,7 @@ function signRequest(
   const canonicalRequest = [
     input.method,
     canonicalUri,
-    '',
+    canonicalQuery,
     canonicalHeaders,
     signedHeaders,
     input.payloadHash,
@@ -164,7 +175,7 @@ function signRequest(
   const signature = hmac(signingKey(config, day), stringToSign).toString('hex')
 
   return {
-    url: `${config.endpoint}${canonicalUri}`,
+    url: `${config.endpoint}${canonicalUri}${canonicalQuery === '' ? '' : `?${canonicalQuery}`}`,
     headers: {
       ...headers,
       authorization:
@@ -227,14 +238,86 @@ function unavailable(operation: string, detail: unknown) {
   })
 }
 
+/** Undo the five XML escapes. Keys this app writes never contain them, but a listing may. */
+function unescapeXml(value: string): string {
+  return value
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+}
+
+/**
+ * Read one ListObjectsV2 page. A regex reader rather than an XML parser dependency: the response
+ * shape is fixed, and these three elements are all the sweep needs.
+ */
+export function parseListObjectsPage(xml: string): {
+  objects: ListedObject[]
+  nextToken: string | null
+} {
+  const objects: ListedObject[] = []
+  for (const match of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+    const body = match[1] ?? ''
+    const key = /<Key>([\s\S]*?)<\/Key>/.exec(body)?.[1]
+    const lastModified = /<LastModified>([\s\S]*?)<\/LastModified>/.exec(body)?.[1]
+    if (key === undefined || lastModified === undefined) {
+      throw new Error('A listed object is missing its Key or LastModified.')
+    }
+    const when = new Date(lastModified)
+    if (Number.isNaN(when.getTime())) throw new Error(`Unreadable LastModified: ${lastModified}`)
+    objects.push({ key: unescapeXml(key), lastModified: when })
+  }
+  const truncated = /<IsTruncated>true<\/IsTruncated>/.test(xml)
+  const token = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml)?.[1]
+  if (truncated && token === undefined) {
+    throw new Error('The listing says it is truncated but gives no continuation token.')
+  }
+  return { objects, nextToken: truncated && token !== undefined ? unescapeXml(token) : null }
+}
+
+/** Upper bound on listing pages (1,000 keys each), so a misbehaving endpoint cannot loop forever. */
+const MAX_LIST_PAGES = 100
+
 export function createS3FileStore(
   config: S3Config,
   options: { fetchImpl?: typeof fetch; now?: () => Date } = {},
-): FileStore {
+): FileStore & ObjectLister {
   const fetchImpl = options.fetchImpl ?? fetch
   const now = options.now ?? (() => new Date())
 
   return {
+    async list(prefix: string): Promise<Result<ListedObject[]>> {
+      const objects: ListedObject[] = []
+      let token: string | null = null
+      for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
+        const query: [string, string][] = [['list-type', '2'], ['prefix', prefix]]
+        if (token !== null) query.push(['continuation-token', token])
+        const signed = signRequest(config, {
+          method: 'GET',
+          key: '',
+          now: now(),
+          payloadHash: sha256Hex(''),
+          query,
+        })
+        try {
+          const response = await fetchImpl(signed.url, {
+            method: 'GET',
+            headers: signed.headers,
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          })
+          if (!response.ok) return unavailable('list', { status: response.status })
+          const parsed = parseListObjectsPage(await response.text())
+          objects.push(...parsed.objects)
+          token = parsed.nextToken
+        } catch (cause) {
+          return unavailable('list', cause)
+        }
+        if (token === null) return ok(objects)
+      }
+      return unavailable('list', { reason: `more than ${MAX_LIST_PAGES} pages under ${prefix}` })
+    },
+
     async put(input: PutObjectInput): Promise<Result<StoredObject>> {
       if (input.key.trim() === '') {
         return err({

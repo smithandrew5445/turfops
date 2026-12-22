@@ -62,6 +62,22 @@ export type FileStore = {
   exists(key: string): Promise<Result<boolean>>
 }
 
+/** One object as a listing reports it. */
+export type ListedObject = {
+  key: string
+  lastModified: Date
+}
+
+/**
+ * Lists the objects under a key prefix, every page of them.
+ *
+ * Kept off `FileStore` on purpose. Only the demo reset's orphaned-object sweep needs it (TURF-081),
+ * and adding it there would put a list operation in every test fake for no reason.
+ */
+export type ObjectLister = {
+  list(prefix: string): Promise<Result<ListedObject[]>>
+}
+
 // ---------------------------------------------------------------------------
 // Key generation
 // ---------------------------------------------------------------------------

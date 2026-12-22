@@ -10,10 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // Everything that reaches Postgres or the bucket is mocked. The upload functions have their own
 // tests, and the reset's SQL has its own integration suite.
 
-const { calls, uploadPhotos, uploadInfoImages } = vi.hoisted(() => ({
+const { calls, uploadPhotos, uploadInfoImages, sweep, storageConfigured } = vi.hoisted(() => ({
   calls: [] as string[],
   uploadPhotos: vi.fn(),
   uploadInfoImages: vi.fn(),
+  sweep: vi.fn(),
+  storageConfigured: { value: false },
 }))
 
 vi.mock('@/db/client', () => ({
@@ -38,7 +40,12 @@ vi.mock('@/db/maintenance/prune-sessions', () => ({ pruneExpiredSessions: vi.fn(
 vi.mock('@/db/maintenance/prune-rate-limits', () => ({ pruneExpiredRateLimits: vi.fn(async () => 0) }))
 
 const okReport = { uploaded: 0, skipped: 0, failed: 0, storageUnconfigured: false }
-vi.mock('@/db/seed/photo-objects', () => ({ uploadSeededPhotoObjects: uploadPhotos }))
+vi.mock('@/db/seed/photo-objects', () => ({
+  uploadSeededPhotoObjects: uploadPhotos,
+  objectStorageConfigured: () => storageConfigured.value,
+}))
+vi.mock('@/db/destructive/orphaned-objects', () => ({ sweepOrphanedObjects: sweep }))
+vi.mock('@/adapters/storage/s3', () => ({ createS3FileStore: () => ({}), s3ConfigFromEnv: () => ({}) }))
 vi.mock('@/db/seed/info-image-objects', () => ({ uploadSeededInfoImageObjects: uploadInfoImages }))
 
 const { POST } = await import('./route')
@@ -56,6 +63,11 @@ describe('POST /api/cron/reset-demo', () => {
   beforeEach(() => {
     calls.length = 0
     vi.clearAllMocks()
+    storageConfigured.value = false
+    sweep.mockImplementation(async () => {
+      calls.push('sweep')
+      return { listed: 0, deleted: 0, tooRecent: 0, failed: 0, skipped: null }
+    })
     vi.stubEnv('CRON_SECRET', SECRET)
     uploadPhotos.mockImplementation(async (_writer: unknown, rows: readonly unknown[]) => {
       calls.push(`photos:${rows.length}`)
@@ -114,5 +126,34 @@ describe('POST /api/cron/reset-demo', () => {
 
     expect(response.status).toBe(404)
     expect(uploadPhotos).not.toHaveBeenCalled()
+  })
+
+  // TURF-081: the orphaned-object sweep.
+  it('sweeps unreferenced objects after the uploads, when storage is configured', async () => {
+    storageConfigured.value = true
+    vi.stubEnv('S3_BUCKET', 'turfops-demo-photos')
+    const { photoRows } = await import('@/db/seed/data')
+
+    const response = await POST(authorizedRequest())
+
+    expect(response.status).toBe(200)
+    expect(calls.at(-1)).toBe('sweep')
+    expect(calls.indexOf('sweep')).toBeGreaterThan(calls.findIndex((call) => call.startsWith('info:')))
+    const input = sweep.mock.calls[0]?.[2] as { bucket: string; seededKeys: string[] }
+    expect(input.bucket).toBe('turfops-demo-photos')
+    expect(input.seededKeys).toEqual(expect.arrayContaining(photoRows.map((row) => row.storageKey)))
+  })
+
+  it('does not sweep when storage is not configured', async () => {
+    const response = await POST(authorizedRequest())
+    expect(response.status).toBe(200)
+    expect(sweep).not.toHaveBeenCalled()
+  })
+
+  it('fails the run when the sweep could not delete or list', async () => {
+    storageConfigured.value = true
+    sweep.mockResolvedValueOnce({ listed: 3, deleted: 1, tooRecent: 0, failed: 1, skipped: null })
+    const response = await POST(authorizedRequest())
+    expect(response.status).toBe(500)
   })
 })

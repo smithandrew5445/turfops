@@ -103,12 +103,10 @@ export async function resetDemoDatabase(writer: Writer): Promise<ResetReport> {
   // own images are kept and restored below. The blanket delete would now delete the seed's images on
   // every reset, which was the defect this ticket fixed.
   //
-  // THE OBJECTS ARE STILL NOT DELETED, and that limit is unchanged. This function takes a database
-  // writer and has no storage adapter — giving it one would mean the nightly cron route could delete
-  // R2 objects, which is a much larger blast radius for a convenience. So a reset leaves orphaned
-  // image objects in the bucket: unreferenced, ~80KB each, and invisible. Acceptable because the demo
-  // bucket is small and the objects are regenerable, but it does mean storage grows slowly with demo
-  // traffic. Filed rather than hidden — see TURF-049's notes.
+  // THE OBJECTS ARE NOT DELETED HERE. This function takes a database writer and no storage adapter,
+  // and it stays that way. The cron route deletes unreferenced objects after this transaction commits
+  // (src/db/destructive/orphaned-objects.ts, TURF-081), behind its own guards: a demo-named bucket, a
+  // one-hour grace period, and a refusal to run if any seeded key has no row.
 
   // Crew ids on a migrated database are the MIGRATION's random uuids, not the seed's derived ones
   // (see `upsertCrews` in src/db/seed/index.ts), so every crew-bearing row the restore writes has to
