@@ -4,7 +4,7 @@ Where to pick up, and what state the app is in. Keep this short. It is a jumping
 not a history: detail belongs in the tickets, and the long traps list lives in
 `docs/session-handoff.md`.
 
-**Last updated:** 2026-12-21
+**Last updated:** 2026-12-22
 
 ---
 
@@ -12,82 +12,88 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 
 1. `CLAUDE.md`: the stack, the portability budget, the cost rules, and the job-costing spine.
 2. `docs/session-handoff.md` § STANDING CONSTRAINTS: rules that the code does not show
-   (no AWS, never push or deploy unless asked, stay independent of the employer). Its Indiana
-   references are historical; the business is in Minnesota.
+   (no AWS, never push or deploy unless asked, no employer names or personal email in the repo,
+   commit with the GitHub no-reply address). Its Indiana references are historical; the business is
+   in Minnesota.
 3. `notes/goals.md`: where each goal stands.
 4. The ticket you are picking up, in `docs/tickets/`.
+
+## Where we left off (2026-12-22)
+
+**Next: TURF-069, crew membership** (which employees are on which crew, and who drove which truck
+on a snow night). It is unblocked and its design rulings are already in the ticket. Read the
+ticket's rulings and traps, then plan it before writing code. It is the foundation for TURF-038.
+
+Nothing is in progress: the working tree is clean and `main` is pushed and deployed.
 
 ## Current state
 
 | | |
 |---|---|
-| `main` | Everything below is merged locally. **Not pushed and not deployed.** |
+| Repo | https://github.com/smithandrew5445/turfops, **public** since 2026-12-22. `main` is the only branch |
+| `main` | Pushed and deployed. Production runs the tip of `main` (`43bd482` at the time of writing) |
 | Live demo | https://turfops-mu.vercel.app. **Not** `turfops.vercel.app`, which is someone else's app |
-| Deployed code | `7876a7c`, verified live 2026-08-31, so the live demo is behind `main` |
-| Tests (2026-12-21, local) | 1919 unit (82 files) · 104 integration + 1 skipped · e2e 185+ passed, 1 failed (the S3 one, below) |
-| Migrations | 15 (0000–0014). 0014 (`snow_pile_restrictions`) is on `work/2026-12-21`, not yet on `main` |
-| Seed data | Fully fictional since 2026-12-11: invented towns, 555-01xx phones, pins in open water in Lake Superior. `src/db/seed/fictional.test.ts` enforces it |
-| ADRs | 16 (ADR-0010 amended for Central time) |
-| Tickets | 78 files, TURF-001 → TURF-078 |
-| CI | `.github/workflows/verify.yml` exists |
+| Deploys | A push to `main` auto-deploys to Production through Vercel's GitHub integration |
+| Tests (2026-12-22, local) | 1959 unit (86 files) · 104 integration + 1 skipped · e2e 199 passed, 1 failed (the S3 one, below) |
+| Accessibility | axe scans 15 public, office and crew pages in e2e (`e2e/accessibility.spec.ts`, `e2e/a11y-public-pages.spec.ts`) and fails on any WCAG A/AA violation |
+| Migrations | 15 (0000–0014), all applied in production |
+| Seed data | Fully fictional, including seed keys and photo storage paths. `src/db/seed/fictional.test.ts` enforces it |
+| License | All rights reserved (`LICENSE`). `package.json` says `UNLICENSED` |
+| Support email | `support@andrewsmithdev.com`, an ImprovMX alias on the owner's domain. Reroute it in ImprovMX, not in code |
+| Tickets | 81 files, TURF-001 → TURF-081 |
 
-### Done on 2026-12-21, on branch `work/2026-12-21` (local, not pushed)
+### Done 2026-12-21 → 22
 
-- **TURF-077**: the odometer prompt is in the page flow and no longer covers stop controls on a phone.
-- **TURF-072**: `e2e/seed-freshness.setup.ts` fails the e2e run once, by name, when the seed is stale.
-- **TURF-037**: where snow may not be piled. Migration 0014; route row and stop on snow, office record
-  unscoped, and editable on the property form.
-- **TURF-063**: `extractSignedUrls` in `src/adapters/storage/`.
-- **TURF-061**: `npm run smoke:photos`. Built, but **not yet run against production**.
-- The landing-page smoke spec no longer races the signed-in redirect.
-- **TURF-078**: the demo is seasonal. Plow nights Nov 15 – Mar 31, growing season unchanged.
-
-### Done on 2026-10-02, waiting to deploy
-
-- **TURF-074**: public pages, SEO, legal. Governing law is Minnesota.
-- **Central time**: `BUSINESS_TIME_ZONE` defaults to `America/Chicago`. The board and crew header
-  label the zone. If Vercel sets `BUSINESS_TIME_ZONE` explicitly, it overrides the default, so
-  check it before deploying.
-- **TURF-053/066**: "Load earlier activity" works (bounded to 200 entries).
-- **TURF-067**: no copy promises agreements that do not exist. A tripwire test fires when they do.
-- **TURF-014**: plow drivers record inches per push, and snow and treatment stops get their own
-  note presets.
-- **TURF-076**: the demo is a Twin Cities operation. Every geocodable address is real and was checked
-  against the Census geocoder. The treatment round follows the month. Cold-weather de-icers added.
-- **The `/costing` right-sizing sentence was missing** (on the live demo too) because a fixed swap
-  date fell behind the clock-derived mows. Fixed and covered by a seed test.
+- **History rewritten** (git-filter-repo, force-pushed): no employer name or internal details, no
+  personal email in files, messages or author metadata, no real addresses, coordinates, phones or
+  business names. Every commit is `Andrew Smith <25306751+smithandrew5445@users.noreply.github.com>`.
+  **Any clone made before 2026-12-21 (the Windows machine) has the old history: re-clone, never push
+  from it.**
+- **Shipped and deployed:** TURF-077 (odometer prompt), 072 (seed-freshness check), 037 (where snow
+  may not be piled, migration 0014), 063 (signed-URL helper), 061 (`npm run smoke:photos`, passes
+  against production), 078 (seasonal demo: plow nights Nov 15 – Mar 31).
+- **The nightly demo reset was failing every night since ~2026-08-31** (TURF-080): a seeded photo sat on
+  a visit whose id comes from a moving date. Fixed; the reset now returns 200.
+- **The reset now uploads missing seed photos** (TURF-079) **and deletes files no row references**
+  (TURF-081): a demo-named bucket only, a one-hour grace period, and it refuses if a seeded key has no
+  row. Storage calls in the reset retry twice on an `unavailable` result.
+- Seed keys renamed away from the old real names (callahan, bexley, westfield and others).
+- Legal: all-rights-reserved LICENSE, real support alias (TURF-075), privacy policy matches what the
+  code does, last-updated 2026-12-22. The Vercel-logo favicon replaced with an original icon.
+- Accessibility: subtle text colour fixed to pass WCAG AA, plus small targets and list markup.
 
 ### Local machine
 
-- **Mac (since 2026-12-21):** Postgres.app on port **5432**, database `turfops`, user `andrew`, no
-  password. The local `.env` points there, with generated local-only secrets. Cloned over HTTPS
-  because this machine has no SSH key on GitHub.
-- Windows (earlier): native PostgreSQL 18 on port 5433, matching `.env.example`.
-- **S3 is unset**, so seeded photos and binder images 404 locally. That is the one e2e failure
+- **Mac:** Postgres.app on port **5432**, database `turfops`, user `andrew`, no password. The local
+  `.env` points there, with generated local-only secrets. Cloned over HTTPS because this machine has
+  no SSH key on GitHub. Repo-local git identity is set to the no-reply address.
+- **Vercel CLI** is logged in and the folder is linked (`.vercel/`, gitignored).
+- **S3 is unset locally**, so seeded photos and binder images 404 here. That is the one e2e failure
   (`info.spec.ts` › publish control, failing on console 404s). It is environmental, not a regression.
-- `*.ppk` is gitignored. `git-sourcetree-ssh.ppk` sits in the repo root and must never be committed.
+- Production's `CRON_SECRET` is Sensitive in Vercel and cannot be read back. To run the reset or the
+  migrate endpoint by hand, the owner pastes it into a scratch file for the session and it is deleted
+  afterwards.
 
 ## Pick up next, in order
 
-1. **Deploy** when asked: merge `work/2026-12-21`, push `main`, deploy, call `/api/admin/migrate`
-   (0012–0014 are pending in production), run `npm run smoke:photos`, then run the e2e suite against
-   production with `--workers=1`.
-2. **TURF-043: backups.** The scripts exist and one restore was verified. Scheduled backups and a
-   restore against the business DB both need a VPS, which does not exist yet. This blocks phase 2.
-3. ~~The seed mows in December.~~ Fixed in TURF-078: from Nov 15 to Mar 31 today's route is a plow
-   night. After deploying it, check that the first nightly reset purges the old December mowing rows.
-4. **The rest of snow:** TURF-016 (materials reconciliation), 017 (billable equipment hours),
-   038 (who was driving).
-5. **TURF-069: crew membership.** Unblocked, and both halves were chosen. Read the ticket's rulings
-   and traps before starting.
-6. Smaller open items: TURF-070, 071 (revoke old R2 tokens), 073, 075.
+1. **TURF-069: crew membership.** See "Where we left off".
+2. **The rest of snow:** TURF-038 (who was driving), 017 (billable equipment hours), 016 (materials
+   purchase reconciliation).
+3. **Small fixes:** TURF-026 (a rejected write cannot be cleared), 070 (quantity with no product is
+   invisible to the no-salt report), 073 (oversized upload has no error body on Vercel), 057.
+4. **Before phase 2:** TURF-043 (scheduled backups need the VPS), TURF-035 (licence and insurance
+   expiry).
+5. **Later:** TURF-029/030 (equipment per visit, hour meters), 025, 040, 015, and the partial
+   leftovers 018, 019, 049, 050, 056.
 
 ## Before you debug anything
 
 - **Re-seed first** (`npm run db:seed`). The seed derives "today" when it runs, so after the date
-  rolls over, every crew e2e spec fails against an empty route.
-- **Anything fixed-date in the seed drifts.** Twice now, a literal date sat beside clock-derived
-  rows and a feature quietly vanished as the calendar moved. Derive dates from `TODAY`.
+  rolls over, every crew e2e spec fails against an empty route. The seed-freshness setup step says so
+  by name.
+- **Anything fixed-date in the seed drifts.** Three times now, a literal or date-derived key sat beside
+  clock-derived rows and something broke as the calendar moved. Derive dates from `TODAY`, and keep
+  ids stable when dates move.
 - Confirm the live URL with `npx vercel alias ls`, not `vercel ls`.
 - The full traps list is in `docs/session-handoff.md` § Traps.
 
@@ -99,12 +105,14 @@ npm run db:seed          # always first
 npm run verify           # unit + typecheck + lint
 npm run test:db          # integration, against a scratch Postgres
 npx playwright test --reporter=line
+DEMO_OFFICE_EMAIL=demo.office@turfops.example DEMO_OFFICE_PASSWORD=demo-office-2026 npm run smoke:photos
 ```
 
 ## Owner actions outstanding
 
-- Make the GitHub repo public. The personal site's "read the code" links 404 until then.
-- Log the Vercel CLI in on this machine (`npx vercel login`) so deploys and env checks work here.
+- Turn on **push protection** for secret scanning (Settings → Advanced Security). Secret scanning and
+  Dependabot security updates are already on.
 - Add the S3 (R2) values to `.env` from your password manager if you want photos locally.
 - Provision a VPS when phase 2 becomes real. It unblocks TURF-043.
-- Choose the support email (TURF-075) and get the legal pages reviewed.
+- Optional, set aside for now: revoke the old R2 tokens (TURF-071), and ask GitHub Support to purge
+  the pre-rewrite commits from its caches.

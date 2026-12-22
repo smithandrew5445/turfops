@@ -1,7 +1,7 @@
 # TURF-061: post-deploy smoke check for seeded photos
 
 Slice: cross-cutting — reliability, demo integrity
-Status: review — built 2026-12-21, NOT yet run against production (see Resolution)
+Status: done — 2026-12-22. Run against production after the reset fixes (TURF-079/080): PASS, 200 image/jpeg
 Size: S
 
 ## Why
