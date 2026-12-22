@@ -1,7 +1,7 @@
 # TURF-081: visitor uploads outlive the nightly reset
 
 Slice: demo integrity (follows TURF-036, TURF-049)
-Status: review — 2026-12-21
+Status: done — 2026-12-21
 Size: S
 
 ## Why
@@ -22,5 +22,11 @@ people the owner knows nothing about.
 - [x] The privacy page says the reset deletes uploaded image files
 - [x] Unit tests for the parse, pagination and request shape, the orphan rule and each guard, and
       the route order. Two guards were mutated to confirm the tests fail without them
-- [ ] Deployed: one authorized reset run lists the bucket (proves the list signature) and deletes the
-      orphans, including the objects under the pre-rename keys
+- [x] Deployed: the first reset run on production listed 22 objects and deleted the 6 under the
+      pre-rename keys, leaving the 16 seeded ones. A second run listed 16 and deleted 0
+
+## Notes
+
+The second run's response was a 500 because R2 returned HTTP 500 to one HEAD in the seeded-object
+upload step, not the sweep. The object was present. A single retry on a 5xx in the upload step would
+keep one vendor blip from failing a night's run; not done yet.
