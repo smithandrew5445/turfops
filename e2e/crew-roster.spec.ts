@@ -106,6 +106,26 @@ test.describe('the office crew roster', () => {
     await expect(card('Crew B')).toContainText(`${MISSPELLED} Walker`)
   })
 
+  test('shows who was on which truck on a day', async ({ page }) => {
+    const answer = page.getByRole('region', { name: 'Look up a day' })
+    const crew = (name: string) =>
+      answer.getByRole('listitem').filter({ has: page.getByRole('heading', { name }) })
+    await page.goto('/crews')
+    await answer.getByLabel('Day', { exact: true }).fill('2026-06-05')
+    await answer.getByRole('button', { name: 'Show crews and trucks' }).click()
+
+    await expect(page).toHaveURL(/on=2026-06-05/)
+    await expect(answer.getByRole('heading', { name: 'Jun 5, 2026' })).toBeInViewport()
+    // The seed gives Crew A Truck 1 from April and Crew B no truck at all.
+    await expect(crew('Crew A')).toContainText('Truck 1')
+    await expect(crew('Crew A')).toContainText(`${FIRST} Rider`)
+    await expect(crew('Crew B')).toContainText('No truck assigned')
+
+    await page.goto('/crews?on=2026-02-30')
+    await expect(answer).toContainText('That date does not exist.')
+    await expect(answer.getByRole('listitem')).toHaveCount(0)
+  })
+
   test('asks about an old roster until somebody says it is still right', async ({ page }) => {
     const crewA = page.getByRole('region', { name: 'Crew A', exact: true })
     await page.goto('/crews')

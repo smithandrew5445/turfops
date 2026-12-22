@@ -12,8 +12,9 @@ import type { CrewOption } from './visit-form-view-model'
 const day = (date: string) => formatDate(parseCalendarDate(date))
 
 /**
- * One crew's standing roster. The "as of" line is there whenever anything has been recorded: a stale roster looks exactly as
- * authoritative as a fresh one, so its age has to be part of what it says (TURF-069, Ruling 2).
+ * One crew's standing roster. The "as of" line is there whenever anything has been recorded: a stale
+ * roster looks exactly as authoritative as a fresh one, so its age has to be part of what it says
+ * (TURF-069, Ruling 2).
  */
 export function CrewRosterCard({
   crew,

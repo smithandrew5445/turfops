@@ -20,7 +20,7 @@ vi.mock('next/cache', () => ({ revalidatePath: () => {} }))
 const { setSessionProvider, resetSessionProvider } = await import('@/auth/session-provider')
 const { addCrewPerson, confirmCrewRoster, endCrewPerson, moveCrewPerson, renameCrewPerson } =
   await import('@/actions/crew-people')
-const { getCrewRoster } = await import('@/db/queries/crew-roster')
+const { getCrewDay, getCrewRoster } = await import('@/db/queries/crew-roster')
 
 const TODAY = '2026-08-21'
 const USER_ID = '66666666-6666-4666-8666-666666666666'
@@ -97,6 +97,7 @@ describe('who may use the roster', () => {
     expect(await sql`select id from crews where roster_confirmed_on is not null`).toHaveLength(0)
     expect(await rows()).toMatchObject([{ crew: 'Crew A', first_name: 'Test', to: null }])
     expect(await getCrewRoster({ role: 'crew' }, TODAY)).toBeNull()
+    expect(await getCrewDay({ role: 'crew' }, TODAY)).toBeNull()
   })
 })
 
@@ -239,5 +240,27 @@ describe('confirming a roster', () => {
     expect((await getCrewRoster({ role: 'office' }, TODAY))?.crews[0]?.isStale).toBe(false)
     const others = await sql`select id from crews where id = ${crewB} and roster_confirmed_on is null`
     expect(others).toHaveLength(1)
+  })
+})
+
+describe('who was on which truck', () => {
+  it('answers through the crew, for trucks only, including one sold since', async () => {
+    await addOne()
+    await sql`
+      with machines as (
+        insert into equipment (name, category, status, deleted_at) values
+          ('Old truck', 'truck', 'sold', now()), ('Some mower', 'mower_push', 'active', null)
+        returning id
+      )
+      insert into crew_equipment_assignments (equipment_id, crew_id, crew, assigned_on, released_on)
+      select id, ${crewA}, 'Crew A', '2026-04-06', '2026-07-31' from machines`
+
+    const june = await getCrewDay({ role: 'office' }, '2026-06-05')
+    expect(june).toMatchObject([
+      { name: 'Crew A', people: [{ firstName: 'Test' }], trucks: [{ name: 'Old truck' }] },
+      { name: 'Crew B', people: [], trucks: [] },
+    ])
+    const august = await getCrewDay({ role: 'office' }, '2026-08-05')
+    expect(august?.[0]).toMatchObject({ people: [{ firstName: 'Test' }], trucks: [] })
   })
 })

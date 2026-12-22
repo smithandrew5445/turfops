@@ -1,13 +1,15 @@
 import { LockKeyhole, Users } from 'lucide-react'
 import type { Metadata } from 'next'
 
+import { calendarDate } from '@/actions/crew-assignments.schema'
 import { requirePermission } from '@/auth/guard'
+import { CrewDayLookup } from '@/components/office/crews-day-lookup'
 import { AddPersonForm } from '@/components/office/crews-roster-forms'
 import { CrewRosterCard, PastRoster } from '@/components/office/crews-roster-panel'
 import { LinkButton } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { brand } from '@/config/brand'
-import { getCrewRoster } from '@/db/queries/crew-roster'
+import { getCrewDay, getCrewRoster } from '@/db/queries/crew-roster'
 
 // THE STANDING CREW ROSTER (TURF-069). Office-only. On the public demo it is the same screen with
 // nobody in it: the seed writes no people and the nightly reset removes any that were typed.
@@ -16,7 +18,27 @@ export const metadata: Metadata = {
   title: `Crews — ${brand.name}`,
 }
 
-export default async function CrewsPage() {
+const pastDay = calendarDate('A day')
+
+/** The `?on=` day. Untrusted: it is whatever is in the address bar. */
+function readDay(raw: string | string[] | undefined, today: string) {
+  if (raw === undefined) return { on: '', isValid: false, error: undefined }
+  const parsed = pastDay.safeParse(raw)
+  if (!parsed.success) {
+    const on = typeof raw === 'string' ? raw : ''
+    return { on, isValid: false, error: parsed.error.issues[0]?.message }
+  }
+  if (parsed.data > today) {
+    return { on: parsed.data, isValid: false, error: 'Choose today or an earlier day.' }
+  }
+  return { on: parsed.data, isValid: true, error: undefined }
+}
+
+export default async function CrewsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
   const auth = await requirePermission('roster:manage')
   const roster = auth.ok ? await getCrewRoster({ role: auth.data.role }) : null
 
@@ -37,10 +59,20 @@ export default async function CrewsPage() {
     )
   }
 
+  const asked = readDay((await searchParams).on, roster.today)
+  const crewDay = asked.isValid ? await getCrewDay({ role: auth.data.role }, asked.on) : null
+
   const activeCrews = roster.crews
     .filter((crew) => crew.isActive)
     .map((crew) => ({ id: crew.id, name: crew.name }))
   const hasAnyone = roster.past.length > 0 || roster.crews.some((crew) => crew.people.length > 0)
+
+  // The answer goes above the roster, so it is on screen when the page loads. A `#fragment` cannot do
+  // it: this page streams in behind loading.tsx, after the browser has already tried to scroll.
+  const hasAsked = asked.isValid || asked.error !== undefined
+  const lookup = (
+    <CrewDayLookup on={asked.on} error={asked.error} crews={crewDay} today={roster.today} />
+  )
 
   return (
     <>
@@ -49,6 +81,8 @@ export default async function CrewsPage() {
         Who is normally on each crew. Update it when somebody starts, moves or leaves. It is not a
         daily sign-in, and it does not say who worked a particular stop.
       </p>
+
+      {hasAsked ? lookup : null}
 
       {hasAnyone ? (
         <>
@@ -78,6 +112,8 @@ export default async function CrewsPage() {
           />
         </div>
       )}
+
+      {hasAsked ? null : lookup}
 
       <section
         id="add-person"

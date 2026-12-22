@@ -211,7 +211,7 @@ numbers (permitted by the baseline, but no feature needs one yet).
 - [x] Names are text; no field below the baseline's line
 - [x] A departing person is severed, never deleted, and history still resolves
 - [ ] `visits.crew_size` is unchanged and still the sole input to `visits_labor_hours_reconcile`
-- [ ] "Who was on which truck on ⟨date⟩" resolves, and renders "no truck assigned" for a crew without one
+- [x] "Who was on which truck on ⟨date⟩" resolves, and renders "no truck assigned" for a crew without one
 - [ ] A crew_size / roster disagreement surfaces on an office screen and blocks nothing
 
 ## Decisions, 2026-12-22 (owner)
@@ -231,7 +231,7 @@ numbers (permitted by the baseline, but no feature needs one yet).
 3. [x] Office roster screen at `/crews`, with the "as of" date. Typos: people from before are
    offered by name, a near miss is stopped, and a name can be corrected everywhere it appears. "Yes,
    still right" clears the season-old question (migration 0016, `crews.roster_confirmed_on`)
-4. [ ] Who was on which truck on a date
+4. [x] Who was on which truck on a date: "Look up a day" on `/crews` (`?on=YYYY-MM-DD`)
 5. [ ] Half B on the visit. The seed's visit rows must set the new column to null explicitly, because
    the reset only restores columns those rows mention
 6. [ ] The crew size / roster disagreement flag

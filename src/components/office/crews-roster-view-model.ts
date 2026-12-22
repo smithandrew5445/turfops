@@ -174,3 +174,55 @@ function editDistance(a: string, b: string): number {
   }
   return previous[b.length] ?? 0
 }
+
+/** One stretch of a truck being with a crew. */
+export type TruckRow = {
+  id: string
+  crewId: string
+  name: string
+  assignedOn: string
+  releasedOn: string | null
+}
+
+export type CrewDay = {
+  id: string
+  name: string
+  people: readonly RosterRow[]
+  trucks: readonly TruckRow[]
+  /** The last change to this crew's people on or before that day, so an old claim shows its age. */
+  peopleAsOf: string | null
+}
+
+/**
+ * Who was on which truck on a day, joined through the crew: people follow crews, not trucks, so there
+ * is no person-to-truck record to look up. A crew with no truck that day is normal, not missing data.
+ */
+export function buildCrewDay(
+  crews: readonly RosterCrewRow[],
+  people: readonly RosterRow[],
+  trucks: readonly TruckRow[],
+  on: string,
+): readonly CrewDay[] {
+  const covers = (row: { assignedOn: string; releasedOn: string | null }) =>
+    row.assignedOn <= on && (row.releasedOn === null || row.releasedOn >= on)
+
+  return crews
+    .map((crew) => {
+      const own = people.filter((row) => row.crewId === crew.id)
+      return {
+        crew,
+        day: {
+          id: crew.id,
+          name: crew.name,
+          people: own.filter(covers).sort(byName),
+          trucks: trucks
+            .filter((row) => row.crewId === crew.id && covers(row))
+            .sort((a, b) => a.name.localeCompare(b.name)),
+          peopleAsOf: lastChange(own, on),
+        },
+      }
+    })
+    // A crew retired since then still belongs in the answer if it had anybody or anything that day.
+    .filter(({ crew, day }) => crew.isActive || day.people.length > 0 || day.trucks.length > 0)
+    .map(({ day }) => day)
+}
