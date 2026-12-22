@@ -17,6 +17,7 @@ import { SignedOutCachePurge } from '@/components/field/signed-out-cache-purge'
 import { VisitActionBar } from '@/components/field/visit-action-bar'
 import { UnsentWorkNotice } from '@/components/field/unsent-work-notice'
 import { VisitDraftProvider } from '@/components/field/visit-draft'
+import { WhoWasHereField } from '@/components/field/who-was-here-field'
 import { StandingNotesPanel } from '@/components/shared/standing-notes-panel'
 import { EmptyState } from '@/components/ui/empty-state'
 import { LinkButton } from '@/components/ui/button'
@@ -370,6 +371,10 @@ export default async function TodayPage() {
                     initialCrewSize={day.initialCrewSize}
                     isEditable={current.status === 'scheduled' || current.status === 'in_progress'}
                   />
+                  <WhoWasHereField
+                    carriedNames={day.carriedNames}
+                    isEditable={current.status === 'scheduled' || current.status === 'in_progress'}
+                  />
                   {current.scope.length > 0 ? (
                     <ScopeChecklist visitId={current.visitId} items={current.scope} />
                   ) : null}
@@ -453,6 +458,7 @@ export default async function TodayPage() {
             // rather than defaulted: a completion with no crew size is refused at the boundary, so a
             // missing prop must be a type error and not a screen whose Complete silently fails.
             initialCrewSize={day.initialCrewSize}
+            carriedNames={day.carriedNames}
             presetLabelsById={presetLabelsById}
             scopeLabelsById={scopeLabelsById}
             scopeItemIds={current.scope.map((item) => item.id)}

@@ -139,6 +139,8 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // The demo banner asks for made-up names.
   'crew_person_assignments.first_name': 'crew roster; never seeded, emptied by the nightly reset',
   'crew_person_assignments.last_name': 'crew roster; never seeded, emptied by the nightly reset',
+  // Matches no fragment above, and is listed because it holds names all the same.
+  'visits.who_was_here': 'optional crew free text; seeded as null, so the nightly reset clears it',
 }
 
 /**

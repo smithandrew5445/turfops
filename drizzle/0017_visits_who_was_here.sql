@@ -1,0 +1,1 @@
+ALTER TABLE "visits" ADD COLUMN "who_was_here" text;

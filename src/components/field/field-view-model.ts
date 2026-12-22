@@ -202,6 +202,11 @@ export type FieldDay = {
    * analysis figure — per-worker profitability stays office-only (CLAUDE.md).
    */
   initialCrewSize: number
+  /**
+   * Who this crew typed at its previous stop this shift, to start the next one with (TURF-069). Their
+   * own words back, never the office roster. Null when they left it blank or the shift has just begun.
+   */
+  carriedNames: string | null
 }
 
 export const SKIP_REASON_PRESETS = [

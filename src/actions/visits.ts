@@ -494,6 +494,7 @@ export async function completeVisit(input: unknown): Promise<Result<VisitMutatio
       // visits_complete_requires_costing, and reconciled against the timestamps by
       // visits_labor_hours_reconcile.
       crewSize: data.crewSize,
+      whoWasHere: data.whoWasHere,
       equipmentUsed: data.equipmentUsed,
       crewNote: data.crewNote,
       accumulationInches: data.accumulationInches,

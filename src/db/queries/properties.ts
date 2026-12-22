@@ -255,6 +255,7 @@ function toActivityEntry(
     serviceType: visit.serviceType as ServiceType,
     occurredAtLabel: formatDate(occurredAt),
     crewNote: visit.crewNote,
+    whoWasHere: visit.whoWasHere,
     photos,
     materials: deriveMaterials(visit),
     // Spread, so the KEY stays absent when the row query omitted it for a viewer without

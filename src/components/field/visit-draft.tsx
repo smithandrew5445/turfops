@@ -32,6 +32,7 @@ import { createContext, useCallback, useContext, useMemo, useSyncExternalStore }
 
 import { accumulationAfterTap, parseAccumulation } from './accumulation'
 import { parseCrewSize } from './crew-size'
+import { parseWhoWasHere } from './who-was-here'
 import { materialsAfterPresetTap } from './materials'
 
 export type VisitDraft = {
@@ -79,6 +80,8 @@ export type VisitDraft = {
    * ever set by the snow control. Null means untouched, which is never sent as 0.
    */
   accumulationInches: string | null
+  /** Who was at the stop. Null means untouched and '' means cleared: see `resolveWhoWasHere`. */
+  whoWasHere: string | null
 }
 
 const EMPTY_DRAFT: VisitDraft = {
@@ -89,6 +92,7 @@ const EMPTY_DRAFT: VisitDraft = {
   materialsQuantity: null,
   noSaltReason: null,
   accumulationInches: null,
+  whoWasHere: null,
 }
 
 function storageKey(visitId: string): string {
@@ -122,6 +126,7 @@ function parseDraft(raw: string | null): VisitDraft | null {
       materialsQuantity,
       noSaltReason,
       accumulationInches,
+      whoWasHere,
     } = parsed as Partial<VisitDraft>
     return {
       // Filtered to strings rather than trusted: this value survives an app version change, and a
@@ -143,6 +148,7 @@ function parseDraft(raw: string | null): VisitDraft | null {
       materialsQuantity: typeof materialsQuantity === 'string' ? materialsQuantity : null,
       noSaltReason: typeof noSaltReason === 'string' ? noSaltReason : null,
       accumulationInches: parseAccumulation(accumulationInches),
+      whoWasHere: parseWhoWasHere(whoWasHere),
     }
   } catch {
     return null
@@ -235,6 +241,8 @@ type VisitDraftContextValue = {
   setNoSaltReason(reason: string): void
   /** Choose this pass's accumulation tier, or clear it by re-tapping the same one (TURF-014). */
   toggleAccumulation(value: string): void
+  /** Store who was at the stop. An emptied box is kept as '', unlike the other text fields. */
+  setWhoWasHere(names: string): void
   clear(): void
 }
 
@@ -277,6 +285,7 @@ export function VisitDraftProvider({
       materialsQuantity: null,
       noSaltReason: null,
       accumulationInches: null,
+      whoWasHere: null,
     }),
     [initialDoneScopeIds],
   )
@@ -344,6 +353,11 @@ export function VisitDraftProvider({
         storeFor(visitId, initial).update((current) => ({
           ...current,
           accumulationInches: accumulationAfterTap(current.accumulationInches, value),
+        })),
+      setWhoWasHere: (names) =>
+        storeFor(visitId, initial).update((current) => ({
+          ...current,
+          whoWasHere: parseWhoWasHere(names),
         })),
       clear: () => storeFor(visitId, initial).clear(),
     }),

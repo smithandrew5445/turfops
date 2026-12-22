@@ -39,6 +39,7 @@ import { composeMaterials } from './materials'
 import { useVisitDraft } from './visit-draft'
 import { STOP_STATUS_PENDING_LABEL, useVisitProgress } from './use-visit-progress'
 import { buildCrewNote, laborHoursForCrew } from './visit-progress'
+import { resolveWhoWasHere } from './who-was-here'
 import { TimestampCorrection, type TimestampOverride } from './timestamp-correction'
 
 export type VisitActionBarProps = {
@@ -63,6 +64,8 @@ export type VisitActionBarProps = {
    * is not hypothetical — it is the bug this prop fixes, and a type error is how it stays fixed.
    */
   initialCrewSize: number
+  /** Who this crew said was at its previous stop this shift (TURF-069). Sent unless they change it. */
+  carriedNames: string | null
   /** Labels for the tapped presets and scope items, so the draft can be summarised into a note. */
   presetLabelsById: Readonly<Record<string, string>>
   scopeLabelsById: Readonly<Record<string, string>>
@@ -110,6 +113,7 @@ export function VisitActionBar({
   assignedCrew,
   arrivalAtIso,
   initialCrewSize,
+  carriedNames,
   presetLabelsById,
   scopeLabelsById,
   scopeItemIds,
@@ -219,6 +223,8 @@ export function VisitActionBar({
         // only the snow control can set it, so the draft holds null on every other stop, and the
         // action plus `visits_accumulation_snow_only` both refuse it on a non-snow visit anyway.
         accumulationInches: draft.accumulationInches,
+        // Optional, and '' is stored as null by the schema.
+        whoWasHere: resolveWhoWasHere(draft.whoWasHere, carriedNames),
       }
       // NO MONEY FIELD. `revenueMicros` and friends are a separate permission
       // (visit:write:job_costing) and the outbox refuses them at enqueue. Nothing here can grow one

@@ -742,6 +742,9 @@ function addComplete(spec: CompleteSpec): string {
     accumulationInches: spec.accumulationInches ?? null,
     materialsUsed: spec.materialsUsed ?? null,
     noSaltExceptionReason: spec.noSaltExceptionReason ?? null,
+    // Always null, and written out: the seed names nobody (TURF-069), and the nightly reset only puts
+    // back columns a seed row mentions, so leaving this out would keep a visitor's text.
+    whoWasHere: null,
     materialsBilledMicros: spec.materialsBilled === undefined ? null : dollars(spec.materialsBilled),
     crewNote: spec.crewNote ?? null,
     completedAt: departureAt,

@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq, isNull } from 'drizzle-orm'
 
 import {
   buildCrewDay,
@@ -12,6 +12,7 @@ import { db } from '@/db/client'
 import { crewPersonAssignments } from '@/db/schema/crew-people'
 import { crews } from '@/db/schema/crews'
 import { crewEquipmentAssignments, equipment } from '@/db/schema/equipment'
+import { visits } from '@/db/schema/visits'
 import { can } from '@/lib/auth'
 import { businessLocalDate } from '@/lib/datetime'
 import type { Viewer } from './viewer'
@@ -33,14 +34,14 @@ export async function getCrewRoster(
 }
 
 /**
- * Each crew's people and trucks on one day (TURF-069). Null for a role that may not see the roster.
+ * Each crew's usual people and trucks on one day, and who it said was at its stops (TURF-069). Null for a role that may not see the roster.
  *
  * Includes trucks sold or removed since, because the question is about then. Selects no price column.
  */
 export async function getCrewDay(viewer: Viewer, on: string): Promise<readonly CrewDay[] | null> {
   if (!can(viewer.role, 'roster:manage')) return null
 
-  const [crewRows, personRows, truckRows] = await Promise.all([
+  const [crewRows, personRows, truckRows, stopRows] = await Promise.all([
     selectCrews(),
     selectPeople(),
     db
@@ -54,9 +55,16 @@ export async function getCrewDay(viewer: Viewer, on: string): Promise<readonly C
       .from(crewEquipmentAssignments)
       .innerJoin(equipment, eq(equipment.id, crewEquipmentAssignments.equipmentId))
       .where(eq(equipment.category, 'truck')),
+    db
+      .select({ crewId: visits.crewId, names: visits.whoWasHere })
+      .from(visits)
+      .where(
+        and(eq(visits.scheduledDate, on), eq(visits.status, 'complete'), isNull(visits.deletedAt)),
+      )
+      .orderBy(asc(visits.departureAt)),
   ])
 
-  return buildCrewDay(crewRows, personRows, truckRows, on)
+  return buildCrewDay(crewRows, personRows, truckRows, stopRows, on)
 }
 
 function selectCrews() {

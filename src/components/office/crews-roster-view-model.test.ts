@@ -144,7 +144,7 @@ describe('buildCrewDay', () => {
     ...overrides,
   })
   const on = (day: string, people: RosterRow[], trucks: TruckRow[], crews = [CREW_A, CREW_B]) =>
-    buildCrewDay(crews, people, trucks, day).map((crew) => ({
+    buildCrewDay(crews, people, trucks, [], day).map((crew) => ({
       crew: crew.name,
       people: crew.people.map((row) => row.firstName),
       trucks: crew.trucks.map((row) => row.name),
@@ -184,8 +184,29 @@ describe('buildCrewDay', () => {
     expect(on('2026-06-05', people, [], [retired])).toHaveLength(0)
   })
 
+  it('keeps what the crew wrote apart from its usual people, even for a crew retired since', () => {
+    const retired = { ...CREW_A, isActive: false }
+    const stops = [
+      { crewId: 'a', names: 'Sam, Alex' },
+      { crewId: 'a', names: 'SAM, ALEX' },
+      { crewId: 'a', names: 'Sam' },
+      { crewId: 'a', names: null },
+      { crewId: null, names: 'No crew' },
+    ]
+    expect(buildCrewDay([retired], [], [], stops, '2026-06-05')).toMatchObject([
+      {
+        people: [],
+        wrote: [
+          { names: 'Sam, Alex', stops: 2 },
+          { names: 'Sam', stops: 1 },
+        ],
+        finishedStops: 4,
+      },
+    ])
+  })
+
   it('dates the people by the last change before that day, not since', () => {
     const people = [person({ assignedOn: '2026-04-06' }), person({ assignedOn: '2026-07-01' })]
-    expect(buildCrewDay([CREW_A], people, [], '2026-06-05')[0]?.peopleAsOf).toBe('2026-04-06')
+    expect(buildCrewDay([CREW_A], people, [], [], '2026-06-05')[0]?.peopleAsOf).toBe('2026-04-06')
   })
 })

@@ -208,6 +208,15 @@ export const visits = pgTable(
      */
     crewSize: smallint('crew_size'),
 
+    /**
+     * Who was at this stop, as the crew typed it (TURF-069). Optional, and null on most visits.
+     *
+     * TEXT, never a reference to `crew_person_assignments`, and never filled in from it: the roster is
+     * usually wrong on a snow night, and copying it here would turn a stale list into a record. It does
+     * not feed `crew_size` either.
+     */
+    whoWasHere: text('who_was_here'),
+
     equipmentUsed: text('equipment_used'),
 
     // Integer microdollars (see src/lib/money.ts), never float. bigint because int4 overflows

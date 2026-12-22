@@ -1,7 +1,8 @@
 import 'server-only'
 
-import { and, asc, count, eq, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gte, isNull, ne, sql } from 'drizzle-orm'
 
+import { SAME_SHIFT_HOURS } from '@/components/field/who-was-here'
 import { db } from '@/db/client'
 import { crews } from '@/db/schema/crews'
 import { customers } from '@/db/schema/customers'
@@ -295,4 +296,39 @@ export async function getDivisionsWithWorkOnDate(
     name: row.name,
     visitCount: Number(row.visitCount),
   }))
+}
+
+/**
+ * What the current stop's crew typed under "Who was here?" at the last stop it finished (TURF-069).
+ *
+ * Only the LAST stop counts, and only if they left it within `SAME_SHIFT_HOURS` of `reference`: if they
+ * cleared the box there, the next stop starts blank too. It may read yesterday's route, because a snow
+ * night runs through midnight, but it returns that one crew's own text and nothing else.
+ */
+export async function getPreviousStopNames(
+  viewer: ScopedViewer,
+  currentVisitId: string,
+  reference: Date,
+): Promise<string | null> {
+  if (viewer.scope.kind === 'none') return null
+
+  const [previous] = await db
+    .select({ names: visits.whoWasHere })
+    .from(visits)
+    .where(
+      and(
+        eq(
+          visits.crewId,
+          db.select({ id: visits.crewId }).from(visits).where(eq(visits.id, currentVisitId)),
+        ),
+        ne(visits.id, currentVisitId),
+        eq(visits.status, 'complete'),
+        isNull(visits.deletedAt),
+        gte(visits.departureAt, new Date(reference.getTime() - SAME_SHIFT_HOURS * 3_600_000)),
+      ),
+    )
+    .orderBy(desc(visits.departureAt), desc(visits.completedAt))
+    .limit(1)
+
+  return previous?.names ?? null
 }

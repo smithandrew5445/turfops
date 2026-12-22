@@ -68,6 +68,7 @@ const MUTABLE_COLUMNS = [
   // exactly the column the seed's own `labor_hours` reconcile against, so the leftover would make the
   // demo's most carefully constructed rows fail their own check constraint on the next re-seed.
   'crew_size',
+  'who_was_here',
   'equipment_used',
   'crew_note',
   'accumulation_inches',
@@ -100,6 +101,7 @@ const COLUMN_SOURCE = {
   departure_source: 'departureSource',
   labor_hours: 'laborHours',
   crew_size: 'crewSize',
+  who_was_here: 'whoWasHere',
   equipment_used: 'equipmentUsed',
   crew_note: 'crewNote',
   accumulation_inches: 'accumulationInches',

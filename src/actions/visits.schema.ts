@@ -327,6 +327,9 @@ export const completeVisitSchema = z.object({
    * tighter bound is the honest shape of the field.
    */
   noSaltExceptionReason: optionalNote(300),
+  /** Who was at the stop, as typed (TURF-069). Optional, so an app version that predates it and an entry
+   *  already queued offline both still complete. */
+  whoWasHere: optionalNote(300),
   /** Office-only. A crew caller supplying revenue is rejected by the action's permission check,
    *  not silently ignored — silently dropping a field a caller believes was saved is the
    *  ADR-0003 failure mode. */

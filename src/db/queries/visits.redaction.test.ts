@@ -15,9 +15,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RouteStop } from './todays-route'
 
 const getRouteForDate = vi.hoisted(() => vi.fn())
+const getPreviousStopNames = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null))
 
 vi.mock('./todays-route', () => ({
   getRouteForDate,
+  getPreviousStopNames,
   getDivisionsWithWorkOnDate: vi.fn(),
 }))
 

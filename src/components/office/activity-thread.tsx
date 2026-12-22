@@ -216,6 +216,12 @@ function ActivityRow({
           </p>
         ) : null}
 
+        {entry.whoWasHere ? (
+          <p className="mt-1 text-sm break-words text-ink-muted">
+            <span className="font-medium text-ink">Who was here:</span> {entry.whoWasHere}
+          </p>
+        ) : null}
+
         {entry.materials ? <MaterialsLine materials={entry.materials} /> : null}
 
         {entry.laborHoursLabel ? (

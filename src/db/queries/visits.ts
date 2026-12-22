@@ -38,7 +38,7 @@ import type { StandingCrewNote, ServiceType, VisitStatus } from '@/components/of
 import { noPileNoteBody, noSaltNoteBody } from '@/components/office/property-view-model'
 
 import { resolveInitialCrewSize } from '@/components/field/crew-size'
-import { getRouteForDate, type RouteStop } from './todays-route'
+import { getPreviousStopNames, getRouteForDate, type RouteStop } from './todays-route'
 
 const PHOTO_URL_TTL_SECONDS = 60 * 15
 
@@ -514,6 +514,11 @@ export async function getTodayForCrew(
   const currentIndex = activeIndex !== -1 ? activeIndex : nextIndex
   const current = currentIndex === -1 ? undefined : stops[currentIndex]
 
+  // Measured from arrival once the crew is on site, so a five-hour job does not lose the names halfway.
+  const carriedNames = current
+    ? await getPreviousStopNames(viewer, current.visitId, current.arrivalAt ?? new Date())
+    : null
+
   let currentVisit: CurrentVisit | null = null
   if (current) {
     const elapsedMinutes =
@@ -586,6 +591,7 @@ export async function getTodayForCrew(
     initialCrewSize: resolveInitialCrewSize(
       stops.filter((stop) => stop.status === 'complete').map((stop) => stop.crewSize),
     ),
+    carriedNames,
   }
 
   // THE TRIPWIRE, AT THE ONLY CREW READ BOUNDARY THERE IS.

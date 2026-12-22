@@ -184,6 +184,9 @@ export type TruckRow = {
   releasedOn: string | null
 }
 
+/** What a crew typed under "Who was here?" at one finished stop, or null if it left that blank. */
+export type StopNamesRow = { crewId: string | null; names: string | null }
+
 export type CrewDay = {
   id: string
   name: string
@@ -191,6 +194,9 @@ export type CrewDay = {
   trucks: readonly TruckRow[]
   /** The last change to this crew's people on or before that day, so an old claim shows its age. */
   peopleAsOf: string | null
+  /** What the crew wrote at its stops that day, each different answer once, with how many stops. */
+  wrote: readonly { names: string; stops: number }[]
+  finishedStops: number
 }
 
 /**
@@ -201,6 +207,7 @@ export function buildCrewDay(
   crews: readonly RosterCrewRow[],
   people: readonly RosterRow[],
   trucks: readonly TruckRow[],
+  stops: readonly StopNamesRow[],
   on: string,
 ): readonly CrewDay[] {
   const covers = (row: { assignedOn: string; releasedOn: string | null }) =>
@@ -209,6 +216,7 @@ export function buildCrewDay(
   return crews
     .map((crew) => {
       const own = people.filter((row) => row.crewId === crew.id)
+      const ownStops = stops.filter((row) => row.crewId === crew.id)
       return {
         crew,
         day: {
@@ -219,10 +227,26 @@ export function buildCrewDay(
             .filter((row) => row.crewId === crew.id && covers(row))
             .sort((a, b) => a.name.localeCompare(b.name)),
           peopleAsOf: lastChange(own, on),
+          wrote: countNames(ownStops),
+          finishedStops: ownStops.length,
         },
       }
     })
     // A crew retired since then still belongs in the answer if it had anybody or anything that day.
-    .filter(({ crew, day }) => crew.isActive || day.people.length > 0 || day.trucks.length > 0)
+    .filter(
+      ({ crew, day }) =>
+        crew.isActive || day.people.length > 0 || day.trucks.length > 0 || day.finishedStops > 0,
+    )
     .map(({ day }) => day)
+}
+
+function countNames(stops: readonly StopNamesRow[]): CrewDay['wrote'] {
+  const counts = new Map<string, { names: string; stops: number }>()
+  for (const { names } of stops) {
+    if (names === null) continue
+    const key = names.toLowerCase()
+    const seen = counts.get(key)
+    counts.set(key, { names: seen?.names ?? names, stops: (seen?.stops ?? 0) + 1 })
+  }
+  return [...counts.values()]
 }

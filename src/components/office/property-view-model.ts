@@ -292,6 +292,8 @@ export type ActivityEntry = {
   // entries from two sources must interleave, the merge will need a comparable instant — add
   // it then, with the merge that uses it, rather than carrying an unread field until.
   crewNote: string | null
+  /** Who the crew said was there, as typed (TURF-069). Null on most visits. */
+  whoWasHere: string | null
   photos: readonly VisitPhoto[]
   materials: VisitMaterials | null
   /** Null on a seasonal-flat snow push that is not separately billed — not "missing". */

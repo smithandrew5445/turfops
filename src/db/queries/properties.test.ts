@@ -73,6 +73,7 @@ function visit(overrides: Partial<PropertyActivityVisit> = {}): PropertyActivity
     laborHours: '0.77',
     equipmentUsed: null,
     crewNote: null,
+    whoWasHere: null,
     completedAt: new Date('2026-08-14T13:58:00Z'),
     skipReason: null,
     skipNote: null,

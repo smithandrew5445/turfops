@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { completeVisitSchema, startVisitSchema } from '@/actions/visits.schema'
 
 import { MAX_REASON_LENGTH, composeMaterials } from './materials'
+import { resolveWhoWasHere, WHO_WAS_HERE_MAX } from './who-was-here'
 import { buildCrewNote, laborHoursForCrew } from './visit-progress'
 
 // THE PAYLOAD THE CREW SCREEN BUILDS MUST SATISFY THE SCHEMA IT IS SENT TO (TURF-020).
@@ -54,6 +55,8 @@ function completionPayload(overrides: Record<string, unknown> = {}): Record<stri
     materialsUsed: composeMaterials(null, null),
     // Null on every stop but the rare no-salt conflict (TURF-028 (d)).
     noSaltExceptionReason: null,
+    // '' is what an untouched box sends (TURF-069).
+    whoWasHere: resolveWhoWasHere(null, null),
     ...overrides,
   }
 }
@@ -111,6 +114,21 @@ describe('the completion payload the crew screen builds', () => {
       completionPayload({ crewSize, laborHours: laborHoursForCrew(arrivalAt, departureAt, crewSize) }),
     )
     expect(parsed.error?.issues.map((issue) => issue.path.join('.')) ?? []).toEqual([])
+  })
+
+  it('stores an untouched "who was here" as null, and never requires it', () => {
+    const { whoWasHere: _omitted, ...queuedByAnOlderApp } = completionPayload()
+    for (const payload of [completionPayload(), queuedByAnOlderApp]) {
+      const parsed = completeVisitSchema.safeParse(payload)
+      expect(parsed.success && parsed.data.whoWasHere).toBeNull()
+    }
+  })
+
+  it('accepts the longest "who was here" the box allows, and nothing longer', () => {
+    const parse = (length: number) =>
+      completeVisitSchema.safeParse(completionPayload({ whoWasHere: 'x'.repeat(length) })).success
+    expect(parse(WHO_WAS_HERE_MAX)).toBe(true)
+    expect(parse(WHO_WAS_HERE_MAX + 1)).toBe(false)
   })
 
   it('carries no money field', () => {

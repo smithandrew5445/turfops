@@ -58,8 +58,8 @@ function CrewDayAnswer({ on, crews }: { on: string; crews: readonly CrewDay[] })
       <h3 className="font-display text-lg font-bold tracking-tight text-ink">{day(on)}</h3>
       {/* The limit is stated with the answer, because this is the screen that would be quoted. */}
       <p className="mt-1 max-w-prose text-sm text-ink-muted">
-        The crew’s usual people and truck on that day, not a record of who worked. Snow nights are
-        often different.
+        The usual people and truck come from the crew list, and are not a record of who worked. “Who was
+        here” is what the crew wrote at its stops on that day’s route.
       </p>
       <ul className="mt-3 divide-y divide-hairline">
         {crews.map((crew) => (
@@ -72,7 +72,7 @@ function CrewDayAnswer({ on, crews }: { on: string; crews: readonly CrewDay[] })
                   ? 'No truck assigned'
                   : crew.trucks.map((truck) => truck.name).join(', ')}
               </dd>
-              <dt className="text-ink-muted">People</dt>
+              <dt className="text-ink-muted">Usual people</dt>
               <dd>
                 {crew.people.length === 0
                   ? 'Nobody recorded'
@@ -82,6 +82,22 @@ function CrewDayAnswer({ on, crews }: { on: string; crews: readonly CrewDay[] })
                     Crew last changed {day(crew.peopleAsOf)}
                   </span>
                 )}
+              </dd>
+              <dt className="text-ink-muted">Who was here</dt>
+              <dd className="min-w-0 break-words">
+                {crew.wrote.length === 0
+                  ? crew.finishedStops === 0
+                    ? 'No finished stops'
+                    : 'Nothing written down'
+                  : crew.wrote.map(({ names, stops }) => (
+                      <span key={names} className="block">
+                        {names}{' '}
+                        <span className="text-sm text-ink-muted">
+                          ({stops} of {crew.finishedStops}{' '}
+                          {crew.finishedStops === 1 ? 'stop' : 'stops'})
+                        </span>
+                      </span>
+                    ))}
               </dd>
             </dl>
           </li>

@@ -206,11 +206,11 @@ numbers (permitted by the baseline, but no feature needs one yet).
       new table is registered in it with a reason
 - [ ] One code path on both deployments; no `isDemoMode()` branch anywhere near it
 - [x] The standing roster always renders its "as of" date, and says so plainly past ~120 days
-- [ ] Half B never defaults from Half A
-- [ ] No FK from any visit/photo/equipment record to a person row
+- [x] Half B never defaults from Half A
+- [x] No FK from any visit/photo/equipment record to a person row
 - [x] Names are text; no field below the baseline's line
 - [x] A departing person is severed, never deleted, and history still resolves
-- [ ] `visits.crew_size` is unchanged and still the sole input to `visits_labor_hours_reconcile`
+- [x] `visits.crew_size` is unchanged and still the sole input to `visits_labor_hours_reconcile`
 - [x] "Who was on which truck on ⟨date⟩" resolves, and renders "no truck assigned" for a crew without one
 - [ ] A crew_size / roster disagreement surfaces on an office screen and blocks nothing
 
@@ -232,8 +232,11 @@ numbers (permitted by the baseline, but no feature needs one yet).
    offered by name, a near miss is stopped, and a name can be corrected everywhere it appears. "Yes,
    still right" clears the season-old question (migration 0016, `crews.roster_confirmed_on`)
 4. [x] Who was on which truck on a date: "Look up a day" on `/crews` (`?on=YYYY-MM-DD`)
-5. [ ] Half B on the visit. The seed's visit rows must set the new column to null explicitly, because
-   the reset only restores columns those rows mention
+5. [x] Half B on the visit: `visits.who_was_here` (migration 0017), an optional box on the crew's stop
+   screen, shown on the office's visit history and in "Look up a day". "The same night" is the crew's
+   last finished stop, if they left it within 4 hours, so names survive midnight but do not reach the
+   next morning. A box left blank or cleared carries as blank. The seed sets the column to null
+   explicitly, because the reset only restores columns those rows mention
 6. [ ] The crew size / roster disagreement flag
 
 ## Notes

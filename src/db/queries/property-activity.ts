@@ -78,6 +78,7 @@ export type PropertyActivityVisit = {
   laborHours: string | null
   equipmentUsed: string | null
   crewNote: string | null
+  whoWasHere: string | null
   completedAt: Date | null
   skipReason: string | null
   skipNote: string | null
@@ -161,6 +162,7 @@ const VISIT_THREAD_COLUMNS = {
   laborHours: visits.laborHours,
   equipmentUsed: visits.equipmentUsed,
   crewNote: visits.crewNote,
+  whoWasHere: visits.whoWasHere,
   completedAt: visits.completedAt,
   skipReason: visits.skipReason,
   skipNote: visits.skipNote,

@@ -14,9 +14,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RouteStop } from './todays-route'
 
 const getRouteForDate = vi.hoisted(() => vi.fn())
+const getPreviousStopNames = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null))
 
 vi.mock('./todays-route', () => ({
   getRouteForDate,
+  getPreviousStopNames,
   getDivisionsWithWorkOnDate: vi.fn(),
 }))
 
@@ -882,5 +884,22 @@ describe('notePresetsFor', () => {
   it('gives a treatment stop no mowing-only notes', async () => {
     const { notePresetsFor } = await import('./visits')
     expect(notePresetsFor('treatment').map((preset) => preset.id)).not.toContain('extra-trimming')
+  })
+})
+
+describe('the names carried from the previous stop (TURF-069)', () => {
+  beforeEach(() => getPreviousStopNames.mockReset().mockResolvedValue('Sam, Alex'))
+
+  it('are looked up for the current stop, counting from arrival once the crew is on site', async () => {
+    const arrivalAt = new Date('2026-08-20T14:00:00Z')
+    getRouteForDate.mockResolvedValue(route([{ visitId: 'here', status: 'in_progress', arrivalAt }]))
+    expect((await getTodayForCrew(CREW)).carriedNames).toBe('Sam, Alex')
+    expect(getPreviousStopNames).toHaveBeenCalledWith(CREW, 'here', arrivalAt)
+  })
+
+  it('are not looked up when there is no stop to put them on', async () => {
+    getRouteForDate.mockResolvedValue([])
+    expect((await getTodayForCrew(CREW)).carriedNames).toBeNull()
+    expect(getPreviousStopNames).not.toHaveBeenCalled()
   })
 })
