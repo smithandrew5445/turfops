@@ -1,6 +1,6 @@
 # TURF-069: which employees are on which crew — and who drove which truck on a snow night
 
-**Status:** todo — **UNBLOCKED 2026-08-31.** The blocking question is answered; the design changed as a
+**Status:** in-progress (2026-12-22, branch `turf-069-crew-membership`) — **UNBLOCKED 2026-08-31.** The blocking question is answered; the design changed as a
 result. Phase 2 only (nothing person-shaped reaches the public demo, permanently).
 **Size:** L. Two halves that must not be collapsed into one — see Ruling 3.
 **Depends on:** `PURGE_ALL` in `seeded-ids.ts` (does not exist yet — see Traps). The PII half is ruled
@@ -201,7 +201,7 @@ numbers (permitted by the baseline, but no feature needs one yet).
 
 ## Acceptance criteria
 
-- [ ] `PURGE_ALL` exists in `seeded-ids.ts` with its own coverage test, before the table ships
+- [x] `PURGE_ALL` exists in `seeded-ids.ts` with its own coverage test, before the table ships
 - [ ] Nothing person-shaped is reachable on the public demo; `person-shaped.test.ts` stays green and the
       new table is registered in it with a reason
 - [ ] One code path on both deployments; no `isDemoMode()` branch anywhere near it
@@ -213,6 +213,26 @@ numbers (permitted by the baseline, but no feature needs one yet).
 - [ ] `visits.crew_size` is unchanged and still the sole input to `visits_labor_hours_reconcile`
 - [ ] "Who was on which truck on ⟨date⟩" resolves, and renders "no truck assigned" for a crew without one
 - [ ] A crew_size / roster disagreement surfaces on an office screen and blocks nothing
+
+## Decisions, 2026-12-22 (owner)
+
+- **Half B carries forward within a night.** The names a crew typed at its previous stop the same night
+  pre-fill the next one, still editable, so nobody types them fifteen times (TURF-038). They come only
+  from what that crew typed, never from the standing roster: Ruling 2 stands.
+- **Real names on the demo: accepted, with a notice.** The demo runs the same code, so someone with its
+  published login can type a real name, and it stays until the nightly reset. The demo banner asks for
+  made-up names. "Nothing person-shaped is reachable on the public demo" therefore means the seed writes
+  nobody and the reset empties the table; it does not mean the screen is absent there.
+
+## Build order
+
+1. [x] `PURGE_ALL` in the reset
+2. [x] `crew_person_assignments` (migration 0015), no reader or writer yet
+3. [ ] Office roster screen, with the "as of" date
+4. [ ] Who was on which truck on a date
+5. [ ] Half B on the visit. The seed's visit rows must set the new column to null explicitly, because
+   the reset only restores columns those rows mention
+6. [ ] The crew size / roster disagreement flag
 
 ## Notes
 

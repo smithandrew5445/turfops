@@ -32,7 +32,7 @@ const NOT_PURGEABLE: Readonly<Record<string, string>> = {
  * Tables the reset EMPTIES. Listed by hand so that emptying one more is a decision made here, not a
  * side effect of one word in `PURGE_ORDER`.
  */
-const EMPTIED_BY_RESET: readonly string[] = []
+const EMPTIED_BY_RESET: readonly string[] = ['crew_person_assignments']
 
 /**
  * Every `pgTable` the schema barrel exports, by SQL name.

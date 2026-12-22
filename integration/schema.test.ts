@@ -82,6 +82,7 @@ describe('migration replay', () => {
       'photos',
       'equipment',
       'crew_equipment_assignments',
+      'crew_person_assignments',
       'crews',
       'divisions',
       'info_categories',

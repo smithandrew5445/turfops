@@ -29,7 +29,8 @@ import {
 //
 // WHAT A CREW IS NOT: a roster. Crew composition changes daily (TURF-020), so the number of
 // people who showed up is a fact about the VISIT, not about this row. There is deliberately no
-// `crew_size` column here — see the note below `sortOrder`.
+// `crew_size` column here — see the note below `sortOrder`. Who is nominally on a crew, with dates,
+// is `crew_person_assignments` (TURF-069).
 
 /**
  * The crew's swatch on the master address list.

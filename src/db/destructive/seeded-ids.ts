@@ -1,4 +1,5 @@
 import { accounts, users } from '@/db/schema/auth'
+import { crewPersonAssignments } from '@/db/schema/crew-people'
 import { customers } from '@/db/schema/customers'
 import { divisions } from '@/db/schema/divisions'
 import { crewEquipmentAssignments, equipment } from '@/db/schema/equipment'
@@ -94,6 +95,7 @@ export type PurgeTarget = {
     | typeof properties
     | typeof customers
     | typeof crewEquipmentAssignments
+    | typeof crewPersonAssignments
     | typeof equipment
     | typeof equipmentDailyLogs
     | typeof infoArticleImages
@@ -129,6 +131,8 @@ export const PURGE_ORDER: readonly PurgeTarget[] = [
     table: crewEquipmentAssignments,
     seededIds: SEEDED_IDS.crew_equipment_assignments ?? [],
   },
+  // Real people's names, typed by a visitor or by the owner trying the screen (TURF-069).
+  { name: 'crew_person_assignments', table: crewPersonAssignments, seededIds: PURGE_ALL },
   { name: 'equipment', table: equipment, seededIds: SEEDED_IDS.equipment ?? [] },
 
   // Slice 3, children before parents.

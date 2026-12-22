@@ -4,6 +4,7 @@
 
 export * from './auth'
 export * from './crews'
+export * from './crew-people'
 export * from './divisions'
 export * from './customers'
 export * from './properties'

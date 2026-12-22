@@ -13,6 +13,9 @@ import { isDemoMode } from '@/lib/demo/demo-mode'
 // this design needs. Write-denial would have put that message on a wall the visitor hits; because
 // nothing is denied, the message belongs up front instead — before they invest effort, not after.
 //
+// THE MADE-UP NAMES LINE (TURF-069). The crew roster runs the same code here as on the owner's own
+// deployment, so a real name typed here is readable by anyone with the published login until the reset.
+//
 // Server Component and it renders NOTHING when the flag is off, so the owner's own deployment pays
 // no pixels and no bundle for it.
 //
@@ -31,6 +34,7 @@ export function DemoBanner() {
     >
       <span className="font-semibold text-ink">Demo.</span> Everything here works — go ahead and book,
       cancel or edit. The data resets to the seeded demo every night, so your changes will not stick.
+      Please use made-up names, not real people’s.
     </div>
   )
 }

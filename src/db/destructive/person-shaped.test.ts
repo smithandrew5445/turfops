@@ -130,6 +130,15 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // accepted because the feature cannot exist without it and the retention is bounded; it is recorded
   // here rather than left implicit.
   'customers.billing_phone': 'customer business contact; purgeable by the nightly reset',
+
+  // THE CREW ROSTER (TURF-069). Names and an employment type, which security-baseline.md permits. The
+  // seed writes nobody and the reset empties the table, asserted in `seeded-ids.test.ts`.
+  //
+  // The residual exposure, accepted by the owner on 2026-12-22: the demo runs the same code, so
+  // someone with its published office login can type a real name, and it stays until the next reset.
+  // The demo banner asks for made-up names.
+  'crew_person_assignments.first_name': 'crew roster; never seeded, emptied by the nightly reset',
+  'crew_person_assignments.last_name': 'crew roster; never seeded, emptied by the nightly reset',
 }
 
 /**
