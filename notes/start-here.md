@@ -22,7 +22,17 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 
 **TURF-069, crew membership, is shipped.** All six steps of the ticket's build order are on `main`: the office
 roster and day lookup at `/crews`, the optional "Who was here?" box on the crew's stop screen, and a line on
-the visit when the recorded headcount and the crew list disagree. **Next: TURF-038**, which builds on it.
+the visit when the recorded headcount and the crew list disagree. **Next: fix the nightly reset (below)**, then
+TURF-038, which builds on this ticket.
+
+- **OPEN BUG: the scheduled demo reset does not run.** Vercel Cron sends GET;
+  `src/app/api/cron/reset-demo/route.ts` exports only POST, so production answers 405 (confirmed 2026-12-22).
+  Runs made by hand with POST do work, which hid it. On 2026-12-22 the newest live visits were dated Dec 21,
+  so the board and the crew's `/today` were empty, and anything visitors type stays until a manual run.
+  Proposed fix, not started and not yet approved: also export GET behind the same secret, correct the comment
+  that says Vercel sends POST, add a test. After it deploys, check the morning after 09:00 UTC that the board
+  has stops dated that day.
+- Still to check on the live demo once the crew has stops: the "Who was here?" box. It is tested locally only.
 
 - Migrations 0015, 0016 and 0017 went to production BEFORE the code did. The migrate endpoint only knows the
   files in its own build, so the order was: `npx vercel deploy --prod --skip-domain` (a production build that
