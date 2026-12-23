@@ -20,25 +20,28 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 
 ## Where we left off (2026-12-22)
 
-**TURF-069, crew membership, is built on the local branch `turf-069-crew-membership` and is not pushed or
-deployed.** All six steps of the ticket's build order are done: the office roster and day lookup at `/crews`,
-the optional "Who was here?" box on the crew's stop screen, and a line on the visit when the recorded
-headcount and the crew list disagree. **Next: ship it**, then TURF-038, which builds on it.
+**TURF-069, crew membership, is shipped.** All six steps of the ticket's build order are on `main`: the office
+roster and day lookup at `/crews`, the optional "Who was here?" box on the crew's stop screen, and a line on
+the visit when the recorded headcount and the crew list disagree. **Next: TURF-038**, which builds on it.
 
-- Production does not have migrations 0015, 0016 and 0017. Apply them BEFORE deploying this code: the crew
-  route reads the new `visits` column.
+- Migrations 0015, 0016 and 0017 went to production BEFORE the code did. The migrate endpoint only knows the
+  files in its own build, so the order was: `npx vercel deploy --prod --skip-domain` (a production build that
+  the live address does not point at), call `/api/admin/migrate` on that build with `npx vercel curl`, then
+  push `main`. Use the same order for any migration the new code reads straight away.
+- `vercel curl` added a Protection Bypass for Automation secret to the Vercel project. It stays until revoked
+  under Deployment Protection.
 
 ## Current state
 
 | | |
 |---|---|
 | Repo | https://github.com/smithandrew5445/turfops, **public** since 2026-12-22. `main` is the only branch |
-| `main` | Pushed and deployed. Production runs the tip of `main` (`43bd482` at the time of writing) |
+| `main` | Pushed and deployed. Production runs the tip of `main` |
 | Live demo | https://turfops-mu.vercel.app. **Not** `turfops.vercel.app`, which is someone else's app |
 | Deploys | A push to `main` auto-deploys to Production through Vercel's GitHub integration |
-| Tests (2026-12-22, local) | 1959 unit (86 files) · 104 integration + 1 skipped · e2e 199 passed, 1 failed (the S3 one, below) |
+| Tests (2026-12-22, local) | 2006 unit (89 files) · 141 integration + 1 skipped · e2e 208 passed, 1 failed (the S3 one, below) |
 | Accessibility | axe scans 15 public, office and crew pages in e2e (`e2e/accessibility.spec.ts`, `e2e/a11y-public-pages.spec.ts`) and fails on any WCAG A/AA violation |
-| Migrations | 15 (0000–0014), all applied in production |
+| Migrations | 18 (0000–0017), all applied in production |
 | Seed data | Fully fictional, including seed keys and photo storage paths. `src/db/seed/fictional.test.ts` enforces it |
 | License | All rights reserved (`LICENSE`). `package.json` says `UNLICENSED` |
 | Support email | `support@andrewsmithdev.com`, an ImprovMX alias on the owner's domain. Reroute it in ImprovMX, not in code |
@@ -78,14 +81,13 @@ headcount and the crew list disagree. **Next: ship it**, then TURF-038, which bu
 
 ## Pick up next, in order
 
-1. **TURF-069: crew membership.** See "Where we left off".
-2. **The rest of snow:** TURF-038 (who was driving), 017 (billable equipment hours), 016 (materials
+1. **The rest of snow:** TURF-038 (who was driving), 017 (billable equipment hours), 016 (materials
    purchase reconciliation).
-3. **Small fixes:** TURF-026 (a rejected write cannot be cleared), 070 (quantity with no product is
+2. **Small fixes:** TURF-026 (a rejected write cannot be cleared), 070 (quantity with no product is
    invisible to the no-salt report), 073 (oversized upload has no error body on Vercel), 057.
-4. **Before phase 2:** TURF-043 (scheduled backups need the VPS), TURF-035 (licence and insurance
+3. **Before phase 2:** TURF-043 (scheduled backups need the VPS), TURF-035 (licence and insurance
    expiry).
-5. **Later:** TURF-029/030 (equipment per visit, hour meters), 025, 040, 015, and the partial
+4. **Later:** TURF-029/030 (equipment per visit, hour meters), 025, 040, 015, and the partial
    leftovers 018, 019, 049, 050, 056.
 
 ## Before you debug anything

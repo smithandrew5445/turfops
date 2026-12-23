@@ -1,6 +1,6 @@
 # TURF-069: which employees are on which crew — and who drove which truck on a snow night
 
-**Status:** built, not shipped (2026-12-22, branch `turf-069-crew-membership`) — **UNBLOCKED 2026-08-31.** The blocking question is answered; the design changed as a
+**Status:** done, shipped 2026-12-22 — **UNBLOCKED 2026-08-31.** The blocking question is answered; the design changed as a
 result. Phase 2 only (nothing person-shaped reaches the public demo, permanently).
 **Size:** L. Two halves that must not be collapsed into one — see Ruling 3.
 **Depends on:** `PURGE_ALL` in `seeded-ids.ts` (does not exist yet — see Traps). The PII half is ruled
