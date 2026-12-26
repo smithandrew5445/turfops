@@ -292,8 +292,8 @@ describe('isRestrictedFinancialField', () => {
     'paceLabel',
     'isAheadOfPace',
     'currentVisit',
+    'visits',
     'route',
-    'notePresets',
     // RouteStop
     'visitId',
     'addressLine1',
@@ -309,6 +309,7 @@ describe('isRestrictedFinancialField', () => {
     'estimatedMinutes',
     'startedAtLabel',
     'elapsedMinutes',
+    'closedLabel',
     'navigationHref',
     'crewNotes',
     'scope',

@@ -519,14 +519,13 @@ export async function getTodayForCrew(
     ? await getPreviousStopNames(viewer, current.visitId, current.arrivalAt ?? new Date())
     : null
 
-  let currentVisit: CurrentVisit | null = null
-  if (current) {
+  const toStopDetail = async (current: RouteStop): Promise<CurrentVisit> => {
     const elapsedMinutes =
       current.arrivalAt === null
         ? null
         : Math.max(0, Math.round((Date.now() - current.arrivalAt.getTime()) / 60_000))
 
-    currentVisit = {
+    return {
       visitId: current.visitId,
       propertyId: current.propertyId,
       addressLine1: current.addressLine1,
@@ -563,8 +562,17 @@ export async function getTodayForCrew(
       // be told, at the address, that this one is not to be worked; quietly advancing past it
       // would leave them wondering why the route jumped and inviting them to open it anyway.
       hold: deriveHold(current),
+      closedLabel:
+        current.status === 'complete'
+          ? `Finished${current.completedAt === null ? '' : ` ${formatTime(current.completedAt)}`}`
+          : deriveSkipLabel(current),
     }
   }
+
+  // EVERY STOP, not only the current one: the crew reads the next gate code from the route, and in a
+  // dead zone the page they already have is the only place it can come from (TURF-085).
+  const visits = await Promise.all(stops.map(toStopDetail))
+  const currentVisit = visits[currentIndex] ?? null
 
   const { paceLabel, isAheadOfPace } = derivePace(stops)
   const remaining = stops.filter((s) => s.status === 'scheduled' || s.status === 'in_progress').length
@@ -578,10 +586,8 @@ export async function getTodayForCrew(
     paceLabel,
     isAheadOfPace,
     currentVisit,
+    visits,
     route,
-    // BY THE CURRENT STOP'S SERVICE TYPE (TURF-014). The presets render on the current stop only,
-    // so its type is the one that decides; a mixed day gets the right list at each stop.
-    notePresets: notePresetsFor(current?.serviceType),
     // THE STEPPER'S STARTING COUNT (TURF-020). Resolved from the day's own completed stops in route
     // order, so a crew of three that has closed out two stops sees 3 on the third rather than 1.
     //

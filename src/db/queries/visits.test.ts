@@ -210,6 +210,37 @@ describe('the current stop', () => {
   })
 })
 
+describe('every stop is openable from the route (TURF-085)', () => {
+  it('carries each stop’s own notes and hold, so the next gate code is readable early', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        { visitId: 'a', status: 'in_progress', arrivalAt: new Date('2026-08-20T14:00:00Z') },
+        { visitId: 'b', requiresAccessCode: true, gateDetails: 'Code 4417#' },
+        { visitId: 'c', customerStatus: 'suspended' },
+      ]),
+    )
+    const day = await getTodayForCrew(CREW)
+    expect(day.visits.map((visit) => visit.visitId)).toEqual(['a', 'b', 'c'])
+    expect(day.currentVisit).toBe(day.visits[0])
+    expect(JSON.stringify(day.visits[1]!.crewNotes)).toContain('4417#')
+    expect(day.visits[0]!.hold).toBeNull()
+    expect(day.visits[2]!.hold?.reason).toBe('suspended')
+  })
+
+  it('says how a closed stop ended, and nothing on an open one', async () => {
+    getRouteForDate.mockResolvedValue(
+      route([
+        { visitId: 'a', status: 'complete', completedAt: new Date('2026-08-20T14:22:00Z') },
+        { visitId: 'b', status: 'skipped' },
+        { visitId: 'c' },
+      ]),
+    )
+    const labels = (await getTodayForCrew(CREW)).visits.map((visit) => visit.closedLabel)
+    expect(labels[0]).toMatch(/^Finished \d{1,2}:22[ap]m$/)
+    expect(labels.slice(1)).toEqual(['Skipped', null])
+  })
+})
+
 describe('the context label under a route stop (CORRECTION 1)', () => {
   it('shows drive time from the previous stop on an upcoming stop', async () => {
     getRouteForDate.mockResolvedValue(
@@ -845,9 +876,12 @@ describe('the day header counts', () => {
 
 describe('note presets', () => {
   it('offers tappable presets, because typing with wet gloves does not happen', async () => {
-    const day = await getTodayForCrew(CREW)
-    expect(day.notePresets.length).toBeGreaterThan(0)
-    expect(day.notePresets.every((p) => p.id !== '' && p.label !== '')).toBe(true)
+    const { notePresetsFor } = await import('./visits')
+    for (const type of ['mowing', 'snow', 'treatment']) {
+      const presets = notePresetsFor(type)
+      expect(presets.length).toBeGreaterThan(0)
+      expect(presets.every((p) => p.id !== '' && p.label !== '')).toBe(true)
+    }
   })
 })
 

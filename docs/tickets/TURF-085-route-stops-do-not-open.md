@@ -1,7 +1,7 @@
 # TURF-085: tapping a stop on the crew's route does not open it
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: review
 Size: M
 
 ## Why
@@ -12,14 +12,19 @@ follow a "Didn't save, open this stop" message to the stop it names.
 
 ## Acceptance criteria
 
-- [ ] Tapping a stop shows that stop's address, notes and work
-- [ ] It is obvious when the stop on screen is not the one in progress, with one tap back to it
-- [ ] Complete and Skip can only act on the stop on screen
-- [ ] A finished stop opens read-only
-- [ ] It works offline: the service worker must serve the right stop, not the last cached `/today`
-- [ ] An out-of-range or malformed `stop` shows the current stop
+- [x] Tapping a stop shows that stop's address, notes and work
+- [x] It is obvious when the stop on screen is not the one in progress, with one tap back to it
+- [x] Complete and Skip can only act on the stop on screen
+- [x] A finished stop opens read-only
+- [x] It works offline: the right stop opens, not whichever was cached
+- [x] An out-of-range or malformed `stop` shows the current stop
 
 ## Notes
 
-Found 2026-12-26. `e2e/accessibility.spec.ts` visits `/today?stop=1` and has been scanning the current
-stop. Open question for the owner: may a crew start a stop while another is still in progress?
+Found 2026-12-26. The page now carries every stop and the browser picks one from `?stop=<visit id>`, so
+switching needs no request and the service worker is unchanged. It is a visit id, not a position, because
+the office can reorder the route while a crew is reading a stop.
+
+A crew may open, read or skip any stop, but not start one while another is running. This was proposed to
+the owner, who asked for the fix without answering it directly, so confirm it at review. The rule is on
+the screen only: a start queued offline must not be refused later, because that would lose the arrival time.

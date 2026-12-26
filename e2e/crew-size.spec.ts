@@ -346,11 +346,9 @@ test.describe('crew size makes labor hours auditable', () => {
     // it was vacuous in the same way the original conditional was, just less obviously. Verified by
     // breaking the production code and watching it not fail, which is the only way to catch this.
     //
-    // The reason is structural: `/today` renders ONLY `day.currentVisit`. A completed stop is never on
-    // screen as a controllable stop at all, so "the stepper is absent for a closed-out stop" has no
-    // observable surface on this page — the stop is gone, not un-steppered. The requirement is real
-    // and it is enforced by `isEditable` (page.tsx: status must be `scheduled` or `in_progress`), but
-    // it is a UNIT-level claim about that component, not an e2e-level one.
+    // The reason is structural: once a stop closes, `/today` moves on, so the closed stop is no longer
+    // on screen here. Opened from the route it IS on screen, and `route-stops.spec.ts` asserts there
+    // that the inputs are gone (TURF-085).
     //
     // So this test asserts what it genuinely can, and no more: that the completion RECORDED the count
     // and moved on. `crew_size` in the column is the thing a vanished stepper is supposed to protect —

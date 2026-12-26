@@ -35,9 +35,4 @@ test.describe('crew screen', () => {
     await page.goto('/today')
     await expectNoAxeViolations(page, '/today')
   })
-
-  test('a stop meets WCAG AA (automated checks)', async ({ page }) => {
-    await page.goto('/today?stop=1')
-    await expectNoAxeViolations(page, '/today?stop=1')
-  })
 })

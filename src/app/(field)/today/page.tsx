@@ -1,37 +1,53 @@
-import { BookOpen, CalendarCheck, LayoutDashboard, LockKeyhole } from 'lucide-react'
-import { CachedRouteNotice } from '@/components/field/cached-route-notice'
-import { CurrentJobCard } from '@/components/field/current-job-card'
-import { FieldCacheRegistrar } from '@/components/field/field-cache-registrar'
-import { LastVisitCard } from '@/components/field/last-visit-card'
-import { CrewSizeStepper } from '@/components/field/crew-size-stepper'
-import { AccumulationCapture } from '@/components/field/accumulation-capture'
-import { MaterialsCapture } from '@/components/field/materials-capture'
-import { materialPresetsFor } from '@/components/field/materials'
-import { NotePresets } from '@/components/field/note-presets'
-import { OdometerPrompt } from '@/components/field/odometer-prompt'
-import { OfflineBannerLive } from '@/components/field/offline-banner-live'
-import { RouteList } from '@/components/field/route-list'
-import { RouteSheet } from '@/components/field/route-sheet'
-import { ScopeChecklist } from '@/components/field/scope-checklist'
-import { SignedOutCachePurge } from '@/components/field/signed-out-cache-purge'
-import { VisitActionBar } from '@/components/field/visit-action-bar'
-import { UnsentWorkNotice } from '@/components/field/unsent-work-notice'
-import { VisitDraftProvider } from '@/components/field/visit-draft'
-import { WhoWasHereField } from '@/components/field/who-was-here-field'
-import { StandingNotesPanel } from '@/components/shared/standing-notes-panel'
-import { EmptyState } from '@/components/ui/empty-state'
-import { LinkButton } from '@/components/ui/button'
-import { requirePermission } from '@/auth/guard'
-import { getPinnedInfoPaths, hasVisibleInfoArticles } from '@/db/queries/info'
-import { slugsFromPinnedPaths } from '@/offline/pinned-slugs'
-import { getAssignedMachinesForCrew } from '@/db/queries/crew-equipment'
-import { getTodayForCrew } from '@/db/queries/visits'
-import { redirectTargetFor } from '@/lib/auth'
+import {
+  BookOpen,
+  CalendarCheck,
+  LayoutDashboard,
+  LockKeyhole,
+} from "lucide-react";
+import { CachedRouteNotice } from "@/components/field/cached-route-notice";
+import { CurrentJobCard } from "@/components/field/current-job-card";
+import { FieldCacheRegistrar } from "@/components/field/field-cache-registrar";
+import { LastVisitCard } from "@/components/field/last-visit-card";
+import { CrewSizeStepper } from "@/components/field/crew-size-stepper";
+import { AccumulationCapture } from "@/components/field/accumulation-capture";
+import { MaterialsCapture } from "@/components/field/materials-capture";
+import { materialPresetsFor } from "@/components/field/materials";
+import { NotePresets } from "@/components/field/note-presets";
+import { OdometerPrompt } from "@/components/field/odometer-prompt";
+import { OfflineBannerLive } from "@/components/field/offline-banner-live";
+import { RouteList } from "@/components/field/route-list";
+import {
+  LookingAheadNotice,
+  RouteProvider,
+  StopCounter,
+  StopSlot,
+  WhileStopIsOpen,
+} from "@/components/field/route-provider";
+import { RouteSheet } from "@/components/field/route-sheet";
+import { ScopeChecklist } from "@/components/field/scope-checklist";
+import { SignedOutCachePurge } from "@/components/field/signed-out-cache-purge";
+import { VisitActionBar } from "@/components/field/visit-action-bar";
+import { UnsentWorkNotice } from "@/components/field/unsent-work-notice";
+import { VisitDraftProvider } from "@/components/field/visit-draft";
+import { WhoWasHereField } from "@/components/field/who-was-here-field";
+import { StandingNotesPanel } from "@/components/shared/standing-notes-panel";
+import { EmptyState } from "@/components/ui/empty-state";
+import { LinkButton } from "@/components/ui/button";
+import type {
+  CurrentVisit,
+  FieldDay,
+} from "@/components/field/field-view-model";
+import { requirePermission } from "@/auth/guard";
+import { getPinnedInfoPaths, hasVisibleInfoArticles } from "@/db/queries/info";
+import { slugsFromPinnedPaths } from "@/offline/pinned-slugs";
+import { getAssignedMachinesForCrew } from "@/db/queries/crew-equipment";
+import { getTodayForCrew, notePresetsFor } from "@/db/queries/visits";
+import { redirectTargetFor } from "@/lib/auth";
 import {
   BUSINESS_TIME_ZONE_ABBREVIATION,
   BUSINESS_TIME_ZONE_NAME,
   businessLocalDate,
-} from '@/lib/datetime'
+} from "@/lib/datetime";
 
 // TODAY — the crew screen (TURF-007).
 //
@@ -68,7 +84,7 @@ export default async function TodayPage() {
   // AUTHORIZE FIRST, then read. A page is not the security boundary an Action is, but the read
   // below is scoped BY the authorization result: `auth.data.scope` carries the WHERE clause
   // ("today's assigned work only"), so there is no code path that queries unscoped.
-  const auth = await requirePermission('visit:read:assigned_today')
+  const auth = await requirePermission("visit:read:assigned_today");
 
   // ADR-0003: denial is a Result branch, not an exception, so TypeScript makes it impossible to
   // fall through into the data path. Better Auth is wired now (TURF-011), so a signed-in crew user
@@ -100,7 +116,7 @@ export default async function TodayPage() {
           }
         />
       </main>
-    )
+    );
   }
 
   // fileStore is deliberately omitted: without object storage configured the last-visit photos
@@ -120,11 +136,14 @@ export default async function TodayPage() {
     // office fleet read: `equipment:read:list` carries `purchase_price_micros` and is crew-forbidden
     // by a module-load invariant, so this one selects no money column at all. Returns [] for a crew
     // with no open assignment, which is ordinary — a crew on foot, or a shared truck.
-    getAssignedMachinesForCrew({ role: auth.data.role, scope: auth.data.scope }),
-  ])
+    getAssignedMachinesForCrew({
+      role: auth.data.role,
+      scope: auth.data.scope,
+    }),
+  ]);
 
-  const upcoming = day.route.filter((stop) => stop.sequence > day.sequence)
-  const current = day.currentVisit
+  const upcoming = day.route.filter((stop) => stop.sequence > day.sequence);
+  const current = day.currentVisit;
 
   // HOW MANY STOPS ARE CLOSED, which is what decides whether the odometer prompt is on screen.
   // Derived from the route already on this page rather than counted by a second query.
@@ -133,8 +152,8 @@ export default async function TodayPage() {
   // happened — a rained-off lawn is still deductible mileage — so counting only completions would
   // hide the prompt on exactly the kind of day it matters most, a wet morning of skips.
   const closedStopCount = day.route.filter(
-    (stop) => stop.status === 'complete' || stop.status === 'skipped',
-  ).length
+    (stop) => stop.status === "complete" || stop.status === "skipped",
+  ).length;
 
   // THE CREW'S BUSINESS DATE, FROM THE SCOPE — resolved on the SERVER by `requirePermission`, which
   // is the same value `getTodayForCrew` filtered the route by. Read from here rather than computed
@@ -142,25 +161,18 @@ export default async function TodayPage() {
   // `unique (equipment_id, log_date)` upserts on), so a tablet with a fast clock must not get to
   // pick it. `kind: 'all'` is an office user running a route, who gets the server's own day.
   const logDate =
-    auth.data.scope.kind === 'assigned_today' ? auth.data.scope.localDate : businessLocalDate()
-
-  // Lookups so the action bar can summarise the draft into the completion's `crewNote` without
-  // re-deriving labels a client component does not otherwise need (TURF-013).
-  const presetLabelsById = Object.fromEntries(day.notePresets.map((p) => [p.id, p.label]))
-  const scopeLabelsById = Object.fromEntries(
-    (current?.scope ?? []).map((item) => [item.id, item.label]),
-  )
+    auth.data.scope.kind === "assigned_today"
+      ? auth.data.scope.localDate
+      : businessLocalDate();
 
   // THE INSTANT THIS DOCUMENT WAS RENDERED (TURF-027). Baked into the HTML, which is the point: a
   // document replayed from CacheStorage carries the time it was ORIGINALLY produced, so comparing it
   // against the device clock is what tells a crew whether they are reading something live or a copy
   // from 6:12am. Not money and not route data — one timestamp.
-  const isOpenStop = current?.status === 'scheduled' || current?.status === 'in_progress'
-
-  const renderedAtIso = new Date().toISOString()
+  const renderedAtIso = new Date().toISOString();
 
   return (
-    <>
+    <RouteProvider stops={day.route} currentVisitId={current?.visitId ?? null}>
       {/* Installs the service worker so this screen can be reopened with the radio off, and tells it
           which viewer is on the device so a role change purges the route (TURF-027). Crew-only
           registration; see the component for why it is not in the root layout. */}
@@ -188,17 +200,17 @@ export default async function TodayPage() {
             {/* The short form: this header is one line on a phone, and the crew is local. It is
                 here for whoever is NOT — the office travelling, or the demo's visitors. */}
             <abbr title={BUSINESS_TIME_ZONE_NAME} className="no-underline">
-              {' '}
+              {" "}
               {BUSINESS_TIME_ZONE_ABBREVIATION}
             </abbr>
             <span aria-hidden="true">, </span>
             {day.crewLabel}
           </p>
           <p className="lettering text-2xl leading-tight font-bold text-ink">
-            <span className="tabular">
-              Stop {day.sequence} of {day.totalStops}
+            <StopCounter total={day.totalStops} />
+            <span className="tabular ml-3 font-medium text-ink-muted">
+              {day.remainingStops} left
             </span>
-            <span className="tabular ml-3 font-medium text-ink-muted">{day.remainingStops} left</span>
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -209,11 +221,11 @@ export default async function TodayPage() {
             // Ahead or behind in words: "+56 min" left the crew to work out which way was good.
             <p
               className={`tabular text-base font-semibold ${
-                day.isAheadOfPace ? 'text-complete-ink' : 'text-skipped-ink'
+                day.isAheadOfPace ? "text-complete-ink" : "text-skipped-ink"
               }`}
             >
               {/^[+-]/.test(day.paceLabel)
-                ? `${day.paceLabel.slice(1)} ${day.isAheadOfPace ? 'ahead' : 'behind'}`
+                ? `${day.paceLabel.slice(1)} ${day.isAheadOfPace ? "ahead" : "behind"}`
                 : day.paceLabel}
             </p>
           ) : null}
@@ -272,11 +284,11 @@ export default async function TodayPage() {
               A plain <a> for the same reason as Shop info above: a soft navigation fetches an RSC
               payload the service worker will not cache, and this link's destination is office-only
               and never offline-pinned anyway. */}
-          {auth.data.role === 'office' ? (
+          {auth.data.role === "office" ? (
             // No eslint-disable needed here, unlike Shop info above: the rule only fires on a
             // literal internal path, and this href is resolved from ROLE_HOME at runtime.
             <a
-              href={redirectTargetFor('office')}
+              href={redirectTargetFor("office")}
               className="inline-flex min-h-touch items-center gap-2 rounded-md border border-hairline bg-surface px-3 text-sm font-semibold text-ink"
             >
               <LayoutDashboard aria-hidden="true" className="size-5" />
@@ -286,118 +298,190 @@ export default async function TodayPage() {
         </div>
       </header>
 
-      {current === null ? (
-        // EMPTY STATE — a real and frequent condition, not an edge case: it is what a crew sees
-        // at 7am before dispatch, and after the last stop of the day. Both are answered here.
-        <main id="field-main" className="px-4">
-          <EmptyState
-            icon={<CalendarCheck aria-hidden="true" className="size-10" />}
-            title="Nothing assigned to you today"
-            description="When the office schedules your route it shows up here — no refresh needed. If you expected work today, check with the office before heading out."
-            action={
-              <LinkButton href="/today" variant="accent" size="field-lg">
-                Check again
-              </LinkButton>
+      {/* pb-52 (208px), not pb-40 (160px). MEASURED, not guessed: the action bar is 128px at rest but
+          164px in the `rejected` state, which stacks a two-line message above a 64px Call office /
+          Clear row, so pb-40 clipped the page behind the bar exactly when the crew must read it. */}
+      <div className="flex pb-52">
+        {/* ROUTE PANE — landscape on a genuinely wide handheld only. Hidden in portrait, where
+                the full route is reachable through the Route button above and the next few appear
+                inline as "Up next", so nothing is unreachable in either orientation. */}
+        {day.route.length > 0 ? (
+          <aside className="hidden w-72 shrink-0 border-r border-hairline bg-sunken px-2 py-3 md:landscape:block lg:w-80">
+            <RouteList
+              stops={day.route}
+              heading="Today’s route"
+              variant="pane"
+              isRouteTail
+            />
+          </aside>
+        ) : null}
+
+        <main id="field-main" className="min-w-0 flex-1 px-4 py-4 md:px-5">
+          <StopSlot
+            byVisitId={Object.fromEntries(
+              day.visits.map((visit) => [
+                visit.visitId,
+                <StopDetail key={visit.visitId} visit={visit} day={day} />,
+              ]),
+            )}
+            fallback={
+              <>
+                <EmptyState
+                  icon={
+                    <CalendarCheck aria-hidden="true" className="size-10" />
+                  }
+                  title={
+                    day.totalStops > 0
+                      ? "That’s every stop for today"
+                      : "Nothing assigned to you today"
+                  }
+                  description={
+                    day.totalStops > 0
+                      ? "If the office adds another one it shows up here. Open the route to look back at a stop."
+                      : "When the office schedules your route it shows up here — no refresh needed. If you expected work today, check with the office before heading out."
+                  }
+                  action={
+                    <LinkButton href="/today" variant="accent" size="field-lg">
+                      Check again
+                    </LinkButton>
+                  }
+                />
+                {/* "You're done" plus a non-empty outbox is how work gets lost, so anything unsent
+                        is said here, before they park the truck and close the app. */}
+                <UnsentWorkNotice />
+              </>
             }
           />
-          {/* THE DANGEROUS EMPTY STATE. This branch is also what a crew sees AFTER THE LAST STOP,
-              and "you're done" plus a non-empty outbox is how work still gets lost — so if anything
-              is unsent, this says so before they park the truck and close the app. */}
-          <UnsentWorkNotice />
 
-          {/* AND IT IS THE MOST LIKELY PLACE THE READING ACTUALLY GETS ENTERED (TURF-060) — the crew
-              has finished, the truck is parked, the dash is in front of them. Rendered in BOTH
-              branches rather than only here, because gating on "route empty" is the failure the
-              ticket names: a day dispatch extends at 3pm would never show it at all.
-              `closedStopCount` still guards it, so this never appears at 7am on an empty route. */}
+          {/* THE ODOMETER PROMPT, AT THE END OF THE STOP'S CONTROLS (TURF-060, TURF-077). Rendered
+                  here as well as in the empty branch so it survives a route that dispatch extends at
+                  3pm. In the scroll flow, not fixed over it: floating above the action bar, it covered
+                  the materials capture on a phone until dismissed. Here it is the last thing above
+                  Complete once the crew scrolls down to finish the stop, and it covers nothing.
+                  It never blocks Complete: it is a sibling of the action bar, not a step in it. */}
           <OdometerPrompt
             machines={machines}
             closedStopCount={closedStopCount}
             logDate={logDate}
           />
+
+          {current === null ? null : (
+            /* Up next, inline. Load-bearing in portrait and on the phone, where the route pane
+                  is not rendered — hidden only when the pane is actually visible.
+
+                  `isRouteTail`: when this list is empty the crew is on their last stop, and the
+                  "you're done" copy has to say so if the outbox is not empty. A crew who parks the
+                  truck and closes the app on a full queue is how work still gets lost. */
+            <div className="mt-6 md:landscape:hidden">
+              <RouteList
+                stops={upcoming.slice(0, 3)}
+                heading="Up next"
+                variant="list"
+                isRouteTail
+              />
+            </div>
+          )}
         </main>
-      ) : (
-        // ONE DRAFT PROVIDER around the stop's controls AND the action bar (TURF-013). The presets
-        // and the checklist are inputs to the completion payload, so all three must read the same
-        // draft — and it has to be persisted, because before this the state lived in `useState` in
-        // two separate components and evaporated on reload exactly like the completion did.
-        <VisitDraftProvider
-          visitId={current.visitId}
-          initialDoneScopeIds={current.scope.filter((item) => item.isDone).map((item) => item.id)}
-        >
-          {/* pb-52 (208px), not pb-40 (160px). MEASURED, not guessed: the action bar is 128px at
-              rest but 164px in the `rejected` state, which stacks a two-line message above a 64px
-              Call office / Clear row — so pb-40 clipped the bottom of the page content behind the
-              fixed bar in exactly the state where the crew most needs to read what is on screen. */}
-          <div className="flex pb-52">
-            {/* ROUTE PANE — landscape on a genuinely wide handheld only. Hidden in portrait, where
-                the full route is reachable through the Route button above and the next few appear
-                inline as "Up next", so nothing is unreachable in either orientation. */}
-            <aside className="hidden w-72 shrink-0 border-r border-hairline bg-sunken px-2 py-3 md:landscape:block lg:w-80">
-              <RouteList stops={day.route} heading="Today’s route" variant="pane" isRouteTail />
-            </aside>
+      </div>
 
-            <main id="field-main" className="min-w-0 flex-1 px-4 py-4 md:px-5">
-              <CurrentJobCard visit={current} />
+      {/* THUMB ZONE. Fixed to the bottom in both orientations because the tablet is handheld,
+              not mounted. Complete carries the only hi-vis slab on the screen. */}
+      <StopSlot
+        byVisitId={Object.fromEntries(
+          day.visits.map((visit) => [
+            visit.visitId,
+            <StopActions key={visit.visitId} visit={visit} day={day} />,
+          ]),
+        )}
+      />
+    </RouteProvider>
+  );
+}
 
-              <div className="mt-4 grid gap-4 xl:grid-cols-2">
-                {/* THE PAPER IN THE TRUCK — the same component the office record renders, at field
+function draftProps(visit: CurrentVisit) {
+  return {
+    visitId: visit.visitId,
+    initialDoneScopeIds: visit.scope
+      .filter((item) => item.isDone)
+      .map((item) => item.id),
+  };
+}
+
+/** One stop, top to bottom. Its action bar is a separate slot so it stays last in the tab order; both
+ *  read the same persisted draft, which is keyed by visit. */
+function StopDetail({ visit, day }: { visit: CurrentVisit; day: FieldDay }) {
+  const notePresets = notePresetsFor(visit.serviceType);
+  return (
+    <VisitDraftProvider {...draftProps(visit)}>
+      <WhileStopIsOpen visitId={visit.visitId}>
+        <LookingAheadNotice />
+      </WhileStopIsOpen>
+      <CurrentJobCard visit={visit} />
+
+      <div className="mt-4 grid gap-4 xl:grid-cols-2">
+        {/* THE PAPER IN THE TRUCK — the same component the office record renders, at field
                     density. A bright amber slab on a near-black screen: the loudest thing on the
                     page, which is what a gate code and a dog warning need to be. */}
-                {/* THE NOTES' OWN DATE, not the document's (TURF-028 (e), § 6.4). The route's
+        {/* THE NOTES' OWN DATE, not the document's (TURF-028 (e), § 6.4). The route's
                     freshness is `CachedRouteNotice` at the top of the screen and is calibrated for a
                     volatile route; standing notes change on the order of months, so reporting both
                     with one figure makes a gate code correct since March look alarmingly old — and a
                     crew who learns the label overstates staleness ignores it the once it matters.
                     Absent when there are no notes: a date under an empty panel is noise. */}
-                <StandingNotesPanel
-                  notes={current.crewNotes}
-                  density="field"
-                  footnote={
-                    current.crewNotesUpdatedLabel === null
-                      ? undefined
-                      : `Notes last changed ${current.crewNotesUpdatedLabel}. The office can update these; ask them to if something here is wrong.`
-                  }
-                />
+        <StandingNotesPanel
+          notes={visit.crewNotes}
+          density="field"
+          footnote={
+            visit.crewNotesUpdatedLabel === null
+              ? undefined
+              : `Notes last changed ${visit.crewNotesUpdatedLabel}. The office can update these; ask them to if something here is wrong.`
+          }
+        />
 
-                <div className="space-y-4">
-                  {current.scope.length > 0 ? (
-                    <ScopeChecklist visitId={current.visitId} items={current.scope} />
-                  ) : null}
-                  {current.lastVisit ? <LastVisitCard lastVisit={current.lastVisit} /> : null}
-                </div>
-              </div>
+        <div className="space-y-4">
+          {visit.scope.length > 0 ? (
+            <WhileStopIsOpen visitId={visit.visitId}>
+              <ScopeChecklist visitId={visit.visitId} items={visit.scope} />
+            </WhileStopIsOpen>
+          ) : null}
+          {visit.lastVisit ? (
+            <LastVisitCard lastVisit={visit.lastVisit} />
+          ) : null}
+        </div>
+      </div>
 
-              {/* THE SCREEN READS IN THE ORDER THE JOB RUNS: what to know and do above, what to record
+      {/* THE SCREEN READS IN THE ORDER THE JOB RUNS: what to know and do above, what to record
                   below. Everything in this section travels on the Complete tap, and nothing in it is
                   asked before the crew has read the notes. */}
-              {isOpenStop ? (
-              <section aria-labelledby="record-heading" className="mt-8 border-t-2 border-hairline-strong pt-5">
-                <h2 id="record-heading" className="lettering text-3xl leading-none font-bold text-ink">
-                  Before you leave
-                </h2>
-                <p className="mt-1.5 text-base text-ink-muted">
-                  Record what happened, then tap Complete.
-                </p>
-                <div className="mt-4 grid items-start gap-4 xl:grid-cols-2">
-                  <CrewSizeStepper
-                    initialCrewSize={day.initialCrewSize}
-                    isEditable={isOpenStop}
-                  />
-                  <WhoWasHereField carriedNames={day.carriedNames} isEditable={isOpenStop} />
-                </div>
+      <WhileStopIsOpen visitId={visit.visitId}>
+        <section
+          aria-labelledby="record-heading"
+          className="mt-8 border-t-2 border-hairline-strong pt-5"
+        >
+          <h2
+            id="record-heading"
+            className="lettering text-3xl leading-none font-bold text-ink"
+          >
+            Before you leave
+          </h2>
+          <p className="mt-1.5 text-base text-ink-muted">
+            Record what happened, then tap Complete.
+          </p>
+          <div className="mt-4 grid items-start gap-4 xl:grid-cols-2">
+            <CrewSizeStepper initialCrewSize={day.initialCrewSize} isEditable />
+            <WhoWasHereField carriedNames={day.carriedNames} isEditable />
+          </div>
 
-              {/* HOW DEEP — snow only (TURF-014). Before the materials, because depth decides what
+          {/* HOW DEEP — snow only (TURF-014). Before the materials, because depth decides what
                   went down. Same open-stop gate as the controls below it: the value travels on the
                   `completeVisit` payload, so a closed stop has nothing to send it with. */}
-              {current.serviceType === 'snow' &&
-              (current.status === 'scheduled' || current.status === 'in_progress') ? (
-                <div className="mt-5">
-                  <AccumulationCapture />
-                </div>
-              ) : null}
+          {visit.serviceType === "snow" ? (
+            <div className="mt-5">
+              <AccumulationCapture />
+            </div>
+          ) : null}
 
-              {/* WHAT THEY SPREAD OR APPLIED — snow and treatment (TURF-028's capture).
+          {/* WHAT THEY SPREAD OR APPLIED — snow and treatment (TURF-028's capture).
                   ABOVE the note presets and below the scope checklist, which is the order the work
                   happens in: do the job, record what it consumed, then annotate anything unusual. A
                   materials row on a mowing stop is a field nobody fills and everybody scrolls past,
@@ -407,73 +491,55 @@ export default async function TodayPage() {
                   Rendered while the stop can still be completed, matching the crew-size stepper: the
                   value travels on the `completeVisit` payload, so on a closed-out stop it is a
                   control that can no longer reach anything. */}
-              {materialPresetsFor(current.serviceType).length > 0 &&
-              (current.status === 'scheduled' || current.status === 'in_progress') ? (
-                <div className="mt-5">
-                  <MaterialsCapture property={current} serviceType={current.serviceType} />
-                </div>
-              ) : null}
-
-              <div className="mt-5">
-                <NotePresets visitId={current.visitId} presets={day.notePresets} />
-              </div>
-              </section>
-              ) : null}
-
-              {/* THE ODOMETER PROMPT, AT THE END OF THE STOP'S CONTROLS (TURF-060, TURF-077). Rendered
-                  here as well as in the empty branch so it survives a route that dispatch extends at
-                  3pm. In the scroll flow, not fixed over it: floating above the action bar, it covered
-                  the materials capture on a phone until dismissed. Here it is the last thing above
-                  Complete once the crew scrolls down to finish the stop, and it covers nothing.
-                  It never blocks Complete: it is a sibling of the action bar, not a step in it. */}
-              <OdometerPrompt
-                machines={machines}
-                closedStopCount={closedStopCount}
-                logDate={logDate}
+          {materialPresetsFor(visit.serviceType).length > 0 ? (
+            <div className="mt-5">
+              <MaterialsCapture
+                property={visit}
+                serviceType={visit.serviceType}
               />
+            </div>
+          ) : null}
 
-              {/* Up next, inline. Load-bearing in portrait and on the phone, where the route pane
-                  is not rendered — hidden only when the pane is actually visible.
-
-                  `isRouteTail`: when this list is empty the crew is on their last stop, and the
-                  "you're done" copy has to say so if the outbox is not empty. A crew who parks the
-                  truck and closes the app on a full queue is how work still gets lost. */}
-              <div className="mt-6 md:landscape:hidden">
-                <RouteList
-                  stops={upcoming.slice(0, 3)}
-                  heading="Up next"
-                  variant="list"
-                  isRouteTail
-                />
-              </div>
-            </main>
+          <div className="mt-5">
+            <NotePresets visitId={visit.visitId} presets={notePresets} />
           </div>
+        </section>
+      </WhileStopIsOpen>
+    </VisitDraftProvider>
+  );
+}
 
-          {/* THUMB ZONE. Fixed to the bottom in both orientations because the tablet is handheld,
-              not mounted. Complete carries the only hi-vis slab on the screen. */}
-          <VisitActionBar
-            visitId={current.visitId}
-            serverStatus={current.status}
-            assignedCrew={current.assignedCrew}
-            arrivalAtIso={current.arrivalAtIso}
-            // The day's resolved headcount, used when the crew has not touched the stepper. Required
-            // rather than defaulted: a completion with no crew size is refused at the boundary, so a
-            // missing prop must be a type error and not a screen whose Complete silently fails.
-            initialCrewSize={day.initialCrewSize}
-            carriedNames={day.carriedNames}
-            presetLabelsById={presetLabelsById}
-            scopeLabelsById={scopeLabelsById}
-            scopeItemIds={current.scope.map((item) => item.id)}
-            isActionable
-            // REQUIRED, not defaulted to null (Slice 2). A `hold = null` default would let a future
-            // field route forget to pass it and silently ship a screen where a suspended account can
-            // be started — the exact thing the block exists to prevent. A missing prop must be a
-            // type error, the same argument field-view-model.ts makes about the money fields.
-            hold={current.hold}
-          />
-
-        </VisitDraftProvider>
-      )}
-    </>
-  )
+function StopActions({ visit, day }: { visit: CurrentVisit; day: FieldDay }) {
+  return (
+    <VisitDraftProvider {...draftProps(visit)}>
+      <VisitActionBar
+        visitId={visit.visitId}
+        serverStatus={visit.status}
+        assignedCrew={visit.assignedCrew}
+        arrivalAtIso={visit.arrivalAtIso}
+        // The day's resolved headcount, used when the crew has not touched the stepper. Required
+        // rather than defaulted: a completion with no crew size is refused at the boundary, so a
+        // missing prop must be a type error and not a screen whose Complete silently fails.
+        initialCrewSize={day.initialCrewSize}
+        carriedNames={day.carriedNames}
+        // Lookups so the bar can summarise the draft into the completion's `crewNote` (TURF-013).
+        presetLabelsById={Object.fromEntries(
+          notePresetsFor(visit.serviceType).map((preset) => [
+            preset.id,
+            preset.label,
+          ]),
+        )}
+        scopeLabelsById={Object.fromEntries(
+          visit.scope.map((item) => [item.id, item.label]),
+        )}
+        scopeItemIds={visit.scope.map((item) => item.id)}
+        isActionable
+        // REQUIRED, not defaulted to null (Slice 2). A `hold = null` default would let a future
+        // field route forget to pass it and silently ship a screen where a suspended account can
+        // be started — the exact thing the block exists to prevent. A missing prop must be a
+        // type error, the same argument field-view-model.ts makes about the money fields.
+        hold={visit.hold}
+      />
+    </VisitDraftProvider>
+  );
 }

@@ -13,10 +13,11 @@
 // landscape route pane render the same rows at different densities, so a stop can never look
 // like two different things depending on which device the crew grabbed.
 
-import Link from 'next/link'
 import { AlertTriangle, Ban, Check, KeyRound, MountainSnow, PawPrint, Snowflake } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { FieldDivision, RouteStop } from './field-view-model'
+import { openStop, useRoute } from './route-provider'
+import { stopHref } from './stop-selection'
 import { useVisitProgress, type VisitProgress } from './use-visit-progress'
 import { ServiceHoldRowLabel } from './service-hold-notice'
 import { UnsentWorkNotice } from './unsent-work-notice'
@@ -52,12 +53,16 @@ function StopRow({
   stop,
   variant,
   progress,
+  isOnScreen,
+  onOpen,
 }: {
   stop: RouteStop
   variant: 'pane' | 'list'
   /** Null until the device queue has been read. The row renders WITHOUT a status marker rather
    *  than with the server's — see useVisitProgress for why one wrong frame is unacceptable. */
   progress: VisitProgress | null
+  isOnScreen: boolean
+  onOpen?: () => void
 }) {
   const status = progress?.status ?? stop.status
   const marker = progress?.marker ?? 'none'
@@ -86,9 +91,16 @@ function StopRow({
 
   return (
     <li>
-      <Link
-        href={`/today?stop=${stop.sequence}`}
-        aria-current={isCurrent ? 'step' : undefined}
+      {/* A plain anchor: a <Link> would fetch, and the stop is already on this page. */}
+      <a
+        href={stopHref(stop.visitId)}
+        onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+          event.preventDefault()
+          onOpen?.()
+          openStop(stop.visitId)
+        }}
+        aria-current={isCurrent ? 'step' : isOnScreen ? 'page' : undefined}
         className={cn(
           'flex min-h-touch-lg items-center gap-3 rounded-md px-3',
           DIVISION_ROW[stop.division],
@@ -110,6 +122,8 @@ function StopRow({
           // "this row wants something from you" is one visual grammar in two colours.
           isHeld && 'border-l-4 border-danger bg-danger-soft opacity-100',
           variant === 'pane' && 'min-h-[60px]',
+          // The running stop already wears the hi-vis border; this marks one the crew opened instead.
+          isOnScreen && !isCurrent && 'outline-2 outline-offset-[-2px] outline-ink outline-solid',
         )}
       >
         <span
@@ -219,7 +233,7 @@ function StopRow({
             })}
           </span>
         ) : null}
-      </Link>
+      </a>
     </li>
   )
 }
@@ -235,6 +249,7 @@ export function RouteList({
    * outbox is how work still gets lost, and the banner is the only other place that says it.
    */
   isRouteTail = false,
+  onOpen,
 }: {
   stops: readonly RouteStop[]
   /** Doubles as the nav's accessible name, so it must be unique on the page. */
@@ -242,7 +257,10 @@ export function RouteList({
   variant?: 'pane' | 'list'
   className?: string
   isRouteTail?: boolean
+  /** Runs as a stop is opened, so the sheet can close itself over it. */
+  onOpen?: () => void
 }) {
+  const { shownId } = useRoute()
   const { isReady, progressFor } = useVisitProgress()
 
   // Derived from the heading rather than the variant. The route sheet renders a second
@@ -276,6 +294,8 @@ export function RouteList({
               key={stop.visitId}
               stop={stop}
               variant={variant}
+              isOnScreen={stop.visitId === shownId}
+              onOpen={onOpen}
               progress={isReady ? progressFor(stop.visitId, stop.status) : null}
             />
           ))}

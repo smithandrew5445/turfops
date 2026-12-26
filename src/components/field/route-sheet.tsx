@@ -99,7 +99,7 @@ export function RouteSheet({ stops }: { stops: readonly RouteStop[] }) {
           {/* The FULL route, not a window onto it — that is the entire point of the control.
               Scrollable, because nine stops do not fit a phone in portrait. */}
           <div id={panelId} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-            <RouteList stops={stops} heading="All stops today" variant="list" />
+            <RouteList stops={stops} heading="All stops today" variant="list" onOpen={close} />
           </div>
         </div>
       ) : null}

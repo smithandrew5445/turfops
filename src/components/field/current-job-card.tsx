@@ -29,7 +29,9 @@ export function CurrentJobCard({ visit }: { visit: CurrentVisit }) {
   const isRunning = visit.status === 'in_progress'
   // A hold on a stop nobody has started yet is a "turn around" instruction; on one already
   // underway it is context for finishing up. The card treats only the former as a stop-work state.
-  const isHeldBeforeWork = visit.hold !== null && !isRunning && visit.status !== 'complete'
+  // On one already closed it is history, exactly as the route list treats it.
+  const isClosed = visit.closedLabel !== null
+  const isHeldBeforeWork = visit.hold !== null && !isRunning && !isClosed
 
   // 64px, matching Complete. Navigate is the second-most-tapped control in the app — it fires
   // at every single stop, often in winter gloves — so it gets the same target as the action
@@ -51,7 +53,7 @@ export function CurrentJobCard({ visit }: { visit: CurrentVisit }) {
       {/* ABOVE THE CARD, NOT INSIDE IT. The block is not an attribute of the job; it is the answer
           to "am I doing this job", so it reads before the address rather than as one more badge
           beside it. First thing in the DOM too, so a screen reader meets it first. */}
-      {visit.hold !== null ? (
+      {visit.hold !== null && !isClosed ? (
         <ServiceHoldPanel hold={visit.hold} className="mb-3" />
       ) : null}
 
@@ -79,7 +81,9 @@ export function CurrentJobCard({ visit }: { visit: CurrentVisit }) {
             </Badge>
             <h1
               id="current-job-heading"
-              className="lettering mt-2 text-4xl leading-none font-bold text-ink md:text-5xl"
+              // Focus lands here when the crew opens another stop, so a screen reader hears the address.
+              tabIndex={-1}
+              className="outline-none lettering mt-2 text-4xl leading-none font-bold text-ink md:text-5xl"
             >
               {visit.addressLine1}
             </h1>
@@ -106,7 +110,7 @@ export function CurrentJobCard({ visit }: { visit: CurrentVisit }) {
                 ) : null}
               </p>
             ) : (
-              <p className="mt-1 font-semibold text-ink-muted">Not started</p>
+              <p className="mt-1 font-semibold text-ink-muted">{visit.closedLabel ?? 'Not started'}</p>
             )}
           </div>
 

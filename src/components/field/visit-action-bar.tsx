@@ -36,6 +36,7 @@ import { getOutbox } from '@/offline/use-outbox'
 import type { VisitStatus } from '@/components/office/property-view-model'
 import { SKIP_REASON_PRESETS, type ServiceHold } from './field-view-model'
 import { composeMaterials } from './materials'
+import { GoToStopButton, useRoute } from './route-provider'
 import { useVisitDraft } from './visit-draft'
 import { STOP_STATUS_PENDING_LABEL, useVisitProgress } from './use-visit-progress'
 import { buildCrewNote, laborHoursForCrew } from './visit-progress'
@@ -132,6 +133,8 @@ export function VisitActionBar({
   const [timestampOverride, setTimestampOverride] = useState<TimestampOverride>(null)
   const { isReady, progressFor, flushNow } = useVisitProgress()
   const { draft, clear } = useVisitDraft()
+
+  const { goTo, otherInProgress } = useRoute()
 
   const progress = progressFor(visitId, serverStatus)
 
@@ -254,6 +257,7 @@ export function VisitActionBar({
           <Info aria-hidden="true" className="size-5 shrink-0" />
           Another crew closed this stop out. Your times were not needed — nothing to redo.
         </p>
+        <GoToStopButton isPrimary />
       </Bar>
     )
   }
@@ -391,6 +395,11 @@ export function VisitActionBar({
         <p className="text-center text-xs text-ink-subtle">
           It reaches the office on its own when you’re back in range. Nothing else to do here.
         </p>
+        {goTo === null ? null : (
+          <div className="mt-2">
+            <GoToStopButton isPrimary />
+          </div>
+        )}
       </Bar>
     )
   }
@@ -417,6 +426,10 @@ export function VisitActionBar({
   // Start was available and the hold took it away. Distinguished from "Start isn't available"
   // (already started, already closed) because only this case owes the crew an explanation.
   const isStartHeld = hold !== null && progress.available.includes('startVisit')
+  // ONE CLOCK AT A TIME. Starting a second stop would leave the first running and corrupt both
+  // arrival-to-departure spans. Gated here and not in `startVisit`: a start queued offline must never
+  // be refused later, because the refusal would throw away a real arrival time.
+  const isStartWaiting = canStart && otherInProgress !== null
 
   if (isClosed && isActionable) {
     // Server-side terminal: the office or another crew closed it, and this device has no queued
@@ -424,8 +437,9 @@ export function VisitActionBar({
     return (
       <Bar>
         <p role="status" className="py-3 text-center text-base text-ink-muted">
-          This stop is closed out. Move on to the next one.
+          This stop is closed out.
         </p>
+        <GoToStopButton isPrimary />
       </Bar>
     )
   }
@@ -518,6 +532,12 @@ export function VisitActionBar({
           </p>
         ) : null}
 
+        {isStartWaiting ? (
+          <p role="status" className="mb-2 text-center text-base text-ink">
+            Finish or skip stop {otherInProgress.sequence} before you start this one.
+          </p>
+        ) : null}
+
         {/* THE TIMESTAMP CORRECTION DISCLOSURE (TURF-059). Shown only when the Complete button is
             available — a scheduled stop has no times to correct, and a closed stop is history. */}
         {canComplete ? (
@@ -573,7 +593,9 @@ export function VisitActionBar({
 
                   REACHED ON A HELD STOP TOO, via the Complete branch: a hold never removes the way
                   out of an `in_progress` visit. The crew who already did the work records it. */}
-              {canStart ? (
+              {isStartWaiting ? (
+                <GoToStopButton isPrimary />
+              ) : canStart ? (
                 <Button
                   variant="accent"
                   size="field-lg"

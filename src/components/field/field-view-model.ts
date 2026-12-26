@@ -173,6 +173,8 @@ export type CurrentVisit = {
    * and the STARTING gate in visit-action-bar.tsx. See that file for how hard "hard block" is.
    */
   hold: ServiceHold | null
+  /** "Finished 4:04am" or "Skipped". Null while the stop can still be worked. */
+  closedLabel: string | null
 }
 
 export type FieldDay = {
@@ -186,9 +188,9 @@ export type FieldDay = {
   paceLabel: string | null
   isAheadOfPace: boolean
   currentVisit: CurrentVisit | null
+  /** Every stop in route order, so any of them can be opened without another request. */
+  visits: readonly CurrentVisit[]
   route: readonly RouteStop[]
-  /** Preset note buttons, configurable per division later. */
-  notePresets: readonly { id: string; label: string }[]
   /**
    * The headcount the crew-size stepper starts at (TURF-020).
    *

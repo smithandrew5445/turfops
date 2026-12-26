@@ -28,12 +28,13 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 - **TURF-083 and TURF-084:** the redesign. Board, navigation, property page, crew screen and landing page.
   The owner liked the board ("much better") and asked for the rest with the emphasis on intuitive; the
   last three are waiting for review. The other office pages have the new colours but their old layouts.
-- **TURF-085 (found, not fixed):** tapping a stop on the crew's route reopens the current stop. It needs the
-  owner's answer on starting a stop while another is in progress. **TURF-086 (found, not fixed):** a held
-  property is missing from the property list.
-- Checked 2026-12-26: 2016 unit, 141 integration, e2e 208 passed and 1 failed (the known S3 one). After a
-  last small change to the visit history, the six affected e2e specs passed again. `snow-pile.spec.ts`
-  failed once on a busy machine and has passed every run since; probably typing before the page is ready.
+- **TURF-082 is live** (pushed to `main` 2026-12-26 as `6ba11b2`; a GET without the secret now answers 404,
+  not 405). Still to confirm: after 09:00 UTC on 2026-12-27 the live board has stops dated that day.
+- **TURF-085:** tapping a stop on the crew's route opens it, with or without signal. For review: a crew
+  cannot start a stop while another is running. **TURF-086 (found, not fixed):** a held property is missing
+  from the property list.
+- Checked 2026-12-26: 2030 unit, 141 integration, e2e 212 passed and 1 failed (the known S3 one). If an e2e
+  run stalls or times out in odd places, check `pmset -g log`: the laptop sleeps with its lid closed.
 
 ## Before that (2026-12-22)
 
