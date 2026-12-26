@@ -56,7 +56,7 @@ export function CrewSizeStepper({ initialCrewSize, isEditable }: CrewSizeStepper
     >
       <h2
         id="crew-size-heading"
-        className="flex items-center gap-2 font-display text-base font-bold tracking-tight text-ink"
+        className="flex items-center gap-2 font-display text-lg font-bold tracking-tight text-ink"
       >
         <Users aria-hidden="true" className="size-5 shrink-0" />
         How many on this stop?
@@ -66,8 +66,8 @@ export function CrewSizeStepper({ initialCrewSize, isEditable }: CrewSizeStepper
           about them — is what makes the honest answer the easy one. Deliberately does NOT mention
           per-worker productivity: that analysis is office-only and never crew-visible (CLAUDE.md). */}
       <p className="mt-1 text-sm text-ink-muted">
-        Counting yourself. This is how the office turns your times into the job’s real cost — three
-        people for an hour is three hours of work, not one.
+        Count yourself. Three people for an hour is three hours of work, and that is what the job
+        cost.
       </p>
 
       <div className="mt-3 flex items-center justify-between gap-3">

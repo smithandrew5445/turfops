@@ -1,10 +1,9 @@
-import { LockKeyhole, Pencil } from 'lucide-react'
-import Link from 'next/link'
+import { Ban, LockKeyhole, Pencil } from 'lucide-react'
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 import { ActivityThread } from '@/components/office/activity-thread'
 import { VisitAssistActions } from '@/components/office/visit-assist-actions'
-import { ContactPanel } from '@/components/office/contact-panel'
+import { ContactLine } from '@/components/office/contact-line'
 import { PropertyCrewNotesEditor } from '@/components/office/property-crew-notes-editor'
 import { PropertyDetailsPanel } from '@/components/office/property-details-panel'
 import { VisitScheduleActions } from '@/components/office/visit-schedule-actions'
@@ -67,23 +66,15 @@ const DIVISION_LABEL: Record<Division, string> = {
 }
 
 function AgreementBadges({ agreements }: { agreements: readonly AgreementSummary[] }) {
-  if (agreements.length === 0) {
-    return (
-      <p className="mt-2 text-sm text-ink-muted">
-        {/* The absence is a missing FEATURE, not a fact about this property: `agreements` is empty
-            for every property because the table does not exist yet (TURF-067). Saying "no
-            agreement" would read as data on a property that is mown every week. */}
-        Recurring agreements are not built yet, so nothing here says how often this property is
-        served — check the visit history below.
-      </p>
-    )
-  }
+  // Empty for every property until TURF-067 builds agreements, so silence is the honest state: "no
+  // agreement" would read as a fact about an address that is mown every week.
+  if (agreements.length === 0) return null
   return (
     <ul className="mt-2 flex flex-wrap gap-1.5">
       {agreements.map((agreement) => (
         <li key={agreement.id}>
           <Badge tone={DIVISION_TONE[agreement.division]}>
-            {DIVISION_LABEL[agreement.division]} — {agreement.cadenceLabel}
+            {DIVISION_LABEL[agreement.division]}, {agreement.cadenceLabel}
           </Badge>
         </li>
       ))}
@@ -190,30 +181,18 @@ export default async function PropertyPage({
           not the customer name and not an ID. */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <Link
-            href={`/customers/${customer.id}`}
-            className="text-sm text-ink-muted underline decoration-hairline-strong underline-offset-2 hover:text-ink"
-          >
-            <span aria-hidden="true">← </span>
-            {customer.name}
-          </Link>
-          <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-ink">
+          <h1 className="lettering text-4xl leading-none font-bold text-ink">
             {property.addressLine1}
             {property.addressLine2 ? `, ${property.addressLine2}` : ''}
           </h1>
-          <p className="text-sm text-ink-muted">
+          <p className="mt-1.5 flex flex-wrap gap-x-5 text-sm text-ink-muted">
             <span className="tabular">
               {property.city}, {property.state} {property.postalCode}
             </span>
-            <span aria-hidden="true"> · </span>
             <span className="capitalize">{property.propertyType}</span>
-            {customer.customerSinceLabel ? (
-              <>
-                <span aria-hidden="true"> · </span>
-                {customer.customerSinceLabel}
-              </>
-            ) : null}
+            {customer.customerSinceLabel ? <span>{customer.customerSinceLabel}</span> : null}
           </p>
+          <ContactLine customer={customer} />
           <AgreementBadges agreements={agreements} />
         </div>
 
@@ -236,29 +215,32 @@ export default async function PropertyPage({
         </div>
       </div>
 
-      {/* Dense two-thirds layout: the record is reference material, and a single wide column
-          would put the activity thread below the fold on every screen. Single column below
-          `lg` so the record is still usable on a laptop in the truck. */}
-      <div className="mt-6 grid gap-5 lg:grid-cols-3">
-        <div className="space-y-4 lg:col-span-1">
+      {/* The consequence of missing this is a crew doing unpaid work (domain-rules §5), so it
+          interrupts the page instead of sitting beside the name as a badge. */}
+      {customer.status === 'suspended' ? (
+        <p className="mt-5 rounded-md bg-danger-soft px-4 py-2.5 text-base text-ink">
+          <Ban aria-hidden="true" className="mr-2 inline size-4 align-[-0.15em] text-danger-ink" />
+          <strong className="font-semibold text-danger-ink">Account on hold, do not work.</strong>{' '}
+          Crews are told to skip this address.
+        </p>
+      ) : null}
+
+      <div className="mt-6 grid gap-x-8 gap-y-6 lg:grid-cols-3">
+        <div className="space-y-6 lg:col-span-1">
+          {/* What a crew must know, before what the property measures. The crew screen renders this
+              same component, so a gate code edited here cannot drift from what the crew sees. */}
+          <div className="space-y-2">
+            <StandingNotesPanel
+              notes={crewNotes}
+              density="office"
+              footnote="The crew sees these on every visit."
+            />
+            {/* A sibling, not the panel's `action`: the editor renders its own trigger. Office can
+                edit; crew can only add (domain-rules §6). */}
+            <PropertyCrewNotesEditor propertyId={id} crewNotes={property.crewNotesRaw} />
+          </div>
+
           <PropertyDetailsPanel property={property} />
-
-          {/* THE PAPER IN THE TRUCK — the same component the crew screen renders, so a gate
-              code edited here cannot drift from what the crew sees. */}
-          <StandingNotesPanel
-            notes={crewNotes}
-            density="office"
-            footnote="Shown to crew on every visit to this property."
-          />
-          {/* A SIBLING, not the panel's `action` slot: the editor renders its own trigger (TURF-002,
-              palette). Office can edit; crew can only add (domain-rules §6). */}
-          {/* A SIBLING, not the panel's `action` slot: the editor renders its own trigger (TURF-002,
-              palette). Office can edit; crew can only add (domain-rules §6). */}
-          {/* A SIBLING, not the panel's `action` slot: the editor renders its own trigger (TURF-002,
-              palette). Office can edit; crew can only add (domain-rules §6). */}
-          <PropertyCrewNotesEditor propertyId={id} crewNotes={property.crewNotesRaw} />
-
-          <ContactPanel customer={customer} />
         </div>
 
         <div className="lg:col-span-2">
@@ -307,10 +289,6 @@ export default async function PropertyPage({
                 : undefined
             }
           />
-          <p className="mt-3 max-w-prose text-xs text-ink-subtle">
-            Every stage inherits from the one before it: last year’s quote becomes this year’s
-            estimate, and a completed visit becomes an invoice line. Nothing is retyped.
-          </p>
         </div>
       </div>
     </>

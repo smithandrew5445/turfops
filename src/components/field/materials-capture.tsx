@@ -71,7 +71,7 @@ export function MaterialsCapture({
     <section aria-labelledby="materials-heading">
       <h2
         id="materials-heading"
-        className="font-display text-xs font-bold tracking-wide text-ink-muted uppercase"
+        className="font-display text-lg font-bold tracking-tight text-ink"
       >
         {serviceType === 'snow' ? 'What did you spread?' : 'What did you apply?'}
       </h2>
@@ -108,7 +108,7 @@ export function MaterialsCapture({
                 aria-pressed={isChosen}
                 onClick={() => toggleMaterialsPreset(preset.id)}
                 className={cn(
-                  'h-auto min-h-touch py-2.5 text-base leading-tight',
+                  'h-full min-h-touch-lg py-2.5 text-base leading-tight whitespace-normal',
                   !isChosen && 'border-2 border-hairline',
                 )}
               >

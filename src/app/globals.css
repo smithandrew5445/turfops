@@ -13,7 +13,7 @@
    never a colour name, because the same components render in two schemes:
 
      .scheme-office — light, cool, data-dense. Desktop, keyboard, tables.
-     .scheme-field  — near-black, high contrast, glove-sized. Sunlight and 4am
+     .scheme-field  — deep green, high contrast, glove-sized. Sunlight and 4am
                       plowing. Dark is the FIELD DEFAULT, not a toggle:
                       docs/domain-rules.md §4 has crews working overnight.
 
@@ -152,24 +152,24 @@
 }
 
 /* --------------------------------------------------------------------------
-   FIELD — near-black, maximum contrast, glove-sized.
-   Body ink on --canvas measures ~15:1, far past WCAG AA, because "AA in a lab"
+   FIELD — deep green, high contrast, glove-sized.
+   Body ink on --canvas measures ~14:1, far past WCAG AA, because "AA in a lab"
    is not "readable on a phone at noon in July" (docs/standards.md).
    -------------------------------------------------------------------------- */
 .scheme-field {
   color-scheme: dark;
 
-  --canvas: var(--turf-950);
-  --surface: var(--turf-900);
-  --surface-sunken: #030807;
+  --canvas: #10291d;
+  --surface: #193a2a;
+  --surface-sunken: #0a1d14;
   --surface-inverse: var(--oat-50);
 
-  --border: #274031;
-  --border-strong: #3b5c47;
+  --border: #35583f;
+  --border-strong: #5d8769;
 
   --ink: #f4f8f3;
-  --ink-muted: #b6c6ba;
-  --ink-subtle: #93a99b;
+  --ink-muted: #c6d5ca;
+  --ink-subtle: #a9beb0;
   --ink-inverse: var(--turf-950);
 
   /* In the field the hi-vis IS the primary: one yellow-green slab a gloved
@@ -185,23 +185,23 @@
   --focus: var(--hivis-400);
 
   --status-complete: var(--hivis-500);
-  --status-complete-soft: #1c3a24;
+  --status-complete-soft: #265233;
   --status-complete-ink: var(--hivis-400);
   --status-skipped: var(--amber-300);
   --status-skipped-soft: #3d2c05;
   --status-skipped-ink: var(--amber-300);
   --status-snow: var(--ice-400);
-  --status-snow-soft: #103247;
+  --status-snow-soft: #153d56;
   --status-snow-ink: #a8d4ee;
   --status-landscape: #d18a5a;
   --status-landscape-soft: #3d2317;
   --status-landscape-ink: #e8b48c;
-  --status-idle: #5c7565;
-  --status-idle-soft: #16261c;
+  --status-idle: #7f9c8a;
+  --status-idle-soft: #1f4230;
   --status-idle-ink: var(--ink-muted);
 
   --danger: #ff7a5c;
-  --danger-soft: #3d150d;
+  --danger-soft: #4d1c12;
   --danger-ink: #ffb3a1;
 
   /* Inverted on purpose: a bright amber card on a near-black screen is the
@@ -212,7 +212,7 @@
   --note-ink: #3a2600;
   --note-label: #6b4602;
 
-  --skeleton: #1e3326;
+  --skeleton: #2a4d39;
 }
 
 @theme inline {

@@ -23,7 +23,7 @@ export function AccumulationCapture() {
     <section aria-labelledby="accumulation-heading">
       <h2
         id="accumulation-heading"
-        className="font-display text-xs font-bold tracking-wide text-ink-muted uppercase"
+        className="font-display text-lg font-bold tracking-tight text-ink"
       >
         Inches this push
       </h2>
@@ -43,7 +43,7 @@ export function AccumulationCapture() {
                 aria-pressed={isChosen}
                 onClick={() => toggleAccumulation(preset.value)}
                 className={cn(
-                  'tabular h-auto min-h-touch px-1.5 py-2.5 text-base leading-tight',
+                  'tabular h-full min-h-touch-lg px-1.5 py-2.5 text-base leading-tight whitespace-normal',
                   !isChosen && 'border-2 border-hairline',
                 )}
               >

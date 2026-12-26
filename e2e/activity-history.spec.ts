@@ -24,7 +24,7 @@ test.describe('the property activity thread', () => {
     await page.goto(PROPERTY_URL)
 
     const thread = page.locator('[aria-labelledby="activity-thread-heading"]')
-    const entries = thread.locator('ol').first().locator(':scope > li')
+    const entries = thread.locator('ol > li')
 
     await expect(entries).toHaveCount(25)
     await thread.getByRole('link', { name: /Load earlier activity/ }).click()
@@ -40,7 +40,7 @@ test.describe('the property activity thread', () => {
     await page.goto(`${PROPERTY_URL}?history=everything`)
 
     const thread = page.locator('[aria-labelledby="activity-thread-heading"]')
-    await expect(thread.locator('ol').first().locator(':scope > li')).toHaveCount(25)
+    await expect(thread.locator('ol > li')).toHaveCount(25)
     await expect(thread.getByRole('link', { name: /Load earlier activity/ })).toBeVisible()
   })
 })

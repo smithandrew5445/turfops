@@ -37,8 +37,8 @@ export default function manifest(): MetadataRoute.Manifest {
     // Matches `--canvas` in `.scheme-field` (src/app/globals.css) and the field layout's
     // `themeColor`. A white splash screen on a near-black app at 4am is the flash the field palette
     // exists to avoid.
-    background_color: '#060f0a',
-    theme_color: '#060f0a',
+    background_color: '#10291d',
+    theme_color: '#10291d',
     // The tablet is handheld and used in both orientations — the crew screen has explicit portrait
     // and landscape layouts, so locking orientation would disable half of them.
     orientation: 'any',

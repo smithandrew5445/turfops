@@ -1,4 +1,3 @@
-import { Panel, PanelHeader } from '@/components/ui/panel'
 import { formatMinutes } from '@/lib/datetime'
 import type { PropertyDetails, ServiceTimeEstimate } from './property-view-model'
 
@@ -10,9 +9,9 @@ import type { PropertyDetails, ServiceTimeEstimate } from './property-view-model
 
 function Row({ term, children }: { term: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 px-4 py-2">
-      <dt className="shrink-0 text-ink-muted">{term}</dt>
-      <dd className="tabular text-right font-medium text-ink">{children}</dd>
+    <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-3 py-2">
+      <dt className="text-ink-muted">{term}</dt>
+      <dd className="tabular font-medium text-ink">{children}</dd>
     </div>
   )
 }
@@ -40,8 +39,8 @@ function ServiceTimeRow({ serviceTime }: { serviceTime: ServiceTimeEstimate }) {
   const varianceLabel =
     hasVariance && estimatedMinutes !== null && averageActualMinutes !== null
       ? averageActualMinutes > estimatedMinutes
-        ? 'consistently over estimate'
-        : 'consistently under estimate'
+        ? 'Usually runs over the estimate'
+        : 'Usually finishes under the estimate'
       : null
 
   // Two dt/dd groups, each its own direct child of the <dl>: a group nested inside another group's
@@ -50,23 +49,23 @@ function ServiceTimeRow({ serviceTime }: { serviceTime: ServiceTimeEstimate }) {
     <>
       {/* border-b-0!: the <dl>'s divide-y would otherwise rule a line between the estimate and its
           average, which read as one row before this split and should still. */}
-      <div className="flex items-baseline justify-between gap-4 border-b-0! px-4 pt-2">
-        <dt className="shrink-0 text-ink-muted">Est. service time</dt>
-        <dd className="tabular text-right font-medium text-ink">
+      <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-3 border-b-0! pt-2">
+        <dt className="text-ink-muted">Est. service time</dt>
+        <dd className="tabular font-medium text-ink">
           {estimatedMinutes === null ? 'Not set' : formatMinutes(estimatedMinutes)}
         </dd>
       </div>
-      <div className="flex items-baseline justify-between gap-4 px-4 pt-1 pb-2 text-xs">
+      <div className="pt-0.5 pb-2 pl-[8.25rem] text-sm">
         <dt className="sr-only">Average actual service time</dt>
-        <dd className="ml-auto text-right text-ink-muted">
+        <dd className="text-ink-muted">
           {averageActualMinutes === null ? (
-            'No completed visits yet — average appears once work is logged'
+            'No completed visits yet'
           ) : (
             <>
               <span className="tabular">Avg actual {formatMinutes(averageActualMinutes)}</span>
-              <span aria-hidden="true"> · </span>
+{' '}
               <span className="tabular">
-                last {sampleSize} visit{sampleSize === 1 ? '' : 's'}
+                over the last {sampleSize} visit{sampleSize === 1 ? '' : 's'}
               </span>
               {varianceLabel ? (
                 <span className="mt-0.5 block font-semibold text-skipped-ink">
@@ -84,9 +83,11 @@ function ServiceTimeRow({ serviceTime }: { serviceTime: ServiceTimeEstimate }) {
 export function PropertyDetailsPanel({ property }: { property: PropertyDetails }) {
   const headingId = 'property-details-heading'
   return (
-    <Panel aria-labelledby={headingId}>
-      <PanelHeader title="Property details" titleId={headingId} />
-      <dl className="divide-y divide-hairline text-sm">
+    <section aria-labelledby={headingId}>
+      <h2 id={headingId} className="font-display text-base font-semibold tracking-tight text-ink">
+        Property details
+      </h2>
+      <dl className="mt-1 divide-y divide-hairline border-y border-hairline-strong text-sm">
         {property.turfAreaSqft === null ? null : (
           <Row term="Turf area">{property.turfAreaSqft.toLocaleString('en-US')} sq ft</Row>
         )}
@@ -103,6 +104,6 @@ export function PropertyDetailsPanel({ property }: { property: PropertyDetails }
           at planning time) and on the individual visit (odometer + timestamps, Slice 4).
         */}
       </dl>
-    </Panel>
+    </section>
   )
 }

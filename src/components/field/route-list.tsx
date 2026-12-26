@@ -97,7 +97,7 @@ function StopRow({
           // here would be the normal case shouting and would train the crew to ignore the strip.
           // 80%, not 55%: at 55% a done stop's muted text fell under WCAG AA's 4.5:1 (axe,
           // 2026-12-22). A finished stop recedes; it must still be readable in sunlight.
-          isDone && !isBlocked && 'opacity-80',
+          isDone && !isBlocked && 'bg-transparent',
           marker === 'queued' && 'outline-2 outline-offset-[-2px] outline-dashed outline-hairline-strong',
           isCurrent && 'border-2 border-accent bg-surface',
           isSkipped && !isBlocked && 'border border-skipped bg-skipped-soft',
@@ -115,7 +115,7 @@ function StopRow({
         <span
           aria-hidden="true"
           className={cn(
-            'flex size-9 shrink-0 items-center justify-center rounded-full font-display text-sm font-bold',
+            'flex size-9 shrink-0 items-center justify-center lettering tabular rounded-sm text-lg font-bold',
             isBlocked
               ? 'bg-skipped text-ink-inverse'
               : // Ahead of `isCurrent`: a held stop the crew is standing at must not wear the
@@ -126,7 +126,7 @@ function StopRow({
                 : isCurrent
                   ? 'bg-accent text-accent-ink'
                   : isDone
-                    ? 'bg-complete text-ink-inverse'
+                    ? 'border-2 border-hairline-strong text-complete-ink'
                     : isSkipped
                       ? 'bg-skipped text-ink-inverse'
                       : 'bg-sunken text-ink',
@@ -163,15 +163,16 @@ function StopRow({
           </span>
           <span
             className={cn(
-              'block truncate font-semibold text-ink',
-              variant === 'list' ? 'text-lg' : 'text-base',
+              'lettering block truncate font-semibold',
+              isDone && !isBlocked ? 'text-ink-muted' : 'text-ink',
+              variant === 'list' ? 'text-xl' : 'text-lg',
             )}
           >
             {stop.addressLine1}
           </span>
           <span className="block truncate text-sm text-ink-muted">
             {isBlocked ? (
-              <span className="font-semibold text-skipped-ink">Didn’t save — open this stop</span>
+              <span className="font-semibold text-skipped-ink">Didn’t save, open this stop</span>
             ) : isHeld && stop.hold !== null ? (
               // REPLACES the service label and the drive time, rather than sitting beside them. A
               // row has one line of subtext; "14 min drive" to an address the crew must not work is
@@ -184,7 +185,7 @@ function StopRow({
                 {stop.serviceLabel}
                 {stop.contextLabel ? (
                   <>
-                    <span aria-hidden="true"> · </span>
+                    <span aria-hidden="true">, </span>
                     {/*
                       CORRECTION 1: drive time appears HERE and nowhere else. It is a property
                       of this stop's position in today's sequence — reorder the route and it
@@ -211,7 +212,7 @@ function StopRow({
           this carefully ordered stops being legible at 4am.
         */}
         {flags.length > 0 ? (
-          <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5 text-note-label">
+          <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5 text-skipped-ink">
             {flags.map((flag) => {
               const { Icon } = FLAG_ROW_META[flag]
               return <Icon key={flag} className={variant === 'list' ? 'size-5' : 'size-4'} />
@@ -255,7 +256,7 @@ export function RouteList({
     <nav aria-labelledby={headingId} className={className}>
       <h2
         id={headingId}
-        className="px-1 font-display text-sm font-bold tracking-wide text-ink-muted uppercase"
+        className="px-1 font-display text-lg font-bold tracking-tight text-ink"
       >
         {heading}
       </h2>

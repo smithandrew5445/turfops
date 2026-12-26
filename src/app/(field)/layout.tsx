@@ -50,7 +50,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   // Matches --canvas in .scheme-field, so the browser chrome does not flash white on a dark
   // screen during navigation.
-  themeColor: '#060f0a',
+  themeColor: '#10291d',
 }
 
 export default function FieldLayout({ children }: { children: React.ReactNode }) {

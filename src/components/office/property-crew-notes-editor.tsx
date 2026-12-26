@@ -115,7 +115,7 @@ export function PropertyCrewNotesEditor({
           aria-expanded={false}
           aria-controls="crew-notes-editor"
         >
-          {crewNotes.trim() === '' ? 'Add standing notes' : 'Edit standing notes'}
+          {crewNotes.trim() === '' ? 'Add crew notes' : 'Edit crew notes'}
         </Button>
 
         {/*
@@ -127,7 +127,7 @@ export function PropertyCrewNotesEditor({
         <div role="status" aria-live="polite">
           {state.isSaved ? (
             <p className="text-sm font-medium text-ink-muted">
-              Standing notes saved. The crew sees this on their next visit.
+              Crew notes saved. The crew sees this on their next visit.
             </p>
           ) : null}
         </div>
@@ -161,7 +161,7 @@ export function PropertyCrewNotesEditor({
           htmlFor="crew-notes"
           className="block font-display text-sm font-bold tracking-wide text-ink"
         >
-          Standing notes
+          Crew notes
         </label>
         <p id="crew-notes-hint" className="text-sm text-ink-muted">
           One thing per line. This is the laminated card in the truck — gate codes, dogs,

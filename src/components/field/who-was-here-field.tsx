@@ -25,7 +25,7 @@ export function WhoWasHereField({
     <section className="rounded-lg border-2 border-hairline-strong bg-surface p-4">
       <label
         htmlFor="who-was-here"
-        className="font-display text-base font-bold tracking-tight text-ink"
+        className="font-display text-lg font-bold tracking-tight text-ink"
       >
         Who was here? <span className="font-normal text-ink-muted">(optional)</span>
       </label>

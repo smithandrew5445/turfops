@@ -155,6 +155,8 @@ export default async function TodayPage() {
   // document replayed from CacheStorage carries the time it was ORIGINALLY produced, so comparing it
   // against the device clock is what tells a crew whether they are reading something live or a copy
   // from 6:12am. Not money and not route data — one timestamp.
+  const isOpenStop = current?.status === 'scheduled' || current?.status === 'in_progress'
+
   const renderedAtIso = new Date().toISOString()
 
   return (
@@ -181,7 +183,7 @@ export default async function TodayPage() {
 
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-4 py-3">
         <div>
-          <p className="font-display text-xs font-bold tracking-wide text-ink-muted uppercase">
+          <p className="text-sm text-ink-muted">
             {day.dayLabel}
             {/* The short form: this header is one line on a phone, and the crew is local. It is
                 here for whoever is NOT — the office travelling, or the demo's visitors. */}
@@ -189,15 +191,14 @@ export default async function TodayPage() {
               {' '}
               {BUSINESS_TIME_ZONE_ABBREVIATION}
             </abbr>
-            <span aria-hidden="true"> · </span>
+            <span aria-hidden="true">, </span>
             {day.crewLabel}
           </p>
-          <p className="font-display text-lg font-bold text-ink md:text-xl">
+          <p className="lettering text-2xl leading-tight font-bold text-ink">
             <span className="tabular">
               Stop {day.sequence} of {day.totalStops}
             </span>
-            <span aria-hidden="true"> · </span>
-            <span className="tabular font-medium text-ink-muted">{day.remainingStops} left</span>
+            <span className="tabular ml-3 font-medium text-ink-muted">{day.remainingStops} left</span>
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -205,15 +206,15 @@ export default async function TodayPage() {
               whether to take the long way; revenue per worker-hour is office-only and would
               damage trust here (CLAUDE.md § Job costing). */}
           {day.paceLabel ? (
-            <p className="text-right">
-              <span className="block text-xs text-ink-muted">On pace</span>
-              <span
-                className={`tabular block font-display text-lg font-bold ${
-                  day.isAheadOfPace ? 'text-complete-ink' : 'text-skipped-ink'
-                }`}
-              >
-                {day.paceLabel}
-              </span>
+            // Ahead or behind in words: "+56 min" left the crew to work out which way was good.
+            <p
+              className={`tabular text-base font-semibold ${
+                day.isAheadOfPace ? 'text-complete-ink' : 'text-skipped-ink'
+              }`}
+            >
+              {/^[+-]/.test(day.paceLabel)
+                ? `${day.paceLabel.slice(1)} ${day.isAheadOfPace ? 'ahead' : 'behind'}`
+                : day.paceLabel}
             </p>
           ) : null}
 
@@ -360,27 +361,31 @@ export default async function TodayPage() {
                 />
 
                 <div className="space-y-4">
-                  {/* ABOVE THE SCOPE CHECKLIST, not below it, and not down beside the action bar.
-                      The crew reads down this column while the work is happening; the headcount is
-                      something they know on arrival and the checklist is something they tick as they
-                      go. Putting the count first means it is set before the Complete tap rather than
-                      being the thing standing between them and leaving.
-
-                      Rendered only while the stop can still be completed — see `isEditable`. */}
-                  <CrewSizeStepper
-                    initialCrewSize={day.initialCrewSize}
-                    isEditable={current.status === 'scheduled' || current.status === 'in_progress'}
-                  />
-                  <WhoWasHereField
-                    carriedNames={day.carriedNames}
-                    isEditable={current.status === 'scheduled' || current.status === 'in_progress'}
-                  />
                   {current.scope.length > 0 ? (
                     <ScopeChecklist visitId={current.visitId} items={current.scope} />
                   ) : null}
                   {current.lastVisit ? <LastVisitCard lastVisit={current.lastVisit} /> : null}
                 </div>
               </div>
+
+              {/* THE SCREEN READS IN THE ORDER THE JOB RUNS: what to know and do above, what to record
+                  below. Everything in this section travels on the Complete tap, and nothing in it is
+                  asked before the crew has read the notes. */}
+              {isOpenStop ? (
+              <section aria-labelledby="record-heading" className="mt-8 border-t-2 border-hairline-strong pt-5">
+                <h2 id="record-heading" className="lettering text-3xl leading-none font-bold text-ink">
+                  Before you leave
+                </h2>
+                <p className="mt-1.5 text-base text-ink-muted">
+                  Record what happened, then tap Complete.
+                </p>
+                <div className="mt-4 grid items-start gap-4 xl:grid-cols-2">
+                  <CrewSizeStepper
+                    initialCrewSize={day.initialCrewSize}
+                    isEditable={isOpenStop}
+                  />
+                  <WhoWasHereField carriedNames={day.carriedNames} isEditable={isOpenStop} />
+                </div>
 
               {/* HOW DEEP — snow only (TURF-014). Before the materials, because depth decides what
                   went down. Same open-stop gate as the controls below it: the value travels on the
@@ -412,6 +417,8 @@ export default async function TodayPage() {
               <div className="mt-5">
                 <NotePresets visitId={current.visitId} presets={day.notePresets} />
               </div>
+              </section>
+              ) : null}
 
               {/* THE ODOMETER PROMPT, AT THE END OF THE STOP'S CONTROLS (TURF-060, TURF-077). Rendered
                   here as well as in the empty branch so it survives a route that dispatch extends at
@@ -439,11 +446,6 @@ export default async function TodayPage() {
                   isRouteTail
                 />
               </div>
-
-              <p className="mt-6 text-xs text-ink-subtle">
-                No pricing in the field view — the crew role cannot read customer financials. Times,
-                equipment and materials you record here are what the office costs the job from.
-              </p>
             </main>
           </div>
 

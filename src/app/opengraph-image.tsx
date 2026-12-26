@@ -27,7 +27,7 @@ export const alt = PREVIEW_IMAGE.alt
 export const size = { width: PREVIEW_IMAGE.width, height: PREVIEW_IMAGE.height }
 export const contentType = 'image/png'
 
-const CANVAS = '#060f0a'
+const CANVAS = '#10291d'
 const INK = '#f4f8f3'
 const INK_MUTED = '#b6c6ba'
 const HIVIS = '#c3dd0a'

@@ -37,9 +37,9 @@ export function ScopeChecklist({
     >
       <h2
         id="scope-heading"
-        className="font-display text-sm font-bold tracking-wide text-ink-muted uppercase"
+        className="font-display text-lg font-bold tracking-tight text-ink"
       >
-        Scope this visit
+        What to do here
       </h2>
       <ul className="mt-2.5 space-y-1">
         {items.map((item) => {

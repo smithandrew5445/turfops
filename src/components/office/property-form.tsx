@@ -609,7 +609,7 @@ export function PropertyForm({
         <NoteField
           id="property-crew-notes"
           name="crewNotes"
-          label="Standing notes"
+          label="Crew notes"
           hint="One thing per line. Line breaks are kept exactly as you type them."
           rows={8}
           className="font-mono text-sm"

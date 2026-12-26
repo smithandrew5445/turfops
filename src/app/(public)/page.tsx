@@ -1,9 +1,10 @@
 import type { Metadata } from 'next'
 
-import { DemoCredentials } from '@/components/public/demo-credentials'
+import { ShiftTimeline } from '@/components/office/shift-timeline'
+import { DEMO_ACCOUNTS } from '@/components/public/demo-credentials'
 import { PublicFooter } from '@/components/public/public-footer'
+import { SAMPLE_SHIFT } from '@/components/public/sample-shift'
 import { LinkButton } from '@/components/ui/button'
-import { Panel, PanelBody, PanelHeader } from '@/components/ui/panel'
 import { brand } from '@/config/brand'
 import { publicPageMetadata } from './public-metadata'
 
@@ -12,12 +13,10 @@ import { publicPageMetadata } from './public-metadata'
 // disable pinch-zoom. `/` was the Next scaffold placeholder until now — unauthenticated,
 // indexable, and the first thing a hiring manager sees, in front of a working app.
 //
-// WHAT THIS PAGE IS FOR, and it is only one thing: a reader who will skim for thirty seconds
-// and read for three minutes if hooked. So it leads with the hardest problem, not a feature
-// list, and every claim on it is one this repository can be checked against. There is no
-// signup, no trial, and no pricing — CLAUDE.md rules out multi-tenancy, billing and
-// white-labeling permanently, and implying otherwise would be the one lie a reader could
-// immediately catch.
+// WHAT THIS PAGE IS FOR: getting a reader who will skim for thirty seconds into the working app. So
+// it opens with one sentence, the two ways in, and the board itself; the argument for how it was
+// built comes after. Every claim is one this repository can be checked against. No signup, trial or
+// pricing: CLAUDE.md rules out multi-tenancy, billing and white-labeling permanently.
 //
 // A Server Component with no client boundary. Nothing here has state.
 
@@ -39,247 +38,217 @@ function Stat({ value, label }: { value: string; label: string }) {
     // dt comes first in the markup as the spec requires; flex-col-reverse keeps the number on top,
     // and justify-end (the top, in a reversed column) keeps numbers aligned when labels wrap.
     <div className="flex flex-col-reverse justify-end">
-      <dt className="mt-0.5 text-sm text-ink-muted">{label}</dt>
-      <dd className="font-mono text-2xl font-medium tabular text-ink">{value}</dd>
+      <dt className="mt-1 text-sm text-ink-muted">{label}</dt>
+      <dd className="lettering tabular text-4xl leading-none font-bold text-ink">{value}</dd>
     </div>
+  )
+}
+
+const REPO = 'https://github.com/smithandrew5445/turfops/blob/main'
+
+/** One engineering decision: a claim, then why. Plain text, because it is reading, not a widget. */
+function Decision({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <article className="border-t border-hairline-strong pt-4">
+      <h3 className="font-display text-lg leading-snug font-bold tracking-tight text-ink">{title}</h3>
+      <div className="mt-2 space-y-3 text-base text-ink-muted">{children}</div>
+    </article>
   )
 }
 
 export default function LandingPage() {
   return (
-    // max-w-2xl, single column at every width. The same reason the sign-in page is one column:
-    // a marketing panel beside the content is a layout that only works on the machine it was
-    // designed on, and this will be opened on a phone.
-    <main id="public-main" className="mx-auto max-w-2xl px-5 py-12 sm:py-16">
-      <header>
-        {/* The wordmark, not a logo image — there is no logo, and confident type beats a
-            placeholder graphic. Archivo at its heaviest, as on sign-in. */}
-        <p className="font-display text-3xl font-bold tracking-tight text-ink">{brand.name}</p>
-        <p className="mt-1 text-sm text-ink-subtle">
-          Field-service software for a lawncare, landscaping and snow-removal operation.
+    <main id="public-main">
+      <header className="mx-auto max-w-6xl px-5 pt-8 pb-10 sm:pt-10">
+        <p className="lettering text-2xl leading-none font-bold text-ink">{brand.name}</p>
+
+        <h1 className="lettering mt-12 max-w-3xl text-5xl leading-[0.98] font-bold text-balance text-ink sm:text-7xl">
+          Know where every crew is, and what’s left to do.
+        </h1>
+        <p className="mt-5 max-w-xl text-lg text-ink-muted">
+          Scheduling, crew routes and job records for a small lawn care, landscaping and snow removal
+          business.
         </p>
 
-        <h1 className="mt-8 font-display text-3xl leading-tight font-bold tracking-tight text-ink sm:text-4xl">
-          The same job’s information lives in three places that don’t talk.
-        </h1>
-        <p className="mt-4 text-lg text-ink-muted">
-          Scope of work in a Word document. Money in QuickBooks. Property details on paper, in
-          the truck. The gate code is in the cab, the price is on an invoice nobody in the field
-          can see, and what was agreed to is in a file written weeks ago and never reopened.
-          Every stage retypes the last one, so every stage can disagree with it.
-        </p>
-        <p className="mt-4 text-lg text-ink">
-          The fix isn’t an integration between three systems. It’s{' '}
-          <strong className="font-semibold">one durable record per property</strong> — quote →
-          scheduled work → completed work → invoice — where each stage inherits from the last
-          instead of being retyped.
-        </p>
+        {/* ONE TAP TO A FILLED FORM (TURF-074): each button opens /sign-in with that role's shared
+            login already in it. Each says what is behind it, because "Office" and "Crew" mean
+            nothing to a visitor yet. Office leads: the board is the portfolio piece (TURF-041). */}
+        <section aria-labelledby="try-it" className="mt-8">
+          <h2 id="try-it" className="text-base font-semibold text-ink">
+            Try the live demo. The login is filled in for you.
+          </h2>
+          <ul className="mt-3 grid max-w-3xl gap-x-6 gap-y-5 sm:grid-cols-2">
+            {DEMO_ACCOUNTS.map((account) => (
+              <li key={account.key}>
+                <LinkButton
+                  href={`/sign-in?demo=${account.key}`}
+                  variant={account.key === 'office' ? 'accent' : 'outline'}
+                  size="field-lg"
+                  block
+                  className="text-xl"
+                >
+                  Sign in as {account.role}
+                </LinkButton>
+                <p className="mt-2 text-base text-ink-muted">{account.sees}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
       </header>
 
-      {/* THE DEMO SITS HIGH, above the technical detail. A reader who only skims should still
-          leave having seen the app, and the credentials are the whole point of the section —
-          nobody reads a README first. */}
-      <section aria-labelledby="try-it" className="mt-12">
-        <h2
-          id="try-it"
-          className="font-display text-xl font-bold tracking-tight text-ink uppercase"
-        >
-          Try it
-        </h2>
-        <p className="mt-2 text-base text-ink-muted">
-          Two roles, one sign-in. The interesting difference is that the crew screen cannot show
-          money — the redaction is enforced in the data layer, not by omitting a column from a
-          template (ADR-0013).
-        </p>
+      {/* THE PRODUCT, IN ITS OWN SCHEME. The real board component on made-up stops, so this picture
+          cannot fall behind the app it advertises. The caption carries it for a screen reader. */}
+      <div className="scheme-office bg-canvas text-ink">
+        <figure className="mx-auto max-w-6xl px-5 py-10">
+          <figcaption className="mb-4 max-w-2xl text-base text-ink-muted">
+            <span className="font-semibold text-ink">A snow night on the board.</span> Each block is
+            a stop, drawn from the times the crew recorded. The numbers on the right are what each
+            crew still has to do.
+          </figcaption>
+          <ShiftTimeline crews={SAMPLE_SHIFT} />
+        </figure>
 
-        <div className="mt-5">
-          <DemoCredentials />
+        <div className="mx-auto max-w-6xl px-5 pb-4">
+          <section aria-labelledby="problem" className="grid gap-x-12 gap-y-3 py-10 lg:grid-cols-[1fr_2fr]">
+            <h2 id="problem" className="lettering text-3xl leading-tight font-bold text-ink">
+              One record per property
+            </h2>
+            <div className="max-w-prose space-y-4 text-lg text-ink-muted">
+              <p>
+                In a business like this the scope of work sits in a Word document, the money in
+                QuickBooks, and the gate code on paper in the truck. Every stage retypes the last
+                one, so every stage can disagree with it.
+              </p>
+              <p className="text-ink">
+                Here each address has one record. The gate code, what the crew did, when they were
+                there and what it earned are all on it, for the office and the crew alike. The crew
+                never sees the money.
+              </p>
+            </div>
+          </section>
+
+          <section aria-labelledby="build" className="py-10">
+            <h2 id="build" className="lettering text-3xl leading-tight font-bold text-ink">
+              Three decisions worth reading about
+            </h2>
+            <div className="mt-5 grid gap-x-10 gap-y-8 lg:grid-cols-3">
+              <Decision title="Seven requested features were one record">
+                <p>
+                  Equipment sizing, arrival times, revenue per worker-hour, drive time, bundling,
+                  which accounts to keep, crew colours. As a list, that is seven screens and a year
+                  of work. Read carefully, it is one record: who did what job, on what equipment,
+                  from when to when, for how much.
+                </p>
+                <p>
+                  Capture that well and all seven are queries. So the data came first and the
+                  dashboards come last.
+                </p>
+              </Decision>
+              <Decision title="Moving hosts is a config change, not a rewrite">
+                <p>
+                  The free hosting tier forbids commercial use, so running a real business on this
+                  means moving. The plan has numbers: about $0 a month now, about $8 a month
+                  self-hosted later.
+                </p>
+                <p>
+                  That buys plain Postgres, a standard Node runtime, a Dockerfile kept working from
+                  day one, and one rule: reject any dependency that can’t be swapped without
+                  touching business logic (ADR-0011).
+                </p>
+              </Decision>
+              <Decision title="The review found bugs in its own fixes. Twice.">
+                <p>
+                  A read-only review ran three times over the same code. The first pass found 4
+                  severe bugs, the second found 5 that the fixes had introduced, and the third found
+                  3 more in those.
+                </p>
+                <p>
+                  One was a passing test suite certifying a 10,000x under-bill, because the test had
+                  the wrong money unit written into it. A fix deserves more suspicion than the
+                  original.
+                </p>
+              </Decision>
+            </div>
+          </section>
+
+          {/* HONEST STATUS. This section is why the rest of the page is credible, so overstating it
+              would undo the argument. page-stats.test.ts holds the figures to account. */}
+          <section aria-labelledby="status" className="py-10">
+            <h2 id="status" className="lettering text-3xl leading-tight font-bold text-ink">
+              Where it stands
+            </h2>
+            <dl className="mt-5 grid grid-cols-2 gap-6 sm:grid-cols-4">
+              <Stat value="2016" label="unit tests, 90 files" />
+              <Stat value="16" label="architecture decision records" />
+              <Stat value="18" label="migrations, no schema drift" />
+              <Stat value="74" label="seeded visits, idempotent" />
+            </dl>
+            <div className="mt-8 grid gap-x-12 gap-y-6 text-base text-ink-muted md:grid-cols-2">
+              <div>
+                <h3 className="font-display text-lg font-bold tracking-tight text-ink">Working</h3>
+                <ul className="mt-2 list-disc space-y-1.5 pl-5">
+                  <li>The day board, with stops the office can reorder, move or cancel</li>
+                  <li>Customer, property and equipment records, with full editing</li>
+                  <li>
+                    The crew’s route on a phone. A stop completed with no signal survives a reload
+                    and sends itself later
+                  </li>
+                  <li>Arrival and departure times, crew size, materials spread and truck mileage</li>
+                  <li>A first job-costing screen that reads revenue per worker-hour</li>
+                </ul>
+              </div>
+              <div>
+                <h3 className="font-display text-lg font-bold tracking-tight text-ink">Not built</h3>
+                <ul className="mt-2 list-disc space-y-1.5 pl-5">
+                  <li>Recurring agreements, quotes and invoicing</li>
+                  <li>
+                    The rest of the profitability analysis, which needs a season of data to mean
+                    anything
+                  </li>
+                </ul>
+                <p className="mt-4">
+                  Not for sale, and not becoming a product: no multi-tenancy, no billing, no
+                  white-labeling, ever. {brand.name} is a placeholder name.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <section aria-labelledby="read" className="py-10">
+            <h2 id="read" className="lettering text-3xl leading-tight font-bold text-ink">
+              Read next
+            </h2>
+            <ul className="mt-4 grid gap-x-12 gap-y-5 text-base text-ink-muted md:grid-cols-2">
+              <li>
+                <a
+                  href={`${REPO}/docs/case-study.md`}
+                  className="text-lg font-semibold text-ink underline underline-offset-4"
+                >
+                  The case study
+                </a>
+                <p className="mt-1">
+                  The long version of this page: both bugs in full, how money is stored, and what I
+                  would do differently.
+                </p>
+              </li>
+              <li>
+                <a
+                  href={`${REPO}/docs/decisions`}
+                  className="text-lg font-semibold text-ink underline underline-offset-4"
+                >
+                  The decision records
+                </a>
+                <p className="mt-1">
+                  Sixteen of them, each saying what was turned down and why. Start with ADR-0011 on
+                  hosting or ADR-0013 on keeping money off the crew’s screen.
+                </p>
+              </li>
+            </ul>
+          </section>
+
+          <PublicFooter />
         </div>
-
-        {/* 64px, the same weight "Sign in" and "Complete" carry elsewhere — this is the one
-            action on the page, so Office gets the single hi-vis slab per palette's one-accent
-            rule and Crew the field secondary beside it.
-
-            ONE TAP TO A FILLED FORM (TURF-074). Each button opens /sign-in with that role's
-            shared login pre-filled, instead of asking a phone user to copy two strings each.
-            Office leads because /board is the portfolio piece (TURF-041's review). */}
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          <LinkButton href="/sign-in?demo=office" variant="accent" size="field-lg" block className="text-xl">
-            Sign in as Office
-          </LinkButton>
-          <LinkButton href="/sign-in?demo=crew" variant="surface" size="field-lg" block className="text-xl">
-            Sign in as Crew
-          </LinkButton>
-        </div>
-      </section>
-
-      <section aria-labelledby="build" className="mt-14">
-        <h2
-          id="build"
-          className="font-display text-xl font-bold tracking-tight text-ink uppercase"
-        >
-          Three decisions worth reading about
-        </h2>
-
-        <div className="mt-5 space-y-5">
-          <Panel>
-            <PanelHeader as="h3" title="Seven requested features were one record" />
-            <PanelBody className="space-y-3 py-4 text-base text-ink-muted">
-              <p>
-                Equipment right-sizing, arrival times, revenue per worker-hour, drive-time
-                analysis, dual-service bundling, account keep/drop decisions, crew colour-coding.
-                Read as a list, that’s seven screens and a year of work. Read carefully, it’s one
-                record:{' '}
-                <strong className="font-semibold text-ink">
-                  who did what job, on what equipment, from when to when, for how much revenue.
-                </strong>
-              </p>
-              <p>
-                Capture it well and all seven are queries over one dataset. Capture it badly and
-                they’re seven half-features that don’t reconcile — the three-systems problem
-                again, rebuilt inside one app. So the build order inverts the request: the data
-                lands first, the dashboards last.
-              </p>
-            </PanelBody>
-          </Panel>
-
-          <Panel>
-            <PanelHeader as="h3" title="A portability budget with a dollar figure" />
-            <PanelBody className="space-y-3 py-4 text-base text-ink-muted">
-              <p>
-                Vercel’s Hobby tier forbids commercial use and free Postgres tiers pause on
-                inactivity. Phase 2 is a real business, so the move off the free tier isn’t
-                aspirational — it’s dated. The only open question is whether it’s a config change
-                or a rewrite.
-              </p>
-              <p>
-                Naming it up front, with numbers attached:{' '}
-                <strong className="font-semibold text-ink">~$0/mo in phase 1</strong>, and{' '}
-                <strong className="font-semibold text-ink">
-                  ~$8/mo self-hosted in phase 2
-                </strong>{' '}
-                (~$95/yr on a small VPS running the Docker image). What that buys: plain Postgres,
-                standard Node runtime, a Dockerfile maintained from day one, free-and-commercially-
-                usable geocoding and weather, and every paid vendor behind an interface we own. Plus
-                the rule that makes the other six real —{' '}
-                <em>reject any dependency that can’t be swapped without touching business logic.</em>{' '}
-                (ADR-0011.)
-              </p>
-            </PanelBody>
-          </Panel>
-
-          <Panel>
-            <PanelHeader as="h3" title="The review loop found bugs in its own fixes. Twice." />
-            <PanelBody className="space-y-3 py-4 text-base text-ink-muted">
-              <p>
-                An adversarial review pass — read-only, and not allowed to fix what it finds — ran
-                three times over the same code. Pass 1 found 4 severe bugs. Pass 2 found 5 defects
-                introduced by pass 1’s fixes. Pass 3 found 3 more, in pass 2’s.
-              </p>
-              <p>
-                One of them: a green unit test suite certifying a 10,000x under-bill, because the
-                test encoded the wrong money unit as the specification. Another: three successive
-                attempts to decide by name whether a field means dollars, each of which broke a
-                number the crew needs mid-storm. The fix was to stop guessing.
-              </p>
-              <p>
-                <strong className="font-semibold text-ink">
-                  A fix deserves more suspicion than the original.
-                </strong>{' '}
-                It was written by someone who had just convinced themselves they understood the
-                problem.
-              </p>
-            </PanelBody>
-          </Panel>
-        </div>
-      </section>
-
-      {/* HONEST STATUS. This section is the reason the rest of the page is credible, and
-          overstating it here would undo the whole argument. Figures are from the test run and
-          the route list, not from memory. */}
-      <section aria-labelledby="status" className="mt-14">
-        <h2
-          id="status"
-          className="font-display text-xl font-bold tracking-tight text-ink uppercase"
-        >
-          Where it stands
-        </h2>
-        <p className="mt-2 text-lg text-ink">
-          Slice 1’s spine is sound and demoable. Slice 1 is not done, and parts of the app are
-          deliberately unbuilt.
-        </p>
-
-        <dl className="mt-5 grid grid-cols-2 gap-5 sm:grid-cols-4">
-          <Stat value="2016" label="unit tests, 90 files" />
-          <Stat value="16" label="architecture decision records" />
-          <Stat value="18" label="migrations, no schema drift" />
-          <Stat value="74" label="seeded visits, idempotent" />
-        </dl>
-
-        <div className="mt-5 space-y-3 text-base text-ink-muted">
-          <p>
-            <strong className="font-semibold text-ink">Working:</strong> real sign-in on Better
-            Auth, customer and property records with full create/edit screens, the office day board,
-            equipment tracking, the crew route screen with offline support, photo uploads that
-            resize and compress on the way in, and a durable offline write queue — a crew taps
-            Complete in a dead zone and the write survives a reload. Crews log arrival and departure
-            times — the liability record on a snow push — and can correct them after the fact, plus
-            daily odometer readings per truck, which is the mileage deduction. Crews record the materials
-            they spread on a snow push or a treatment, the office orders each day’s stops by hand,
-            and a first job-costing screen reads revenue per worker-hour back out of the record.
-          </p>
-          <p>
-            <strong className="font-semibold text-ink">Not built:</strong> no recurring agreements
-            yet (the schema carries nullable <code className="text-ink">agreement_id</code>, not
-            the UI), no invoicing or quotes, and only that first costing screen — the rest of the
-            profitability analysis needs a season of data to be anything but noise.
-          </p>
-          <p>
-            Not for sale, and not becoming a product: no multi-tenancy, no billing, no
-            white-labeling, ever. It is one operation’s software that happens to be built well
-            enough to show someone. {brand.name} is a placeholder name; it lives in exactly one
-            file.
-          </p>
-        </div>
-      </section>
-
-      {/* The ADRs are the highest-signal thing in the repository, so they get a named exit
-          rather than a footer link — code shows what was built, an ADR shows what was declined. */}
-      <section aria-labelledby="read" className="mt-14">
-        <h2
-          id="read"
-          className="font-display text-xl font-bold tracking-tight text-ink uppercase"
-        >
-          Read next
-        </h2>
-        {/*
-          PATHS, NOT HYPERLINKS, and the absence of an href is deliberate rather than an
-          oversight. The repository is not published yet, so a GitHub URL typed here would be a
-          404 on the one screen whose entire job is being trustworthy — and a dead link to the
-          documentation is worse than a path a reader can find in the clone they already have.
-          When the repo goes public these two become anchors and nothing else changes.
-        */}
-        <dl className="mt-4 space-y-4">
-          <div>
-            <dt className="font-mono text-base font-normal text-ink-muted">docs/case-study.md</dt>
-            <dd className="mt-1 text-base text-ink-muted">
-              The long version of this page: both bugs in full, the money representation, and what
-              I’d do differently.
-            </dd>
-          </div>
-          <div>
-            <dt className="font-mono text-base font-normal text-ink-muted">docs/decisions/</dt>
-            <dd className="mt-1 text-base text-ink-muted">
-              Sixteen ADRs, each with a Rejected section — the highest-signal thing in the
-              repository, because code shows what was built and an ADR shows what was declined.
-              Start with ADR-0011 (the portability budget) or ADR-0013 (why a name-based money
-              filter can’t work).
-            </dd>
-          </div>
-        </dl>
-      </section>
-
-      <PublicFooter />
+      </div>
     </main>
   )
 }

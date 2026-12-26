@@ -36,7 +36,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   // `maximumScale` is deliberately unset and zoom is NOT disabled: locking pinch-zoom is a WCAG
   // failure, and someone squinting at an email field in glare is exactly who needs it.
-  themeColor: '#060f0a',
+  themeColor: '#10291d',
 }
 
 export default function PublicLayout({ children }: { children: React.ReactNode }) {

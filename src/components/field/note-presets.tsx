@@ -42,10 +42,7 @@ export function NotePresets({ visitId, presets, density = 'phone' }: NotePresets
     <section aria-labelledby="note-presets-heading" data-visit-id={visitId}>
       <h2
         id="note-presets-heading"
-        className={cn(
-          'font-display font-bold tracking-wide text-ink-muted uppercase',
-          isTablet ? 'text-sm' : 'text-xs',
-        )}
+        className="font-display text-lg font-bold tracking-tight text-ink"
       >
         Add a note
       </h2>
@@ -68,8 +65,8 @@ export function NotePresets({ visitId, presets, density = 'phone' }: NotePresets
                 aria-pressed={isAdded}
                 onClick={() => togglePreset(preset.id)}
                 className={cn(
-                  'h-auto min-h-touch py-2.5 text-base leading-tight',
-                  isTablet && 'min-h-touch-lg text-lg',
+                  'h-full min-h-touch-lg py-2.5 text-base leading-tight whitespace-normal',
+                  isTablet && 'text-lg',
                   !isAdded && 'border-2 border-hairline',
                 )}
               >
@@ -121,7 +118,7 @@ export function NotePresets({ visitId, presets, density = 'phone' }: NotePresets
           than left to assume it went out on its own. */}
       <p aria-live="polite" className="mt-2 text-xs text-ink-subtle">
         {added.length === 0
-          ? 'Tap a preset instead of typing — presets are reportable, free text isn’t.'
+          ? 'Tap anything that applies.'
           : `${added.length} note${added.length === 1 ? '' : 's'} saved on this device — they go to the office when you complete this stop.`}
       </p>
     </section>

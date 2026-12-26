@@ -62,11 +62,11 @@ export function StandingNotesPanel({
         <h2
           id={headingId}
           className={cn(
-            'font-display font-bold tracking-wide text-note-label uppercase',
-            isField ? 'text-sm' : 'text-xs',
+            'font-display font-semibold tracking-tight text-note-label',
+            isField ? 'text-lg' : 'text-base',
           )}
         >
-          {isField ? 'Standing notes — read every visit' : 'Crew notes — standing'}
+          {isField ? 'Standing notes, read before you start' : 'Crew notes'}
         </h2>
         {action}
       </div>

@@ -17,9 +17,9 @@ export function LastVisitCard({ lastVisit }: { lastVisit: LastVisitContext }) {
     >
       <h2
         id={headingId}
-        className="font-display text-sm font-bold tracking-wide text-ink-muted uppercase"
+        className="font-display text-lg font-bold tracking-tight text-ink"
       >
-        Last visit — {lastVisit.dateLabel}
+        Last visit, {lastVisit.dateLabel}
       </h2>
       {lastVisit.crewNote ? (
         <p className="mt-1.5 text-lg leading-snug text-ink">“{lastVisit.crewNote}”</p>

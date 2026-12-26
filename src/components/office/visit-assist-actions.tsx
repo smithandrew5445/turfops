@@ -140,21 +140,21 @@ export function VisitAssistActions({
   if (selectable.length === 0 && assists.length === 0) return null
 
   return (
-    <details className="mt-3 rounded-sm border-2 border-hairline bg-sunken">
+    <details className="mt-1">
       {/* BEHIND A DISCLOSURE, like cancel and reschedule. This is a per-visit annotation an operator
           reaches for occasionally; open by default it would add a form to all 25 rows of a season's
           thread and bury the record itself. `<summary>` keeps it keyboard-operable and working with
           no JavaScript. */}
-      <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm font-semibold text-ink">
+      <summary className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 text-sm text-ink-muted underline decoration-hairline-strong underline-offset-2 hover:text-primary">
         <HandHelping aria-hidden="true" className="size-4 shrink-0" />
         {assists.length === 0
-          ? 'Another crew helped here'
+          ? 'Record help from another crew'
           : /* The count is stated on the closed summary so an operator scanning the thread can see
                that a visit carries an assist without opening every row. */
             `Helped by ${assists.map((assist) => assist.crewName).join(', ')}`}
       </summary>
 
-      <div className="border-t border-hairline px-3 py-3">
+      <div className="mt-2 max-w-md rounded-sm border border-hairline-strong bg-sunken p-3">
         {assists.length > 0 ? (
           <ul className="mb-3 space-y-1.5">
             {assists.map((assist) => (

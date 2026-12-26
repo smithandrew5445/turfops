@@ -268,7 +268,7 @@ function ReadingField({
 }) {
   return (
     <div>
-      <label htmlFor={id} className="block text-xs font-semibold text-ink-muted uppercase">
+      <label htmlFor={id} className="block text-sm font-semibold text-ink-muted">
         {label}
       </label>
       <input

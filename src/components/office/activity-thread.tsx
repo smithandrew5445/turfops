@@ -4,7 +4,6 @@ import Image from 'next/image'
 import { Badge } from '@/components/ui/badge'
 import { LinkButton } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Panel, PanelFooter, PanelHeader } from '@/components/ui/panel'
 import { formatMicros } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import type { ActivityEntry, ServiceType, SkipDetails } from './property-view-model'
@@ -35,7 +34,7 @@ const SKIP_REASON_LABEL: Record<SkipDetails['reason'], string> = {
   snow_below_trigger: 'accumulation below trigger depth',
   equipment_failure: 'equipment failure',
   customer_request: 'customer request',
-  gate_locked_no_access: 'gate locked — no access',
+  gate_locked_no_access: 'gate locked, no access',
   unsafe_conditions: 'unsafe conditions',
 }
 
@@ -113,7 +112,7 @@ function SkipLine({ skip }: { skip: SkipDetails }) {
   return (
     <p className="mt-0.5 text-sm text-ink-muted">
       <span className="font-medium text-ink">Reason:</span> {SKIP_REASON_LABEL[skip.reason]}
-      {skip.note ? `, ${skip.note}` : ''}.{' '}
+      {skip.note ? `. ${skip.note.replace(/[.\s]+$/, '')}` : ''}.{' '}
       <span className={skip.isBillable ? 'text-ink' : undefined}>
         {skip.isBillable ? 'Billable.' : 'Not billed.'}
       </span>{' '}
@@ -174,25 +173,43 @@ function ActivityRow({
   assistActionsFor?: (entry: ActivityEntry) => React.ReactNode
 }) {
   const tone = toneFor(entry)
-  const isSkipped = entry.status === 'skipped'
+  const isSettled = entry.status !== 'scheduled' && entry.status !== 'in_progress'
 
   return (
-    <li className={cn('flex gap-3 px-4 py-3', isSkipped && 'bg-sunken')}>
-      {/* The timeline dot is decorative — the status is in the text and the badge, so a
-          screen-reader user is not relying on a coloured circle. */}
+    <li className="flex gap-3 px-4 py-3">
+      {/* The dot is decorative: the status is in the heading's text. */}
       <span
         aria-hidden="true"
-        className={cn('mt-1.5 size-2 shrink-0 rounded-full', DOT_CLASS[tone])}
+        className={cn('mt-2 size-2.5 shrink-0 rounded-full', DOT_CLASS[tone])}
       />
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <h3 className="font-display text-sm font-semibold text-ink">
-            {SERVICE_LABEL[entry.serviceType]}
-            <span aria-hidden="true"> — </span>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h4 className="lettering text-lg leading-snug font-semibold text-ink">
+            {SERVICE_LABEL[entry.serviceType]}{' '}
             <span className="sr-only">status: </span>
-            {STATUS_LABEL[entry.status]}
-          </h3>
-          <p className="tabular text-xs text-ink-muted">{entry.occurredAtLabel}</p>
+            <span
+              className={cn(
+                'font-sans text-sm font-normal',
+                entry.status === 'skipped' ? 'font-semibold text-skipped-ink' : 'text-ink-muted',
+              )}
+            >
+              {STATUS_LABEL[entry.status]}
+            </span>
+          </h4>
+          <p className="tabular flex items-baseline gap-4 text-sm">
+            {entry.laborHoursLabel ? (
+              <span className="text-ink-muted">{entry.laborHoursLabel}</span>
+            ) : null}
+            <span className="min-w-24 text-right text-ink-muted">{entry.occurredAtLabel}</span>
+            {/* The money column holds its width when empty, so amounts line up down the thread. */}
+            {isSettled ? (
+              <span className="min-w-20 text-right font-semibold text-ink">
+                {entry.revenueMicros === undefined || entry.revenueMicros === null
+                  ? null
+                  : formatMicros(entry.revenueMicros)}
+              </span>
+            ) : null}
+          </p>
         </div>
 
         {/* Snow specifics: accumulation is measured (it decides billing on a tiered
@@ -226,53 +243,30 @@ function ActivityRow({
 
         {entry.materials ? <MaterialsLine materials={entry.materials} /> : null}
 
-        {entry.laborHoursLabel ? (
-          <p className="mt-1 text-sm text-ink-muted">
-            <span className="tabular">{entry.laborHoursLabel}</span>
-            {entry.overageNote ? (
-              <>
-                <span aria-hidden="true"> — </span>
-                <span className="font-medium text-skipped-ink">{entry.overageNote}</span>
-              </>
-            ) : null}
-          </p>
+        {entry.overageNote ? (
+          <p className="mt-1 text-sm font-medium text-skipped-ink">{entry.overageNote}</p>
         ) : null}
 
         {entry.photos.length > 0 ? <PhotoStrip photos={[...entry.photos]} /> : null}
 
-        {/* Money and invoice link: office-only, and this whole tree is office-only by route.
-            A null revenue on a completed snow push is CORRECT, not missing — a seasonal flat
-            contract bills the season, so the row says so rather than showing $0.00. */}
-        {entry.status === 'complete' || entry.status === 'skipped' ? (
-          <p className="mt-1.5 text-xs text-ink-subtle">
-            {/* ABSENT means redacted — render nothing. Only an explicit null is the seasonal-flat
-                claim. Collapsing the two would tell a viewer who cannot read money that the
-                account is on a seasonal contract, which is a false statement rather than a
-                withheld one. */}
-            {entry.revenueMicros === undefined ? null : entry.revenueMicros === null ? (
-              <span>Seasonal contract — not separately billed</span>
-            ) : (
-              <span className="tabular font-medium text-ink">
-                {formatMicros(entry.revenueMicros)}
-              </span>
-            )}
+        {/* ABSENT means redacted and renders nothing. Only an explicit null on finished work is the
+            seasonal-flat claim: that contract bills the season, so "$0.00" would read as free. */}
+        {(entry.status === 'complete' && entry.revenueMicros === null) ||
+        entry.invoice ||
+        entry.isLiabilityRecord ? (
+          <p className="mt-1 flex flex-wrap gap-x-4 text-sm text-ink-muted">
+            {entry.status === 'complete' && entry.revenueMicros === null ? (
+              <span>Covered by the seasonal contract</span>
+            ) : null}
             {entry.invoice ? (
-              <>
-                <span aria-hidden="true"> · </span>
-                <Link
-                  href={`/invoices/${entry.invoice.id}`}
-                  className="underline decoration-ink-subtle underline-offset-2 hover:text-ink"
-                >
-                  Invoice {entry.invoice.number}
-                </Link>
-              </>
+              <Link
+                href={`/invoices/${entry.invoice.id}`}
+                className="underline decoration-hairline-strong underline-offset-2 hover:text-ink"
+              >
+                Invoice {entry.invoice.number}
+              </Link>
             ) : null}
-            {entry.isLiabilityRecord ? (
-              <>
-                <span aria-hidden="true"> · </span>
-                <span>Timestamped for liability record</span>
-              </>
-            ) : null}
+            {entry.isLiabilityRecord ? <span>Timestamped for liability</span> : null}
           </p>
         ) : null}
 
@@ -290,6 +284,36 @@ function ActivityRow({
         {assistActionsFor?.(entry)}
       </div>
     </li>
+  )
+}
+
+function EntryGroup({
+  title,
+  entries,
+  scheduleActionsFor,
+  assistActionsFor,
+}: {
+  title: string
+  entries: readonly ActivityEntry[]
+  scheduleActionsFor?: (entry: ActivityEntry) => React.ReactNode
+  assistActionsFor?: (entry: ActivityEntry) => React.ReactNode
+}) {
+  if (entries.length === 0) return null
+
+  return (
+    <div>
+      <h3 className="font-display text-base font-semibold text-ink-muted">{title}</h3>
+      <ol className="mt-1.5 divide-y divide-hairline rounded-md border border-hairline-strong bg-surface">
+        {entries.map((entry) => (
+          <ActivityRow
+            key={entry.id}
+            entry={entry}
+            scheduleActionsFor={scheduleActionsFor}
+            assistActionsFor={assistActionsFor}
+          />
+        ))}
+      </ol>
+    </div>
   )
 }
 
@@ -328,18 +352,19 @@ export function ActivityThread({
   assistActionsFor,
 }: ActivityThreadProps) {
   const headingId = 'activity-thread-heading'
+  const rowActions = { scheduleActionsFor, assistActionsFor }
+  // SPLIT BY WHETHER THERE IS STILL SOMETHING TO DO. One list put today's visit and last January's
+  // side by side in the same type. Open work reads soonest first, history newest first.
+  const open = activity
+    .filter((entry) => entry.status === 'scheduled' || entry.status === 'in_progress')
+    .reverse()
+  const settled = activity.filter((entry) => !open.includes(entry))
 
   return (
-    <Panel aria-labelledby={headingId}>
-      <PanelHeader
-        title="Activity — everything on this property"
-        titleId={headingId}
-        action={
-          <p className="text-xs text-ink-subtle">
-            <span className="tabular">{activity.length}</span> shown, newest first
-          </p>
-        }
-      />
+    <section aria-labelledby={headingId}>
+      <h2 id={headingId} className="font-display text-xl font-bold tracking-tight text-ink">
+        Visits
+      </h2>
 
       {activity.length === 0 ? (
         <EmptyState
@@ -353,23 +378,17 @@ export function ActivityThread({
           }
         />
       ) : (
-        <ol className="divide-y divide-hairline">
-          {activity.map((entry) => (
-            <ActivityRow
-              key={entry.id}
-              entry={entry}
-              scheduleActionsFor={scheduleActionsFor}
-              assistActionsFor={assistActionsFor}
-            />
-          ))}
-        </ol>
+        <div className="mt-2 space-y-6">
+          <EntryGroup title="Not finished yet" entries={open} {...rowActions} />
+          <EntryGroup title="History" entries={settled} {...rowActions} />
+        </div>
       )}
 
       {/* A link with a search param rather than client state keeps this a Server Component and
           keeps the earlier history linkable. The page READS the param (TURF-066); before that,
           this link reloaded the same 25 rows, a dead control on the durable-record screen. */}
       {hasEarlierActivity && activityHistory === 'recent' ? (
-        <PanelFooter className="text-center">
+        <p className="mt-3 text-center text-sm">
           <Link
             href={fullHistoryHref}
             className="font-medium text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
@@ -377,16 +396,16 @@ export function ActivityThread({
             Load earlier activity
             {earlierActivityRangeLabel ? ` (${earlierActivityRangeLabel})` : ''}
           </Link>
-        </PanelFooter>
+        </p>
       ) : null}
       {/* The full history is bounded, so it can still come back full. Say so plainly rather than
           offer a second "load more" that would load the same rows. */}
       {hasEarlierActivity && activityHistory === 'all' ? (
-        <PanelFooter className="text-center text-sm text-ink-muted">
+        <p className="mt-3 text-center text-sm text-ink-muted">
           Showing the most recent <span className="tabular">{activity.length}</span> entries, the
           longest history this screen loads.
-        </PanelFooter>
+        </p>
       ) : null}
-    </Panel>
+    </section>
   )
 }

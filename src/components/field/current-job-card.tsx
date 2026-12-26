@@ -79,25 +79,20 @@ export function CurrentJobCard({ visit }: { visit: CurrentVisit }) {
             </Badge>
             <h1
               id="current-job-heading"
-              className="mt-2 font-display text-2xl font-bold leading-tight tracking-tight text-ink md:text-3xl"
+              className="lettering mt-2 text-4xl leading-none font-bold text-ink md:text-5xl"
             >
               {visit.addressLine1}
             </h1>
-            <p className="text-base text-ink-muted md:text-lg">
-              {visit.city}
-              <span aria-hidden="true"> · </span>
-              {visit.serviceLabel}
+            <p className="mt-1.5 flex flex-wrap gap-x-4 text-base text-ink-muted md:text-lg">
+              <span>{visit.city}</span>
+              {/* The badge above already says "Snow"; the service only adds something when it differs. */}
+              {visit.serviceLabel === DIVISION_LABEL[visit.division] ? null : (
+                <span>{visit.serviceLabel}</span>
+              )}
               {visit.estimatedMinutes !== null ? (
-                <>
-                  <span aria-hidden="true"> · </span>
-                  {/*
-                    CORRECTION 2 (docs/domain-rules.md § CORRECTIONS): explicitly "est.". The crew
-                    sees the planning estimate only — the office's average-actual is an analysis
-                    figure, and putting it here reframes an estimate as a target the crew is being
-                    timed against.
-                  */}
-                  <span className="tabular">{formatMinutes(visit.estimatedMinutes)} est.</span>
-                </>
+                // "est.", and only the planning estimate. The office's average-actual here would turn
+                // an estimate into a target the crew is timed against (docs/domain-rules.md).
+                <span className="tabular">{formatMinutes(visit.estimatedMinutes)} est.</span>
               ) : null}
             </p>
             {isRunning && visit.startedAtLabel ? (
@@ -105,8 +100,8 @@ export function CurrentJobCard({ visit }: { visit: CurrentVisit }) {
                 <span className="tabular">Started {visit.startedAtLabel}</span>
                 {visit.elapsedMinutes !== null ? (
                   <>
-                    <span aria-hidden="true"> · </span>
-                    <span className="tabular">running {formatMinutes(visit.elapsedMinutes)}</span>
+                    <span aria-hidden="true">, </span>
+                    <span className="tabular">{formatMinutes(visit.elapsedMinutes)} so far</span>
                   </>
                 ) : null}
               </p>

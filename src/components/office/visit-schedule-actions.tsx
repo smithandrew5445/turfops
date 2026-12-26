@@ -468,7 +468,7 @@ function Disclosure({
     // without JavaScript — the three things a div-plus-onClick would have to rebuild with ARIA
     // (docs/standards.md § Accessibility: semantic HTML first).
     <details className="group">
-      <summary className="inline-flex min-h-touch cursor-pointer items-center text-sm font-medium text-ink-muted underline decoration-hairline-strong underline-offset-2 hover:text-primary">
+      <summary className="inline-flex min-h-6 cursor-pointer items-center text-sm font-medium text-ink-muted underline decoration-hairline-strong underline-offset-2 hover:text-primary">
         {summary}
       </summary>
       <div className="mt-3 max-w-md">{children}</div>
@@ -497,7 +497,7 @@ export function VisitScheduleActions({
   if (status !== 'scheduled' && status !== 'in_progress') return null
 
   return (
-    <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
+    <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1">
       <Disclosure summary="Move to another day">
         <RescheduleForm visitId={visitId} crews={crews} />
       </Disclosure>

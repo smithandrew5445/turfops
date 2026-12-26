@@ -3,6 +3,9 @@ import type { BoardCrew } from './day-board-view-model'
 import { CREW_OUTLINE, CREW_SWATCH } from './property-list-view-model'
 import { buildShiftTimeline, type TimelineBlock, type TimelineLane } from './shift-timeline-view-model'
 
+/** Three columns on a desk; on a phone each lane stacks, so the clock gets the full width. */
+const LANE_GRID = 'grid gap-x-4 sm:grid-cols-[6.5rem_minmax(0,3fr)_minmax(8rem,1fr)]'
+
 /** Narrower than this, a block has room for its stop number and nothing else. */
 const MIN_PERCENT_FOR_ADDRESS = 20
 
@@ -16,8 +19,8 @@ export function ShiftTimeline({ crews }: { crews: readonly BoardCrew[] }) {
 
   return (
     <div aria-hidden="true" className="border-y border-hairline-strong py-3">
-      <div className="grid grid-cols-[6.5rem_minmax(0,3fr)_minmax(8rem,1fr)] gap-x-4 text-xs text-ink-muted">
-        <span />
+      <div className={cn(LANE_GRID, 'text-xs text-ink-muted')}>
+        <span className="hidden sm:block" />
         <div className="relative h-5">
           {ticks.map((tick) => (
             <span
@@ -29,17 +32,17 @@ export function ShiftTimeline({ crews }: { crews: readonly BoardCrew[] }) {
             </span>
           ))}
         </div>
-        <span>Still to go</span>
+        <span className="hidden sm:block">Still to go</span>
       </div>
 
       {lanes.map((lane) => (
         <div
           key={lane.crew.name}
-          className="grid grid-cols-[6.5rem_minmax(0,3fr)_minmax(8rem,1fr)] items-stretch gap-x-4"
+          className={cn(LANE_GRID, 'items-stretch')}
         >
-          <div className="flex flex-col justify-center py-2">
+          <div className="flex items-baseline gap-x-3 pt-3 sm:flex-col sm:justify-center sm:py-2">
             <span className="lettering text-xl leading-none font-bold text-ink">{lane.crew.name}</span>
-            <span className="tabular mt-1 text-xs text-ink-muted">
+            <span className="tabular text-xs text-ink-muted sm:mt-1">
               {lane.crew.completeCount} of {lane.crew.stops.length} done
             </span>
           </div>
@@ -98,6 +101,9 @@ function Block({ block, crew }: { block: TimelineBlock; crew: BoardCrew }) {
 function Queue({ lane }: { lane: TimelineLane }) {
   return (
     <div className="flex flex-wrap content-center items-center gap-1 py-2">
+      {lane.queue.length === 0 ? null : (
+        <span className="mr-2 text-xs text-ink-muted sm:hidden">Still to go</span>
+      )}
       {lane.queue.map((stop) => (
         <span
           key={stop.visitId}
