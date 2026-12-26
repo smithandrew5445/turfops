@@ -33,6 +33,8 @@ function stop(overrides: Partial<BoardStop> & { visitId: string }): BoardStop {
     status: 'scheduled',
     arrivalLabel: null,
     departureLabel: null,
+    arrivalAtMs: null,
+    departureAtMs: null,
     isOnHold: false,
     assistingCrews: [],
     ...overrides,

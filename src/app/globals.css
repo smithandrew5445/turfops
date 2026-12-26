@@ -4,14 +4,15 @@
    DESIGN TOKENS — one definition, two modes.
    ---------------------------------------------------------------------------
    Deliberately NOT the default AI-app look: no gradient, no glassmorphism, no
-   shadow-floating cards. The visual language is a well-made tool — warm paper
-   surfaces, visible hairline borders, solid fills, deep green chrome, and a
-   hi-vis safety accent spent only on the most important action on a screen.
+   shadow-floating cards. The visual language is a well-made tool — visible
+   hairline borders, solid fills and deep green chrome. In the office the strong
+   colours belong to the crews; the hi-vis accent is the field's, where sunlight
+   earns it.
 
    Every token is SEMANTIC (`--surface`, `--ink-muted`, `--status-skipped`),
    never a colour name, because the same components render in two schemes:
 
-     .scheme-office — light, warm, data-dense. Desktop, keyboard, tables.
+     .scheme-office — light, cool, data-dense. Desktop, keyboard, tables.
      .scheme-field  — near-black, high contrast, glove-sized. Sunlight and 4am
                       plowing. Dark is the FIELD DEFAULT, not a toggle:
                       docs/domain-rules.md §4 has crews working overnight.
@@ -45,6 +46,23 @@
   --oat-800: #2c2b27;
   --oat-900: #1a1a17;
 
+  /* Cool neutral, office only: overcast daylight on snow. The field scheme keeps oat for its one
+     inverse surface. */
+  --frost-50: #f5f8f7;
+  --frost-100: #ebf0ee;
+  --frost-200: #d5dedb;
+  --frost-300: #adbab6;
+  --frost-600: #485751;
+  --frost-900: #14201b;
+
+  /* Crews. Identity, never status. Each carries white text at 4.5:1 or better, and the first two
+     (the seeded crews) stay apart under red-green colour blindness. */
+  --crew-1: #ad4c0c;
+  --crew-2: #1c5f9e;
+  --crew-3: #0f6b6b;
+  --crew-4: #7a3a74;
+  --crew-5: #55625e;
+
   /* Hi-vis — safety-vest yellow-green, spent sparingly. It always carries
      near-black ink on top; it is never used as a text colour on a light bg. */
   --hivis-400: #d7f024;
@@ -71,37 +89,35 @@
 }
 
 /* --------------------------------------------------------------------------
-   OFFICE — light, warm, dense.
+   OFFICE — light, cool, dense.
    -------------------------------------------------------------------------- */
 .scheme-office {
   color-scheme: light;
 
-  --canvas: var(--oat-100);
+  --canvas: var(--frost-100);
   --surface: #ffffff;
-  --surface-sunken: var(--oat-50);
+  --surface-sunken: var(--frost-50);
   --surface-inverse: var(--turf-800);
 
-  --border: var(--oat-200);
-  --border-strong: var(--oat-300);
+  --border: var(--frost-200);
+  --border-strong: var(--frost-300);
 
-  --ink: var(--oat-900);
-  --ink-muted: var(--oat-600);
-  /* Not oat-500 (#8b877c): that measured 3.6:1 on white, under WCAG AA's 4.5:1 for text, on
-     every hint and label that used it. #6e6a62 clears 4.5:1 on all three light backgrounds
-     (white 5.4, sunken oat-50 5.1, canvas oat-100 4.8) and stays visibly lighter than
-     --ink-muted. Measured by the axe scan in e2e/accessibility.spec.ts. */
-  --ink-subtle: #6e6a62;
-  --ink-inverse: var(--oat-50);
+  --ink: var(--frost-900);
+  --ink-muted: var(--frost-600);
+  /* Lightest text allowed on --canvas: it must clear WCAG AA's 4.5:1 there, not only on white.
+     Measured by the axe scan in e2e/accessibility.spec.ts. */
+  --ink-subtle: #596862;
+  --ink-inverse: #ffffff;
 
-  /* Office primary is the deep green: authoritative, and it leaves the hi-vis
-     accent free to mean "this is the one that commits something". */
+  /* One green for every committing action. The office has no hi-vis: on a desktop screen it
+     outshouted the crew colours, which are what an owner is scanning for. */
   --primary: var(--turf-700);
   --primary-hover: var(--turf-600);
   --primary-ink: #ffffff;
 
-  --accent: var(--hivis-500);
-  --accent-hover: var(--hivis-400);
-  --accent-ink: var(--hivis-ink);
+  --accent: var(--turf-700);
+  --accent-hover: var(--turf-600);
+  --accent-ink: #ffffff;
 
   --focus: var(--turf-500);
 
@@ -117,9 +133,9 @@
   --status-landscape: var(--clay-500);
   --status-landscape-soft: var(--clay-100);
   --status-landscape-ink: var(--clay-700);
-  --status-idle: var(--oat-400);
-  --status-idle-soft: var(--oat-100);
-  --status-idle-ink: var(--oat-700);
+  --status-idle: var(--frost-300);
+  --status-idle-soft: var(--frost-50);
+  --status-idle-ink: var(--frost-600);
 
   --danger: var(--rust-600);
   --danger-soft: var(--rust-100);
@@ -132,7 +148,7 @@
   --note-ink: var(--amber-900);
   --note-label: var(--amber-700);
 
-  --skeleton: var(--oat-200);
+  --skeleton: var(--frost-200);
 }
 
 /* --------------------------------------------------------------------------
@@ -250,6 +266,12 @@
   --color-idle-soft: var(--status-idle-soft);
   --color-idle-ink: var(--status-idle-ink);
 
+  --color-crew-1: var(--crew-1);
+  --color-crew-2: var(--crew-2);
+  --color-crew-3: var(--crew-3);
+  --color-crew-4: var(--crew-4);
+  --color-crew-5: var(--crew-5);
+
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-danger-ink: var(--danger-ink);
@@ -286,6 +308,15 @@ body {
   color: var(--ink, #1a1a17);
   font-family: var(--font-public-sans), ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Archivo at its condensed width, the way a truck door is lettered: crew names, addresses and stop
+   numbers. It also fits a full street address in a third-width column. */
+@layer components {
+  .lettering {
+    font-family: var(--font-archivo), var(--font-public-sans), sans-serif;
+    font-stretch: 78%;
+  }
 }
 
 /* Numbers in data contexts align in columns without per-component opt-in. */

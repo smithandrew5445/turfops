@@ -39,12 +39,12 @@ export function NoSaltExceptionPanel({ report }: { report: NoSaltExceptionReport
   return (
     <section
       aria-labelledby="no-salt-exceptions-heading"
-      className="rounded-lg border border-hairline bg-surface p-4"
+      className="border-t border-hairline-strong pt-4"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2
           id="no-salt-exceptions-heading"
-          className="flex items-center gap-2 font-display text-base font-bold tracking-tight text-ink"
+          className="flex items-center gap-2 font-display text-base font-semibold tracking-tight text-ink"
         >
           <Snowflake aria-hidden="true" className="size-5" />
           No-salt exceptions

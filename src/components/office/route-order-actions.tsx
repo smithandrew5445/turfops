@@ -54,8 +54,8 @@ export function RouteOrderActions({
   const error = state.result !== undefined && !state.result.ok ? state.result.error : null
 
   return (
-    <div className="mt-1">
-      <form action={formAction} className="flex items-center gap-1">
+    <div className="relative">
+      <form action={formAction} className="flex flex-col items-center">
         <input type="hidden" name="scheduledDate" value={scheduledDate} />
         <input type="hidden" name="crewId" value={crewId} />
 
@@ -90,7 +90,7 @@ export function RouteOrderActions({
         // took, and an assertive interruption on a routine reorder is noise. It is also not
         // `getByRole('alert')`-collidable with Next's own route announcer, which the board's other
         // forms hit (see equipment.spec.ts).
-        <p role="status" className="mt-1 text-xs text-danger-ink">
+        <p role="status" className="absolute top-0 left-full z-10 ml-1 w-60 rounded-sm border border-danger bg-surface p-2 text-xs text-danger-ink">
           {error.message}
         </p>
       )}
@@ -135,7 +135,7 @@ function MoveButton({
       disabled={disabled || pending}
       aria-label={label}
       title={label}
-      className="inline-flex size-6 items-center justify-center rounded-sm border border-hairline-strong text-ink-muted hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-hairline-strong disabled:hover:text-ink-muted"
+      className="inline-flex size-6 items-center justify-center rounded-sm border border-hairline-strong bg-surface text-ink hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-hairline-strong disabled:hover:text-ink"
     >
       {children}
     </button>

@@ -14,7 +14,8 @@ import './globals.css'
 const archivo = Archivo({
   variable: '--font-archivo',
   subsets: ['latin'],
-  weight: ['500', '600', '700'],
+  // Variable, for the width axis behind `.lettering` (globals.css). Weights come with it.
+  axes: ['wdth'],
   display: 'swap',
 })
 

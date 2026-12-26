@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { Ban, FileWarning, UserRoundX } from 'lucide-react'
+import { Ban, UserRoundX } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/panel'
 import { formatMicros } from '@/lib/money'
@@ -38,54 +38,38 @@ export function HeldAccountsPanel({ stops }: { stops: readonly BoardStop[] }) {
   if (stops.length === 0) return null
 
   return (
-    // `aria-labelledby` makes this a named landmark, so a screen-reader user can jump to "On hold"
-    // directly. `Panel` renders a <section>, which is only exposed as a region when it has an
-    // accessible name — an unnamed section is announced as nothing at all.
-    <Panel aria-labelledby="held-accounts-heading" className="border-danger/40 bg-danger-soft">
-      <PanelHeader
-        titleId="held-accounts-heading"
-        // A STRING, not a decorated element. `PanelHeader` spreads `React.ComponentProps<'div'>`,
-        // whose DOM `title` is `string`, so the intersection makes anything richer a type error.
-        // That is a real constraint of a shared primitive I do not own — and the glyph is not lost:
-        // every row below carries one, and the heading says "hold" in words, which is what a screen
-        // reader needs anyway.
-        title="On hold — do not work"
-        className="border-danger/30 text-danger-ink"
-        action={
-          <span className="flex items-center gap-2">
-            <Badge tone="danger" size="sm">
-              {stops.length} {stops.length === 1 ? 'stop' : 'stops'}
-            </Badge>
-            {/* The glyph the field block uses, so a hold reads as the same fact in both places. In
-                `action` rather than beside the heading because `title` is typed `string`. */}
-            <Ban aria-hidden="true" className="size-4 text-danger-ink" />
-          </span>
-        }
-      />
-      <PanelBody className="py-0">
-        <ul aria-labelledby="held-accounts-heading" className="divide-y divide-danger/20">
-          {stops.map((stop) => (
-            <li key={stop.visitId} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 py-2.5">
-              <Link
-                href={`/properties/${stop.propertyId}`}
-                className="font-medium text-ink underline decoration-danger/40 underline-offset-2 hover:decoration-danger"
-              >
-                {stop.addressLine1}
-              </Link>
-              <span className="text-sm text-ink-muted">{stop.customerName}</span>
-              <span className="ml-auto flex items-center gap-2 text-xs text-ink-muted">
-                {/* The stop's own state matters: still scheduled means the crew will reach it and
-                    skip it. Already complete means the hold landed AFTER the work, which is a
-                    billing decision rather than a dispatch one. */}
-                {stop.status === 'complete' ? 'Worked before the hold' : 'Crew told to skip'}
-                <span aria-hidden="true">·</span>
-                {stop.assignedCrewLabel ?? 'Unassigned'}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </PanelBody>
-    </Panel>
+    // `aria-labelledby` makes this a named landmark. An unnamed <section> is announced as nothing.
+    <section
+      aria-labelledby="held-accounts-heading"
+      className="flex flex-wrap items-baseline gap-x-6 gap-y-1 rounded-md bg-danger-soft px-4 py-2.5"
+    >
+      <h2
+        id="held-accounts-heading"
+        className="font-display text-base font-semibold text-danger-ink"
+      >
+        <Ban aria-hidden="true" className="mr-2 inline size-4 align-[-0.15em]" />
+        On hold, do not work
+      </h2>
+      <ul aria-labelledby="held-accounts-heading" className="min-w-0 flex-1 space-y-1">
+        {stops.map((stop) => (
+          <li key={stop.visitId} className="flex flex-wrap items-baseline gap-x-4">
+            <Link
+              href={`/properties/${stop.propertyId}`}
+              className="lettering text-lg leading-snug font-semibold text-ink underline decoration-danger/40 underline-offset-2 hover:decoration-danger"
+            >
+              {stop.addressLine1}
+            </Link>
+            <span className="text-sm text-ink">{stop.customerName}</span>
+            <span className="text-sm text-ink-muted">{stop.assignedCrewLabel ?? 'Unassigned'}</span>
+            {/* Still scheduled means the crew will reach it and skip it. Already complete means the
+                hold landed after the work, which is a billing decision rather than a dispatch one. */}
+            <span className="text-sm text-ink-muted">
+              {stop.status === 'complete' ? 'Worked before the hold' : 'Crew told to skip'}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -150,13 +134,11 @@ export function UnbilledQueuePanel({ unbilled }: { unbilled: UnbilledQueue }) {
   const { visitCount, totalMicros, oldestLabel, missingRevenueCount } = unbilled
 
   return (
-    <Panel aria-labelledby="unbilled-heading">
-      <PanelHeader
-        titleId="unbilled-heading"
-        title="Ready to invoice"
-        action={<FileWarning aria-hidden="true" className="size-4 text-ink-subtle" />}
-      />
-      <PanelBody>
+    <section aria-labelledby="unbilled-heading">
+      <h2 id="unbilled-heading" className="font-display text-base font-semibold tracking-tight text-ink">
+        Ready to invoice
+      </h2>
+      <div className="mt-1">
         {visitCount === 0 ? (
           // The GOOD empty state, and a genuinely reachable one — every completed visit invoiced.
           // Stated as an achievement rather than as an absence, and it needs no action, so it is
@@ -168,7 +150,7 @@ export function UnbilledQueuePanel({ unbilled }: { unbilled: UnbilledQueue }) {
           <>
             <p className="flex flex-wrap items-baseline gap-x-3">
               {totalMicros === undefined ? null : (
-                <span className="tabular font-display text-2xl font-bold text-ink">
+                <span className="lettering tabular text-4xl font-bold text-ink">
                   {formatMicros(totalMicros)}
                 </span>
               )}
@@ -192,7 +174,7 @@ export function UnbilledQueuePanel({ unbilled }: { unbilled: UnbilledQueue }) {
             ) : null}
           </>
         )}
-      </PanelBody>
-    </Panel>
+      </div>
+    </section>
   )
 }

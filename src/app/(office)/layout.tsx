@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
+import { OfficeNavLinks } from '@/components/office/office-nav-links'
 import { DemoBanner } from '@/components/shared/demo-banner'
 import { brand } from '@/config/brand'
 import { requireRole } from '@/auth/guard'
@@ -8,9 +9,8 @@ import { redirectTargetFor } from '@/lib/auth'
 // OFFICE SHELL. `.scheme-office` is applied here rather than on <body> so the two modes stay
 // mutually exclusive: a field route cannot inherit light-mode contrast and vice versa.
 //
-// Server Component with no 'use client': the nav is links, and the active state is a static
-// property of this segment tree. Reaching for usePathname to highlight a tab would turn the
-// entire app chrome into a client bundle for one background colour.
+// Server Component. Only the row of links is a client island, so it can mark the current page
+// (office-nav-links.tsx); the shell and the role guard below never leave the server.
 //
 // ROLE GUARD enforced here (TURF-041): crew sessions are redirected to their own home rather
 // than seeing office chrome and a denial wall. The proxy (src/proxy.ts)
@@ -97,27 +97,14 @@ export default async function OfficeLayout({ children }: { children: React.React
           not after they come back and find the row gone (TURF-036). */}
       <DemoBanner />
 
-      <header className="border-b border-hairline bg-surface">
-        <nav aria-label="Main" className="mx-auto flex max-w-7xl items-center gap-1 px-4 py-2">
-          <Link
-            href="/"
-            className="mr-4 font-display text-base font-bold tracking-tight text-ink"
-          >
+      {/* White focus ring: the scheme's green one disappears against the green bar. */}
+      <header className="bg-inverse [--focus:#ffffff]">
+        <nav aria-label="Main" className="mx-auto flex max-w-7xl items-center gap-5 px-4">
+          <Link href="/" className="lettering py-2.5 text-xl leading-none font-bold text-ink-inverse">
             {/* ADR-0004: never a hardcoded literal. */}
             {brand.name}
           </Link>
-          <ul className="flex items-center gap-0.5 overflow-x-auto text-sm">
-            {NAV.map((item) => (
-              <li key={item.href}>
-                <Link
-                  href={item.href}
-                  className="block rounded-sm px-2.5 py-1.5 font-medium text-ink-muted hover:bg-sunken hover:text-ink"
-                >
-                  {item.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <OfficeNavLinks items={NAV} />
         </nav>
       </header>
 

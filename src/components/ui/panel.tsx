@@ -42,7 +42,7 @@ export function PanelHeader({
     >
       <Heading
         id={titleId}
-        className="font-display text-sm font-semibold tracking-tight text-ink uppercase"
+        className="font-display text-base font-semibold tracking-tight text-ink"
       >
         {title}
       </Heading>

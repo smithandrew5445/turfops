@@ -22,13 +22,25 @@ export const CREW_TONES = ['complete', 'snow', 'landscape', 'skipped', 'idle'] a
 
 export type CrewTone = (typeof CREW_TONES)[number]
 
-/** Swatch classes, one per tone. A lookup, never a per-screen decision (see badge.tsx). */
+/**
+ * Crew fills, one per tone. The tone KEYS are borrowed status names; the colours are not. A crew
+ * used to wear the status ramp, so a crew hashed to `skipped` looked like skipped work.
+ */
 export const CREW_SWATCH: Record<CrewTone, string> = {
-  complete: 'bg-complete',
-  snow: 'bg-snow',
-  landscape: 'bg-landscape',
-  skipped: 'bg-skipped',
-  idle: 'bg-idle',
+  complete: 'bg-crew-1',
+  snow: 'bg-crew-2',
+  landscape: 'bg-crew-3',
+  skipped: 'bg-crew-4',
+  idle: 'bg-crew-5',
+}
+
+/** The same five as borders, for work a crew has not finished. */
+export const CREW_OUTLINE: Record<CrewTone, string> = {
+  complete: 'border-crew-1',
+  snow: 'border-crew-2',
+  landscape: 'border-crew-3',
+  skipped: 'border-crew-4',
+  idle: 'border-crew-5',
 }
 
 export type PropertyListCrew = {

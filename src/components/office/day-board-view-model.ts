@@ -68,6 +68,9 @@ export type BoardStop = {
   /** "8:10am", or null when the crew has not arrived. */
   arrivalLabel: string | null
   departureLabel: string | null
+  /** The same two instants as epoch milliseconds, for placing the stop on the shift timeline. */
+  arrivalAtMs: number | null
+  departureAtMs: number | null
   /**
    * The account is on hold — non-payment (docs/domain-rules.md §5).
    *

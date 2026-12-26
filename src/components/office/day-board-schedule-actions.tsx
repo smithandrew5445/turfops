@@ -82,7 +82,7 @@ export function DayBoardScheduleActions({
     // A native <details>, keyboard operable and announced as a disclosure without JavaScript
     // (docs/standards.md § Accessibility: semantic HTML first). Nested inside it is `conduit`'s pair
     // of <details>, which is legal and is what keeps the row quiet until asked.
-    <details className="mt-1">
+    <details>
       <summary className="inline-flex min-h-6 cursor-pointer items-center text-xs text-ink-muted underline decoration-hairline-strong underline-offset-2 hover:text-primary">
         {/* Names both outcomes rather than a vague "Change". An owner scanning for the rain-day
             action should not have to open a control to learn whether it is the one they want, and

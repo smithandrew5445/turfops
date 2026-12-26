@@ -1,43 +1,17 @@
 import Link from 'next/link'
 import { Ban, HandHelping } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
-import { Panel, PanelBody, PanelFooter, PanelHeader } from '@/components/ui/panel'
 import { formatMicros } from '@/lib/money'
 import { cn } from '@/lib/utils'
-import { CREW_SWATCH } from './property-list-view-model'
+import { CREW_OUTLINE, CREW_SWATCH } from './property-list-view-model'
 import type { BoardCrew, BoardStop, BoardStopStatus } from './day-board-view-model'
 
-// THE DAY'S ROUTE, AT OFFICE FIDELITY — one column per crew.
+// THE DAY'S ROUTE, AT OFFICE FIDELITY: one column per crew, because a crew is who an owner calls.
 //
-// HOW MUCH DETAIL, AND WHY THIS MUCH. The crew screen answers "what is my next stop and how do I
-// work it": gate codes, drive time, a maps handoff, a scope checklist, one stop filling the
-// screen. The office question is different — "is the day on track and does anything need me" — and
-// it is answered by SHAPE more than by detail. So a row here is four things: where, who, when, and
-// what it earned. Nothing about how to do the work, because the office is not doing it, and every
-// working field copied over would make this the crew screen with money bolted on, which answers
-// the office's question worse than a dense table does.
+// A row is where, who, when and what it earned. Gate codes, scope and drive time stay on the crew
+// screen: the office is not doing the work, and the full record is one click away on the property.
 //
-// The office user still gets the full detail — one click away, on the property record that already
-// exists. A board is an index, not a replacement for the record.
-//
-// GROUPED BY CREW, NOT BY TIME. A crew is who an owner calls. A single time-ordered list of 11
-// stops reads as one undifferentiated day and hides the thing that actually matters at a glance:
-// that one crew is three stops from done and the other has barely started.
-//
-// Server Components. Still no 'use client' HERE: the scheduling controls arrive as an already-
-// rendered node through `scheduleActionsFor`, so this module keeps no knowledge of a client island
-// and the row layout stays a server render. The board ships JavaScript only for the rows that can
-// actually be acted on (TURF-024).
-
-/** Status → badge tone. A lookup, never a per-screen decision (see badge.tsx). */
-const STATUS_TONE: Record<BoardStopStatus, 'complete' | 'accent' | 'skipped' | 'idle'> = {
-  complete: 'complete',
-  // The in-progress stop is the one live thing on the board — the hi-vis accent, spent once per
-  // crew, is what makes "where are they right now" answerable without reading.
-  in_progress: 'accent',
-  skipped: 'skipped',
-  scheduled: 'idle',
-}
+// Server Components. The scheduling and reorder controls arrive already rendered, so this module
+// knows nothing about a client island and the page keeps the permission decision (TURF-024).
 
 const STATUS_LABEL: Record<BoardStopStatus, string> = {
   complete: 'Done',
@@ -46,24 +20,21 @@ const STATUS_LABEL: Record<BoardStopStatus, string> = {
   scheduled: 'Scheduled',
 }
 
-/**
- * Renders the scheduling controls for one stop, or nothing.
- *
- * A FUNCTION PROP rather than a boolean, for the same reason the property record uses one: the
- * controls are a client island and this module is a Server Component. Passing `canSchedule` would
- * force this file to import the client component and decide when to show it; passing a renderer
- * keeps that decision on the page, where the permission was actually resolved.
- */
+const STATUS_TEXT: Record<BoardStopStatus, string> = {
+  complete: 'text-ink-muted',
+  in_progress: 'font-semibold text-ink',
+  skipped: 'font-semibold text-skipped-ink',
+  scheduled: 'text-ink-muted',
+}
+
+/** Renders the scheduling controls for one stop, or nothing. */
 export type StopActionsRenderer = (stop: BoardStop) => React.ReactNode
 
 /**
  * Renders the reorder controls for one stop, or nothing (TURF-068).
  *
- * SEPARATE FROM `StopActionsRenderer` and takes the WHOLE CREW plus an index, because a reorder is
- * not a property of one stop the way a reschedule is: the action submits the crew's entire intended
- * order, so the renderer needs every sibling and this row's place among them. Folding it into the
- * existing renderer would mean either passing the crew to both or having the reschedule controls
- * receive context they have no use for.
+ * Takes the whole crew because the action submits the crew's entire intended order, so the renderer
+ * needs every sibling as well as this row's place among them.
  */
 export type StopReorderRenderer = (crew: BoardCrew, index: number) => React.ReactNode
 
@@ -79,189 +50,150 @@ export function CrewColumn({
   const headingId = `crew-${crew.name.replace(/\s+/g, '-').toLowerCase()}`
 
   return (
-    <Panel>
-      <PanelHeader
-        titleId={headingId}
-        // A STRING. `PanelHeader` spreads `React.ComponentProps<'div'>`, whose DOM `title` is
-        // `string`, so a decorated heading is a type error in a primitive I do not own. The crew
-        // swatch moves to `action` instead of being dropped: it is the shared colour key that ties
-        // a crew to its rows on the property list, and colour is never the only carrier here —
-        // the name is the heading.
-        title={crew.name}
-        action={
-          <span className="flex items-center gap-2">
-            {crew.isWorking ? (
-              <Badge tone="accent" size="sm">
-                Working
-              </Badge>
-            ) : null}
-            {/* From the same pure hash the property list uses — one crew wears one colour on every
-                screen (properties-list.ts § crewToneFor). */}
-            <span
-              aria-hidden="true"
-              className={cn('size-2.5 shrink-0 rounded-sm', CREW_SWATCH[crew.tone])}
-            />
+    <section aria-labelledby={headingId} className="min-w-0">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 id={headingId} className="lettering text-2xl leading-tight font-bold text-ink">
+          {crew.name}
+        </h2>
+        {crew.completeRevenueMicros === undefined ? null : (
+          <span className="lettering tabular text-xl font-semibold text-ink">
+            {formatMicros(crew.completeRevenueMicros)}
           </span>
-        }
-      />
+        )}
+      </div>
 
-      <PanelBody className="border-b border-hairline py-2.5">
-        <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
-          <span className="tabular text-ink">
-            <span className="font-display text-lg font-bold">{crew.completeCount}</span>
-            <span className="text-ink-muted">/{crew.stops.length} done</span>
-          </span>
-          {crew.remainingCount > 0 ? (
-            <span className="tabular text-ink-muted">{crew.remainingCount} to go</span>
-          ) : null}
-          {/* HOURS, NOT REVENUE PER HOUR — still. `visits.crew_size` HAS now landed (TURF-020), so
-              the honest ratio is finally computable, and it is still deliberately absent here for a
-              second reason the column did not fix: this crew's `labor_hours` is scoped to their own
-              completed stops, while an assist means hours they worked are on another crew's visit and
-              hours on THIS crew's stops were worked by someone else. Both figures are shown; the
-              quotient is not invented, because a per-hour number on a day with cross-crew help would
-              be wrong in a direction nobody could see. Slice 6 owns that screen. */}
-          {crew.laborHours === null ? null : (
-            <span className="tabular text-ink-muted">{crew.laborHours} hrs logged</span>
-          )}
-          {/* HELPING ANOTHER CREW (TURF-045). Its own figure rather than folded into the total: these
-              hours are real work by this crew and they belong to another crew's stop, so blending
-              them would make the count beside them ("3/5 done") disagree with the hours in a way
-              that reads as a data error. Before this the hours appeared NOWHERE — a crew's day could
-              be understated by a quarter with nothing on screen to suggest it. */}
-          {crew.assistHours === null ? null : (
-            <span className="tabular text-ink-muted">
-              + {crew.assistHours} hrs helping another crew
-            </span>
-          )}
-          {crew.completeRevenueMicros === undefined ? null : (
-            <span className="tabular ml-auto font-medium text-ink">
-              {formatMicros(crew.completeRevenueMicros)}
-            </span>
-          )}
-        </p>
-      </PanelBody>
+      {/* HOURS, NOT REVENUE PER HOUR. `laborHours` covers this crew's own completed stops, while an
+          assist puts hours on another crew's visit, so a quotient here would be wrong in a direction
+          nobody could see. Assist hours are their own figure for the same reason (TURF-045). */}
+      <p className="tabular flex min-h-5 flex-wrap gap-x-4 text-sm text-ink-muted">
+        <span>
+          {crew.completeCount} of {crew.stops.length} done
+        </span>
+        {crew.laborHours === null ? null : <span>{crew.laborHours} hrs logged</span>}
+        {crew.assistHours === null ? null : <span>{crew.assistHours} hrs helping another crew</span>}
+      </p>
 
-      <ol aria-labelledby={headingId} className="divide-y divide-hairline">
+      <ol
+        aria-labelledby={headingId}
+        className="mt-2 divide-y divide-hairline rounded-md border border-hairline-strong bg-surface"
+      >
         {crew.stops.map((stop, index) => (
           <StopRow
             key={stop.visitId}
             stop={stop}
+            crew={crew}
             actions={scheduleActionsFor?.(stop)}
             reorder={reorderActionsFor?.(crew, index)}
           />
         ))}
       </ol>
-
-      {crew.completeRevenueMicros === undefined ? null : (
-        <PanelFooter>
-          Revenue counts completed stops only — a scheduled stop has not earned anything yet.
-        </PanelFooter>
-      )}
-    </Panel>
+    </section>
   )
 }
 
-/**
- * One stop.
- *
- * The whole row is not a link — the ADDRESS is. A row-sized click target would swallow the
- * customer link beside it, and "open in new tab" on a div does not work.
- */
+/** One stop. The ADDRESS is the link, not the row: "open in new tab" on a div does not work. */
 function StopRow({
   stop,
+  crew,
   actions,
   reorder,
 }: {
   stop: BoardStop
+  crew: BoardCrew
   actions?: React.ReactNode
   reorder?: React.ReactNode
 }) {
   return (
-    <li
-      className={cn(
-        'px-4 py-2.5',
-        // The live stop is tinted, not bordered: a left border would misalign with the panel's
-        // own hairlines at this density.
-        stop.status === 'in_progress' && 'bg-sunken',
-        stop.isOnHold && 'bg-danger-soft',
-      )}
-    >
-      <div className="flex items-baseline gap-2">
-        {/* On an on-hold row's danger tint, --ink-subtle measures 4.1:1; --ink-muted clears AA. */}
-        <span
-          aria-hidden="true"
-          className={cn('tabular w-5 shrink-0 text-xs', stop.isOnHold ? 'text-ink-muted' : 'text-ink-subtle')}
-        >
-          {stop.sequence}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="flex flex-wrap items-baseline gap-x-2">
-            <Link href={`/properties/${stop.propertyId}`} className="font-medium text-ink hover:underline">
-              {stop.addressLine1}
-            </Link>
-            <span className={cn('text-xs', stop.isOnHold ? 'text-ink-muted' : 'text-ink-subtle')}>{stop.city}</span>
-          </p>
-          <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-sm text-ink-muted">
-            <span>{stop.customerName}</span>
-            <span aria-hidden="true">·</span>
-            <span>{stop.serviceLabel}</span>
-            {/* The clock, only once there is one. A completed stop shows the span it took; a live
-                one shows when they arrived, which is the number that tells an owner whether to
-                worry. A scheduled stop shows nothing rather than a fabricated ETA — arrival is a
-                recorded fact here, not a prediction (there is no routing engine, by design). */}
-            {stop.arrivalLabel === null ? null : (
-              <span className="tabular">
-                {stop.departureLabel === null
-                  ? `in at ${stop.arrivalLabel}`
-                  : `${stop.arrivalLabel}–${stop.departureLabel}`}
-              </span>
-            )}
-          </p>
-          {stop.assistingCrews.length > 0 ? (
-            // CROSS-CREW HELP, per visit and not per property (CLAUDE.md § Job costing). This is
-            // where an owner notices it, because it is the reason a crew's stop count and its
-            // logged hours disagree.
-            <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-muted">
-              <HandHelping aria-hidden="true" className="size-3.5" />
-              Helped by {stop.assistingCrews.join(', ')}
-            </p>
-          ) : null}
-          {stop.isOnHold ? (
-            <p className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-danger-ink uppercase">
-              <Ban aria-hidden="true" className="size-3.5" />
-              Account on hold
-            </p>
-          ) : null}
-          {/* LAST IN THE ROW, BELOW THE HOLD. The hold is the signal and must stay the loudest thing
-              here, so the control that acts on it sits underneath rather than competing with it —
-              and on a held stop this is precisely the useful adjacency: "do not work this" and
-              "cancel it" one line apart, which is the action an owner takes on a suspended account
-              that is still on today's route. */}
-          {actions}
-          {/* THE REORDER PAIR, BELOW the reschedule disclosure (TURF-068). Order of precedence on a
-              dense row: the hold warning is the signal, then the action that changes WHETHER the stop
-              happens, then the one that changes only WHEN in the day it happens. Two small icon
-              buttons add no line of text to the scan and nothing coloured. */}
-          {reorder}
-        </div>
+    <li className={cn('group flex gap-3 px-3 py-2', stop.isOnHold && 'bg-danger-soft')}>
+      <div className="relative w-7 shrink-0">
+        <StopMarker stop={stop} crew={crew} canReorder={Boolean(reorder)} />
+        {/* THE REORDER PAIR SHARES THE NUMBER'S SPACE, because the number is what it changes. It
+            appears on hover or keyboard focus, and stays put after a rejected move so its message is
+            readable. A touch screen has no hover, so there it always shows, below the number. */}
+        {reorder ? (
+          <div className="transition-opacity [@media(hover:hover)]:absolute [@media(hover:hover)]:inset-x-0 [@media(hover:hover)]:top-0 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:has-[[role=status]]:opacity-100">
+            {reorder}
+          </div>
+        ) : null}
+      </div>
 
-        <div className="flex shrink-0 items-baseline gap-3">
-          {stop.revenueMicros === undefined || stop.revenueMicros === null ? (
-            // Absent and null are DIFFERENT FACTS and both land here rendering nothing, which is
-            // correct for this row: a scheduled stop has no revenue yet, and a seasonal-flat snow
-            // push bills the season rather than the push. A "$0.00" would read as free work.
-            null
-          ) : (
-            <span className="tabular text-sm font-medium text-ink">
-              {formatMicros(stop.revenueMicros)}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-3">
+          <Link
+            href={`/properties/${stop.propertyId}`}
+            className="lettering text-lg leading-snug font-semibold text-ink hover:underline"
+          >
+            {stop.addressLine1}
+          </Link>
+          {/* Recorded times only. A scheduled stop shows no time rather than an invented one. */}
+          {stop.arrivalLabel === null ? null : (
+            <span className="tabular shrink-0 text-sm text-ink">
+              {stop.departureLabel === null
+                ? `in at ${stop.arrivalLabel}`
+                : `${stop.arrivalLabel}–${stop.departureLabel}`}
             </span>
           )}
-          <Badge tone={STATUS_TONE[stop.status]} size="sm">
-            {STATUS_LABEL[stop.status]}
-          </Badge>
         </div>
+
+        <div className="flex items-baseline justify-between gap-3 text-sm text-ink-muted">
+          <p className="flex min-w-0 flex-wrap gap-x-3">
+            <span>{stop.customerName}</span>
+            <span>{stop.serviceLabel}</span>
+          </p>
+          <p className="tabular flex shrink-0 gap-3">
+            <span className={STATUS_TEXT[stop.status]}>{STATUS_LABEL[stop.status]}</span>
+            {/* Absent and null both render nothing: a seasonal-flat push bills the season, so a
+                "$0.00" here would read as free work. */}
+            {stop.revenueMicros === undefined || stop.revenueMicros === null ? null : (
+              <span className="font-medium text-ink">{formatMicros(stop.revenueMicros)}</span>
+            )}
+          </p>
+        </div>
+
+        {stop.assistingCrews.length > 0 ? (
+          <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-muted">
+            <HandHelping aria-hidden="true" className="size-3.5" />
+            Helped by {stop.assistingCrews.join(', ')}
+          </p>
+        ) : null}
+        {stop.isOnHold ? (
+          <p className="mt-0.5 flex items-center gap-1.5 text-sm font-semibold text-danger-ink">
+            <Ban aria-hidden="true" className="size-3.5" />
+            Account on hold
+          </p>
+        ) : null}
+        {/* Below the hold: the warning is the signal, and this is what an owner does about it. */}
+        {actions}
       </div>
     </li>
+  )
+}
+
+/** The stop's number, filled once worked: the same mark the timeline above uses for it. */
+function StopMarker({
+  stop,
+  crew,
+  canReorder,
+}: {
+  stop: BoardStop
+  crew: BoardCrew
+  canReorder: boolean
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'lettering tabular flex size-7 items-center justify-center rounded-sm border-2 text-base font-semibold',
+        stop.status === 'complete' && cn('text-white', CREW_SWATCH[crew.tone], CREW_OUTLINE[crew.tone]),
+        stop.status === 'in_progress' && cn('bg-surface text-ink', CREW_OUTLINE[crew.tone]),
+        (stop.status === 'scheduled' || stop.status === 'skipped') &&
+          'border-hairline-strong bg-surface text-ink-muted',
+        stop.status === 'skipped' && 'line-through',
+        canReorder &&
+          '[@media(hover:hover)]:group-focus-within:invisible [@media(hover:hover)]:group-hover:invisible',
+      )}
+    >
+      {stop.sequence}
+    </span>
   )
 }

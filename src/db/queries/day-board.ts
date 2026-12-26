@@ -96,6 +96,8 @@ function toBoardStop(
     status,
     arrivalLabel: stop.arrivalAt === null ? null : formatTime(stop.arrivalAt),
     departureLabel: stop.departureAt === null ? null : formatTime(stop.departureAt),
+    arrivalAtMs: stop.arrivalAt?.getTime() ?? null,
+    departureAtMs: stop.departureAt?.getTime() ?? null,
     // The same predicate `deriveHold` uses on the field side (src/db/queries/visits.ts). A
     // boolean here rather than the field's `ServiceHold` object: that type carries two strings
     // of imperative crew copy ("skip it, don't unload"), which is instruction for someone

@@ -3,6 +3,7 @@ import type { Metadata } from 'next'
 import { HeldAccountsPanel, UnassignedStopsPanel, UnbilledQueuePanel } from '@/components/office/day-board-attention'
 import { NoSaltExceptionPanel } from '@/components/office/no-salt-exception-panel'
 import { CrewColumn } from '@/components/office/day-board-crews'
+import { ShiftTimeline } from '@/components/office/shift-timeline'
 import { RouteOrderActions } from '@/components/office/route-order-actions'
 import { DayBoardScheduleActions } from '@/components/office/day-board-schedule-actions'
 import { LinkButton } from '@/components/ui/button'
@@ -178,15 +179,10 @@ export default async function BoardPage() {
           <h1 className="font-display text-2xl font-bold tracking-tight text-ink">The board</h1>
           <p className="mt-1 text-sm text-ink-muted">
             {board.dayLabel}
-            <span aria-hidden="true"> · </span>
-            {BUSINESS_TIME_ZONE_NAME}
             {hasWork ? (
-              <>
-                <span aria-hidden="true"> · </span>
-                <span className="tabular">
-                  {board.completeCount} of {board.totalStops} stops done
-                </span>
-              </>
+              <span className="tabular">
+                , {board.completeCount} of {board.totalStops} stops done
+              </span>
             ) : null}
           </p>
         </div>
@@ -196,10 +192,10 @@ export default async function BoardPage() {
             sub-cent per-unit path and renders "$29.5295" on a figure like this. */}
         {board.completeRevenueMicros === undefined || !hasWork ? null : (
           <p className="text-right">
-            <span className="block font-display text-xs font-bold tracking-wide text-ink-muted uppercase">
-              Completed today
+            <span className="block text-sm text-ink-muted">
+              Earned today
             </span>
-            <span className="tabular block font-display text-3xl font-bold text-ink">
+            <span className="lettering tabular block text-4xl leading-none font-bold text-ink">
               {formatMicros(board.completeRevenueMicros)}
             </span>
           </p>
@@ -215,11 +211,14 @@ export default async function BoardPage() {
       </div>
 
       {hasWork ? (
-        <div className="mt-5 grid items-start gap-4 xl:grid-cols-3">
-          {/* The crews take two thirds and the money column one. Dense two-up on a laptop, three-up
-              at desk width — the office is desktop and data-dense (docs/standards.md), so the
-              default is columns side by side rather than a single stacked feed. */}
-          <div className="space-y-4 xl:col-span-2">
+        <>
+        <div className="mt-5">
+          <ShiftTimeline crews={board.crews} />
+        </div>
+        <div className="mt-6 grid items-start gap-x-8 gap-y-6 xl:grid-cols-[minmax(0,1fr)_18rem]">
+          {/* Crews side by side, so both days are on screen at once; the standing questions about
+              money and salt get a narrow column that never pushes a route off it. */}
+          <div className="grid min-w-0 items-start gap-6 lg:grid-cols-2">
             {board.crews.map((crew) => (
               <CrewColumn
                 key={crew.name}
@@ -259,7 +258,7 @@ export default async function BoardPage() {
               />
             ))}
           </div>
-          <div className="space-y-4">
+          <div className="space-y-6">
             <UnbilledQueuePanel unbilled={board.unbilled} />
             {/* NO-SALT EXCEPTIONS (TURF-028 (d)). In BOTH branches, like the unbilled queue and for the
                 same reason: it is a standing record question, not a today question — a January salt
@@ -269,6 +268,7 @@ export default async function BoardPage() {
             <NoSaltExceptionPanel report={noSaltExceptions} />
           </div>
         </div>
+        </>
       ) : (
         // THE EMPTY STATE, AND IT IS REACHABLE EVERY WEEK — a Sunday, a rained-out day, or 5am
         // before anything is dispatched. It is not an error and must not look like one, so it names
@@ -304,7 +304,7 @@ export default async function BoardPage() {
               }
             />
           </div>
-          <div className="space-y-4">
+          <div className="space-y-6">
             <UnbilledQueuePanel unbilled={board.unbilled} />
             {/* NO-SALT EXCEPTIONS (TURF-028 (d)). In BOTH branches, like the unbilled queue and for the
                 same reason: it is a standing record question, not a today question — a January salt
@@ -317,10 +317,8 @@ export default async function BoardPage() {
       )}
 
       <p className="mt-6 max-w-prose text-xs text-ink-subtle">
-        Stops follow the standing route order until you move one, and moving one changes today only
-        — next week goes back to the usual order. Nothing here is route-optimised, by design: the
-        person sequencing the day holds constraints no optimiser can see. Arrival and departure times
-        are what the crew recorded, so a scheduled stop shows no time rather than an estimated one.
+        Moving a stop changes today only; next week goes back to the usual order. Times are what the
+        crew recorded in {BUSINESS_TIME_ZONE_NAME}, and money counts completed stops only.
       </p>
     </>
   )
