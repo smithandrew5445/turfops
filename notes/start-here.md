@@ -4,7 +4,7 @@ Where to pick up, and what state the app is in. Keep this short. It is a jumping
 not a history: detail belongs in the tickets, and the long traps list lives in
 `docs/session-handoff.md`.
 
-**Last updated:** 2026-12-22
+**Last updated:** 2026-12-26
 
 ---
 
@@ -18,20 +18,30 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 3. `notes/goals.md`: where each goal stands.
 4. The ticket you are picking up, in `docs/tickets/`.
 
-## Where we left off (2026-12-22)
+## Where we left off (2026-12-26)
+
+**On the local branch `ui/board-timeline`, not pushed or deployed, waiting for the owner's review:**
+
+- **TURF-082:** the scheduled reset now answers GET, which is what Vercel Cron sends. Until it deploys,
+  the live demo's board is empty unless someone runs the reset by hand. After it deploys, check the morning
+  after a 09:00 UTC run that the board has stops dated that day.
+- **TURF-083:** new office navigation and colours, and the board as a shift timeline. If the owner likes it,
+  the same direction goes to the property record, the crew screen and the landing page, in that order.
+- Checked 2026-12-26: 2016 unit, 141 integration. E2e: 206 passed, 2 failed. One is the known S3 one. The
+  other, `snow-pile.spec.ts` › "a restriction typed on the form", kept the old text in front of the new; it
+  then passed 10 of 10 alone. Probably typing before the page is interactive on a busy machine, not proven.
+
+## Before that (2026-12-22)
 
 **TURF-069, crew membership, is shipped.** All six steps of the ticket's build order are on `main`: the office
 roster and day lookup at `/crews`, the optional "Who was here?" box on the crew's stop screen, and a line on
-the visit when the recorded headcount and the crew list disagree. **Next: fix the nightly reset (below)**, then
-TURF-038, which builds on this ticket.
+the visit when the recorded headcount and the crew list disagree. **Next feature: TURF-038**, which
+builds on this ticket.
 
-- **OPEN BUG: the scheduled demo reset does not run.** Vercel Cron sends GET;
+- **The scheduled demo reset did not run (fixed on the branch above).** Vercel Cron sends GET;
   `src/app/api/cron/reset-demo/route.ts` exports only POST, so production answers 405 (confirmed 2026-12-22).
   Runs made by hand with POST do work, which hid it. On 2026-12-22 the newest live visits were dated Dec 21,
   so the board and the crew's `/today` were empty, and anything visitors type stays until a manual run.
-  Proposed fix, not started and not yet approved: also export GET behind the same secret, correct the comment
-  that says Vercel sends POST, add a test. After it deploys, check the morning after 09:00 UTC that the board
-  has stops dated that day.
 - Still to check on the live demo once the crew has stops: the "Who was here?" box. It is tested locally only.
 
 - Migrations 0015, 0016 and 0017 went to production BEFORE the code did. The migrate endpoint only knows the
@@ -55,7 +65,7 @@ TURF-038, which builds on this ticket.
 | Seed data | Fully fictional, including seed keys and photo storage paths. `src/db/seed/fictional.test.ts` enforces it |
 | License | All rights reserved (`LICENSE`). `package.json` says `UNLICENSED` |
 | Support email | `support@andrewsmithdev.com`, an ImprovMX alias on the owner's domain. Reroute it in ImprovMX, not in code |
-| Tickets | 81 files, TURF-001 → TURF-081 |
+| Tickets | 83 files, TURF-001 → TURF-083 |
 
 ### Done 2026-12-21 → 22
 
