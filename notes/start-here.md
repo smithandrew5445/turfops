@@ -25,11 +25,15 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 - **TURF-082:** the scheduled reset now answers GET, which is what Vercel Cron sends. Until it deploys,
   the live demo's board is empty unless someone runs the reset by hand. After it deploys, check the morning
   after a 09:00 UTC run that the board has stops dated that day.
-- **TURF-083:** new office navigation and colours, and the board as a shift timeline. If the owner likes it,
-  the same direction goes to the property record, the crew screen and the landing page, in that order.
-- Checked 2026-12-26: 2016 unit, 141 integration. E2e: 206 passed, 2 failed. One is the known S3 one. The
-  other, `snow-pile.spec.ts` › "a restriction typed on the form", kept the old text in front of the new; it
-  then passed 10 of 10 alone. Probably typing before the page is interactive on a busy machine, not proven.
+- **TURF-083 and TURF-084:** the redesign. Board, navigation, property page, crew screen and landing page.
+  The owner liked the board ("much better") and asked for the rest with the emphasis on intuitive; the
+  last three are waiting for review. The other office pages have the new colours but their old layouts.
+- **TURF-085 (found, not fixed):** tapping a stop on the crew's route reopens the current stop. It needs the
+  owner's answer on starting a stop while another is in progress. **TURF-086 (found, not fixed):** a held
+  property is missing from the property list.
+- Checked 2026-12-26: 2016 unit, 141 integration, e2e 208 passed and 1 failed (the known S3 one). After a
+  last small change to the visit history, the six affected e2e specs passed again. `snow-pile.spec.ts`
+  failed once on a busy machine and has passed every run since; probably typing before the page is ready.
 
 ## Before that (2026-12-22)
 
@@ -65,7 +69,7 @@ builds on this ticket.
 | Seed data | Fully fictional, including seed keys and photo storage paths. `src/db/seed/fictional.test.ts` enforces it |
 | License | All rights reserved (`LICENSE`). `package.json` says `UNLICENSED` |
 | Support email | `support@andrewsmithdev.com`, an ImprovMX alias on the owner's domain. Reroute it in ImprovMX, not in code |
-| Tickets | 83 files, TURF-001 → TURF-083 |
+| Tickets | 86 files, TURF-001 → TURF-086 |
 
 ### Done 2026-12-21 → 22
 
