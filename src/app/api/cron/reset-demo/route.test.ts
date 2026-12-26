@@ -49,7 +49,7 @@ vi.mock('@/adapters/storage/s3', () => ({ createS3FileStore: () => ({ kind: 's3'
 vi.mock('@/adapters/storage/retry', () => ({ withStorageRetry: (store: object) => ({ ...store, retrying: true }) }))
 vi.mock('@/db/seed/info-image-objects', () => ({ uploadSeededInfoImageObjects: uploadInfoImages }))
 
-const { POST } = await import('./route')
+const { GET, POST } = await import('./route')
 
 const SECRET = 'a-test-secret-that-is-not-the-placeholder'
 
@@ -127,6 +127,32 @@ describe('POST /api/cron/reset-demo', () => {
 
     expect(response.status).toBe(404)
     expect(uploadPhotos).not.toHaveBeenCalled()
+  })
+
+  // Vercel Cron sends GET. With only POST exported, production answered 405 every night.
+  it('runs the reset for the GET that Vercel Cron sends', async () => {
+    const response = await GET(
+      new Request('http://localhost:3000/api/cron/reset-demo', {
+        headers: { authorization: `Bearer ${SECRET}` },
+      }),
+    )
+
+    expect(response.status).toBe(200)
+    expect(calls.slice(0, 2)).toEqual(['reset', 'commit'])
+  })
+
+  it.each([
+    ['no secret', undefined],
+    ['a wrong secret', 'Bearer not-the-secret'],
+  ])('refuses a GET with %s before touching the database', async (_name, authorization) => {
+    const response = await GET(
+      new Request('http://localhost:3000/api/cron/reset-demo', {
+        headers: authorization === undefined ? {} : { authorization },
+      }),
+    )
+
+    expect(response.status).toBe(404)
+    expect(calls).toEqual([])
   })
 
   // TURF-081: the orphaned-object sweep.

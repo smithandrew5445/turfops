@@ -125,6 +125,9 @@ async function handle(request: Request): Promise<Response> {
   }, { status: failedObjects > 0 ? 500 : 200 })
 }
 
-// POST, because it changes state and a GET that deletes rows is one browser prefetch away from
-// running itself. Vercel Cron and `curl -X POST` both send POST happily.
+// BOTH METHODS, ONE HANDLER, ONE SECRET. Vercel Cron only ever sends GET, so exporting POST alone
+// answered every scheduled run with a 405 while hand-made POST runs worked and hid it. POST stays
+// for `curl -X POST` from a crontab in phase 2. A GET that deletes rows is safe here because a
+// browser prefetch or a crawler cannot send the Authorization header, and without it this is a 404.
+export const GET = handle
 export const POST = handle
