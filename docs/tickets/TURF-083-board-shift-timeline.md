@@ -1,7 +1,7 @@
 # TURF-083: the board shows the shift as a timeline
 
 Slice: 1 — Property record + visit tracking (follows TURF-023, TURF-068)
-Status: review
+Status: done
 Size: M
 
 ## Why
@@ -18,7 +18,7 @@ each crew was, and the app looked like a template to anyone judging it as a port
 - [x] Crew colours are their own tokens and no longer share the status colours
 - [x] The office navigation marks the current page
 - [x] Reorder controls work by hover, keyboard and touch
-- [ ] Owner has reviewed it
+- [x] Owner has reviewed it
 
 ## Notes
 

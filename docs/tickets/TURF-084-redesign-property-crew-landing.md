@@ -1,7 +1,7 @@
 # TURF-084: the property page, crew screen and landing page read in the order they are used
 
 Slice: 1 — Property record + visit tracking (follows TURF-083)
-Status: review
+Status: done
 Size: M
 
 ## Why
@@ -20,4 +20,4 @@ paragraphs before showing the way in.
 - [x] The field scheme is green rather than near-black and still passes the WCAG AA scan
 - [x] Landing page: one sentence, two ways in, then the board's own timeline on sample stops
 - [x] The timeline stacks on a phone, so hour labels and blocks do not collide
-- [ ] Owner has reviewed it
+- [x] Owner has reviewed it

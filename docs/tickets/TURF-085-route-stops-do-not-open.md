@@ -1,7 +1,7 @@
 # TURF-085: tapping a stop on the crew's route does not open it
 
 Slice: 1 — Property record + visit tracking
-Status: review
+Status: done
 Size: M
 
 ## Why
@@ -25,6 +25,6 @@ Found 2026-12-26. The page now carries every stop and the browser picks one from
 switching needs no request and the service worker is unchanged. It is a visit id, not a position, because
 the office can reorder the route while a crew is reading a stop.
 
-A crew may open, read or skip any stop, but not start one while another is running. This was proposed to
-the owner, who asked for the fix without answering it directly, so confirm it at review. The rule is on
+A crew may open, read or skip any stop, but not start one while another is running. The owner
+confirmed this on 2026-12-28. The rule is on
 the screen only: a start queued offline must not be refused later, because that would lose the arrival time.

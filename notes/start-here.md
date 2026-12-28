@@ -18,20 +18,18 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 3. `notes/goals.md`: where each goal stands.
 4. The ticket you are picking up, in `docs/tickets/`.
 
-## Where we left off (2026-12-26)
+## Where we left off (2026-12-28)
 
-**On the local branch `ui/board-timeline`, not pushed or deployed, waiting for the owner's review:**
+**Everything below is on `main` and deployed. Next: TURF-086 while redesigning the Properties list, then
+Customers, Equipment, Crews and Job costing, then TURF-038.**
 
-- **TURF-082:** the scheduled reset now answers GET, which is what Vercel Cron sends. Until it deploys,
-  the live demo's board is empty unless someone runs the reset by hand. After it deploys, check the morning
-  after a 09:00 UTC run that the board has stops dated that day.
 - **TURF-083 and TURF-084:** the redesign. Board, navigation, property page, crew screen and landing page.
   The owner liked the board ("much better") and asked for the rest with the emphasis on intuitive; the
-  last three are waiting for review. The other office pages have the new colours but their old layouts.
+  last three were approved and pushed to `main` on 2026-12-28. The other office pages have the new colours but their old layouts.
 - **TURF-082 is live** (pushed to `main` 2026-12-26 as `6ba11b2`; a GET without the secret now answers 404,
   not 405). Still to confirm: after 09:00 UTC on 2026-12-27 the live board has stops dated that day.
-- **TURF-085:** tapping a stop on the crew's route opens it, with or without signal. For review: a crew
-  cannot start a stop while another is running. **TURF-086 (found, not fixed):** a held property is missing
+- **TURF-085:** tapping a stop on the crew's route opens it, with or without signal. A crew cannot
+  start a stop while another is running (owner confirmed 2026-12-28). **TURF-086 (found, not fixed):** a held property is missing
   from the property list.
 - Checked 2026-12-26: 2030 unit, 141 integration, e2e 212 passed and 1 failed (the known S3 one). If an e2e
   run stalls or times out in odd places, check `pmset -g log`: the laptop sleeps with its lid closed.
