@@ -63,8 +63,14 @@ export type PropertyListRow = {
   customerId: string
   customerName: string
   customerStatus: 'active' | 'suspended' | 'inactive'
+  /** The next booked visit from today on, or null when nothing is booked. */
+  nextVisitLabel: string | null
+  /** ISO date behind the label, for sorting. */
+  nextVisitDate: string | null
+  /** The last COMPLETED visit as a phrase, shown when nothing is booked: "Done today". */
+  lastVisitLabel: string | null
   /**
-   * The crew that most recently had this property, or null when no visit names one.
+   * The crew on the next visit, else on the last completed one, else null.
    *
    * There is no `properties.crew_id` and there will not be one: crew is a property of the WORK,
    * not of the address (CLAUDE.md § Job costing — cross-crew help is recorded per visit, not
@@ -79,45 +85,71 @@ export type PropertyListRow = {
 // Slice 6 account roll-up. Whoever adds it: `formatMicros` renders exactly two decimals, which
 // is right for an AMOUNT and wrong for a per-unit rate — that one is `formatRate`.
 
-/** The status filter's two axes. Parsed from the URL; see the query module's long note. */
+/**
+ * Which part of the book is on screen. One choice, in the words an owner uses (TURF-088).
+ *
+ * It replaces two filters, account standing and service scope, which multiplied: the held account in
+ * the demo was also archived, so the default scope hid it while the "Suspended" chip read 0 (TURF-086).
+ *
+ *   `serviced`: places we work, INCLUDING held ones, which are flagged rather than hidden.
+ *   `hold`:     every property on a held account, whether or not we still service it.
+ *   `former`:   places we no longer service, or whose account is closed.
+ */
+export type PropertyView = 'serviced' | 'hold' | 'former'
+
 export type PropertyListFilters = {
-  /** `customers.status` — the account's standing. THE status filter for this slice. */
-  account: 'all' | 'active' | 'suspended' | 'inactive'
-  /** `properties.is_active` — a scope, not a status: do we still service this address? */
-  service: 'active' | 'inactive' | 'all'
-  /** Exact crew label as recorded on `visits.assigned_crew`. */
+  /** A search covers the WHOLE book, so it is never combined with a view or a crew. */
+  q: string | null
+  view: PropertyView
+  /** Crew name as recorded, matched case-insensitively. */
   crew: string | null
-  sort: 'address' | 'customer' | 'crew'
+  sort: 'address' | 'customer' | 'next'
   dir: 'asc' | 'desc'
 }
 
-export type PropertyListCounts = {
-  /** Rows in the current SERVICE scope, before the account filter — the chips' denominator. */
-  total: number
-  active: number
-  suspended: number
-  inactive: number
-  /**
-   * Every property in the book, ignoring BOTH filters.
-   *
-   * Its one job is to let the screen tell "no properties yet" (which wants the action that
-   * fills the list) apart from "your filters matched nothing" (which wants a way back out).
-   * A count of the filtered set is 0 for both, and one message would be wrong for one of them.
-   */
+export type PropertyListCounts = Record<PropertyView, number> & {
+  /** Every property, ignoring filters: tells "no properties yet" from "nothing matched". */
   bookTotal: number
 }
 
 export type PropertyList = {
   rows: readonly PropertyListRow[]
   counts: PropertyListCounts
-  /**
-   * The crews present in the current status scope, for the crew filter.
-   *
-   * Derived BEFORE the crew filter is applied, for the same reason
-   * `getDivisionsWithWorkOnDate` is separate from the route query: chips computed from an
-   * already-filtered result set vanish the moment one is clicked.
-   */
+  /** The crews in the current view, taken before the crew filter so choosing one hides no other. */
   crews: readonly PropertyListCrew[]
   /** The filters actually applied, so the controls cannot disagree with the rows. */
   filters: PropertyListFilters
+}
+
+export type PropertyCityGroup = { city: string; rows: readonly PropertyListRow[] }
+
+/** Consecutive rows in one city, for the address order. The query has already put them together. */
+export function groupByCity(rows: readonly PropertyListRow[]): PropertyCityGroup[] {
+  const groups: { city: string; rows: PropertyListRow[] }[] = []
+  for (const row of rows) {
+    const last = groups.at(-1)
+    if (last?.city === row.city) last.rows.push(row)
+    else groups.push({ city: row.city, rows: [row] })
+  }
+  return groups
+}
+
+/**
+ * A link to this list with something changed. Defaults are left out, so the plain list has a clean URL.
+ * Choosing a view or a crew leaves the search, because a search covers the whole book.
+ */
+export function propertyListHref(
+  filters: PropertyListFilters,
+  overrides: Partial<PropertyListFilters> = {},
+): string {
+  const browsing = overrides.view !== undefined || overrides.crew !== undefined
+  const next = { ...filters, ...(browsing ? { q: null } : {}), ...overrides }
+  const params = new URLSearchParams()
+  if (next.q !== null) params.set('q', next.q)
+  if (next.view !== 'serviced') params.set('view', next.view)
+  if (next.crew !== null) params.set('crew', next.crew)
+  if (next.sort !== 'address') params.set('sort', next.sort)
+  if (next.dir !== 'asc') params.set('dir', next.dir)
+  const query = params.toString()
+  return query === '' ? '/properties' : `/properties?${query}`
 }

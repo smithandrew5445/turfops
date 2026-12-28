@@ -1,80 +1,48 @@
-// Tests for the master address list (Slice 2).
+// Tests for the master address list (Slice 2, TURF-086, TURF-088).
 //
-// Two things are worth testing here and they are tested differently.
-//
-// The DERIVATIONS — crew colour, the unassigned case, the crew filter and sort, the chip set —
-// exist nowhere in the database, so if they are wrong nothing else catches it. They live in
-// pure functions and are exercised directly.
-//
-// The QUERY needs a connection, so `@/db/client` is stubbed with a fake builder the way
-// properties.test.ts stubs its row query. What that buys is the parts of getPropertyList that
-// are logic rather than SQL: the permission gate, the count roll-up, and the empty-list guard
-// that would otherwise emit `in ()` and 500 the page.
+// Everything that decides what is on screen is in `assemblePropertyList`, a pure function, and is
+// exercised directly. `@/db/client` is stubbed only for the permission gate and the empty-book guard,
+// which would otherwise emit `in ()` and 500 the page.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// A queue of results, consumed in call order by the fake builder below. Each entry is what one
-// statement resolves to.
 const results: unknown[][] = []
-const calls: { kind: 'select' | 'distinctOn'; grouped: boolean }[] = []
+const calls: string[] = []
 
-function chain(kind: 'select' | 'distinctOn') {
-  const record = { kind, grouped: false }
-  calls.push(record)
-
-  const settle = () => Promise.resolve(results.shift() ?? [])
-
+function chain(kind: string) {
+  calls.push(kind)
   const builder: Record<string, unknown> = {
-    from: () => builder,
-    innerJoin: () => builder,
-    // `getCrewByProperty` LEFT joins `crews` since TURF-031 — left rather than inner so a visit
-    // with no crew still wins the DISTINCT ON and reads "Unassigned".
-    leftJoin: () => builder,
-    where: () => builder,
-    orderBy: () => builder,
-    groupBy: () => {
-      record.grouped = true
-      return builder
-    },
-    // Thenable, so both `await builder` and `builder.then(fn)` work — getCrewByProperty uses
-    // the latter.
-    then: (onFulfilled: (value: unknown[]) => unknown, onRejected?: () => unknown) =>
-      settle().then(onFulfilled, onRejected),
+    then: (onFulfilled: (value: unknown[]) => unknown) =>
+      Promise.resolve(results.shift() ?? []).then(onFulfilled),
   }
+  for (const method of ['from', 'innerJoin', 'leftJoin', 'where', 'orderBy']) builder[method] = () => builder
   return builder
 }
 
 vi.mock('@/db/client', () => ({
-  db: {
-    select: () => chain('select'),
-    selectDistinctOn: () => chain('distinctOn'),
-  },
+  db: { select: () => chain('select'), selectDistinctOn: () => chain('distinctOn') },
 }))
 
-// The tone list lives with the swatch classes it renders through, in the view model both layers
-// are allowed to import (eslint.config.mjs forbids components importing @/db/*).
-import { CREW_TONES } from '@/components/office/property-list-view-model'
+import { CREW_TONES, groupByCity, propertyListHref } from '@/components/office/property-list-view-model'
 
 const { assemblePropertyList, crewToneFor, getPropertyList, parsePropertyListFilters } =
   await import('./properties-list')
 
-type PropertyList = Awaited<ReturnType<typeof getPropertyList>>
-type DbRow = PropertyList['rows'][number]
+type AssembleInput = Parameters<typeof assemblePropertyList>[0]
+type BookRow = AssembleInput['book'][number]
 
-const OFFICE = { role: 'office' as const }
-const CREW = { role: 'crew' as const }
+const TODAY = '2026-12-28'
+const DEFAULTS = parsePropertyListFilters({})
 
-const DEFAULT_FILTERS = parsePropertyListFilters({})
-
-function row(overrides: Partial<Omit<DbRow, 'crew'>> = {}): Omit<DbRow, 'crew'> {
+function row(overrides: Partial<BookRow> = {}): BookRow {
   return {
     id: 'prop-1',
     label: null,
     addressLine1: '1418 Kestrel Ridge Ln',
     addressLine2: null,
     city: 'Larkhaven',
-    state: 'IN',
-    postalCode: '46074',
+    state: 'MN',
+    postalCode: '55369',
     propertyType: 'residential',
     isActive: true,
     customerId: 'cust-1',
@@ -84,81 +52,63 @@ function row(overrides: Partial<Omit<DbRow, 'crew'>> = {}): Omit<DbRow, 'crew'> 
   }
 }
 
-const ZERO_COUNTS = { total: 0, active: 0, suspended: 0, inactive: 0, bookTotal: 0 }
+function assemble(overrides: Partial<AssembleInput>) {
+  return assemblePropertyList({
+    book: [row()],
+    nextVisits: [],
+    lastVisits: [],
+    filters: DEFAULTS,
+    today: TODAY,
+    ...overrides,
+  })
+}
+
+const ids = (list: { rows: readonly { id: string }[] }) => list.rows.map((r) => r.id)
 
 beforeEach(() => {
   results.length = 0
   calls.length = 0
 })
 
-// ---------------------------------------------------------------------------
-
-describe('filter parsing — a search param is hostile input', () => {
-  it('defaults to every account and only properties we still service', () => {
-    expect(parsePropertyListFilters({})).toEqual({
-      account: 'all',
-      service: 'active',
-      crew: null,
-      sort: 'address',
-      dir: 'asc',
-    })
+describe('filter parsing: a search param is hostile input', () => {
+  it('defaults to the serviced properties, by address', () => {
+    expect(DEFAULTS).toEqual({ q: null, view: 'serviced', crew: null, sort: 'address', dir: 'asc' })
   })
 
   it('accepts the real values', () => {
     expect(
-      parsePropertyListFilters({
-        account: 'suspended',
-        service: 'all',
-        crew: 'Crew B',
-        sort: 'customer',
-        dir: 'desc',
-      }),
-    ).toEqual({
-      account: 'suspended',
-      service: 'all',
-      crew: 'Crew B',
-      sort: 'customer',
-      dir: 'desc',
-    })
+      parsePropertyListFilters({ view: 'hold', crew: 'Crew A', sort: 'next', dir: 'desc' }),
+    ).toEqual({ q: null, view: 'hold', crew: 'Crew A', sort: 'next', dir: 'desc' })
   })
 
-  it('falls back to the default for a value outside the enum rather than throwing', () => {
-    // A stale bookmark or a hand-edited URL is an ordinary event. A 500 on ?sort=nope is a
-    // worse answer than the default sort.
-    const filters = parsePropertyListFilters({
-      account: 'deleted',
-      service: 'everything',
-      sort: 'revenue',
-      dir: 'sideways',
-    })
-    expect(filters.account).toBe('all')
-    expect(filters.service).toBe('active')
-    expect(filters.sort).toBe('address')
-    expect(filters.dir).toBe('asc')
+  it('falls back to the default for anything outside the enums', () => {
+    const parsed = parsePropertyListFilters({ view: 'x', sort: 'city; drop table properties', dir: 'up' })
+    expect(parsed).toEqual(DEFAULTS)
   })
 
-  it('does not accept a SQL fragment as a sort', () => {
-    // Nothing from the URL is interpolated into SQL, and this is the assertion that keeps it
-    // that way: the sort can only ever be one of three literals.
-    const filters = parsePropertyListFilters({ sort: 'city; drop table properties' })
-    expect(filters.sort).toBe('address')
+  it('takes the first of a repeated param, ignores an empty one and rejects an absurd length', () => {
+    expect(parsePropertyListFilters({ view: ['hold', 'former'] }).view).toBe('hold')
+    expect(parsePropertyListFilters({ q: '  ' }).q).toBeNull()
+    expect(parsePropertyListFilters({ q: 'x'.repeat(81), crew: 'x'.repeat(81) })).toEqual(DEFAULTS)
   })
 
-  it('takes the first value of a repeated param and ignores an empty one', () => {
-    // ?account=a&account=b arrives as an array, ?account= as ''. Neither is a value.
-    expect(parsePropertyListFilters({ account: ['suspended', 'active'] }).account).toBe('suspended')
-    expect(parsePropertyListFilters({ crew: '' }).crew).toBeNull()
-    expect(parsePropertyListFilters({ crew: '   ' }).crew).toBeNull()
-    expect(parsePropertyListFilters({ account: [] }).account).toBe('all')
-    expect(parsePropertyListFilters({ sort: 42 }).sort).toBe('address')
-  })
-
-  it('rejects an absurdly long crew label', () => {
-    expect(parsePropertyListFilters({ crew: 'x'.repeat(500) }).crew).toBeNull()
+  it('drops the view and crew when searching, because a search covers the whole book', () => {
+    const parsed = parsePropertyListFilters({ q: 'ridge', view: 'hold', crew: 'Crew A' })
+    expect(parsed).toMatchObject({ q: 'ridge', view: 'serviced', crew: null })
   })
 })
 
-// ---------------------------------------------------------------------------
+describe('links', () => {
+  it('leaves defaults out of the URL', () => {
+    expect(propertyListHref(DEFAULTS)).toBe('/properties')
+  })
+
+  it('leaves the search when a view is chosen, and keeps it when sorting', () => {
+    const searching = parsePropertyListFilters({ q: 'ridge' })
+    expect(propertyListHref(searching, { view: 'hold', crew: null })).toBe('/properties?view=hold')
+    expect(propertyListHref(searching, { sort: 'customer' })).toBe('/properties?q=ridge&sort=customer')
+  })
+})
 
 describe('crew colour', () => {
   it('gives the same crew the same tone every time', () => {
@@ -198,328 +148,159 @@ describe('crew colour', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-
-describe('crew attribution', () => {
-  it('colour-codes a row by the crew on its latest visit', () => {
-    const list = assemblePropertyList({
-      rows: [row()],
-      crewRows: [{ propertyId: 'prop-1', assignedCrew: 'Crew A' }],
-      counts: ZERO_COUNTS,
-      filters: DEFAULT_FILTERS,
-    })
-    expect(list.rows[0]?.crew).toEqual({ name: 'Crew A', tone: crewToneFor('Crew A') })
-  })
-
-  it('reports null rather than a colour when no visit names a crew', () => {
-    // A brand-new property has no crew yet. Null is a real answer the screen renders as
-    // "Unassigned" — not an uncoloured blank.
-    const list = assemblePropertyList({
-      rows: [row()],
-      crewRows: [],
-      counts: ZERO_COUNTS,
-      filters: DEFAULT_FILTERS,
-    })
-    expect(list.rows[0]?.crew).toBeNull()
-  })
-
-  it('ignores a blank crew label', () => {
-    const list = assemblePropertyList({
-      rows: [row()],
-      crewRows: [{ propertyId: 'prop-1', assignedCrew: '   ' }],
-      counts: ZERO_COUNTS,
-      filters: DEFAULT_FILTERS,
-    })
-    expect(list.rows[0]?.crew).toBeNull()
-  })
-
-  it('offers one chip per crew, deduplicated across spellings and sorted', () => {
-    const list = assemblePropertyList({
-      rows: [row({ id: 'a' }), row({ id: 'b' }), row({ id: 'c' })],
-      crewRows: [
-        { propertyId: 'a', assignedCrew: 'Crew B' },
-        { propertyId: 'b', assignedCrew: 'crew b' },
-        { propertyId: 'c', assignedCrew: 'Crew A' },
-      ],
-      counts: ZERO_COUNTS,
-      filters: DEFAULT_FILTERS,
-    })
-    expect(list.crews.map((c) => c.name)).toEqual(['Crew A', 'Crew B'])
-  })
-
-  it('keeps every crew chip visible while one crew is selected', () => {
-    // Chips derived from the filtered rows would disappear as soon as one was clicked, which
-    // is a filter the operator cannot get back out of.
-    const list = assemblePropertyList({
-      rows: [row({ id: 'a' }), row({ id: 'b' })],
-      crewRows: [
-        { propertyId: 'a', assignedCrew: 'Crew A' },
-        { propertyId: 'b', assignedCrew: 'Crew B' },
-      ],
-      counts: ZERO_COUNTS,
-      filters: { ...DEFAULT_FILTERS, crew: 'Crew A' },
-    })
-    expect(list.rows).toHaveLength(1)
-    expect(list.crews.map((c) => c.name)).toEqual(['Crew A', 'Crew B'])
-  })
-
-  it('filters by crew case-insensitively and excludes unassigned rows', () => {
-    const list = assemblePropertyList({
-      rows: [row({ id: 'a' }), row({ id: 'b' }), row({ id: 'unassigned' })],
-      crewRows: [
-        { propertyId: 'a', assignedCrew: 'Crew A' },
-        { propertyId: 'b', assignedCrew: 'Crew B' },
-      ],
-      counts: ZERO_COUNTS,
-      filters: { ...DEFAULT_FILTERS, crew: 'crew a' },
-    })
-    expect(list.rows.map((r) => r.id)).toEqual(['a'])
-  })
-
-  it('returns nothing for a crew nobody is called', () => {
-    const list = assemblePropertyList({
-      rows: [row()],
-      crewRows: [{ propertyId: 'prop-1', assignedCrew: 'Crew A' }],
-      counts: ZERO_COUNTS,
-      filters: { ...DEFAULT_FILTERS, crew: 'Crew Z' },
-    })
-    expect(list.rows).toEqual([])
-    // The counts and chips still describe the book of business, so the operator can see what
-    // they actually have and clear the filter.
-    expect(list.crews.map((c) => c.name)).toEqual(['Crew A'])
-  })
-})
-
-// ---------------------------------------------------------------------------
-
-describe('sorting by crew', () => {
-  const rows = [row({ id: 'a' }), row({ id: 'b' }), row({ id: 'none' })]
-  const crewRows = [
-    { propertyId: 'a', assignedCrew: 'Crew B' },
-    { propertyId: 'b', assignedCrew: 'Crew A' },
+describe('views', () => {
+  const book = [
+    row({ id: 'serviced' }),
+    row({ id: 'held', customerStatus: 'suspended' }),
+    row({ id: 'held-and-archived', customerStatus: 'suspended', isActive: false }),
+    row({ id: 'archived', isActive: false }),
+    row({ id: 'closed', customerStatus: 'inactive' }),
   ]
+  const inView = (view: string) =>
+    ids(assemble({ book, filters: parsePropertyListFilters({ view }) })).sort()
 
-  it('orders by crew name ascending', () => {
-    const list = assemblePropertyList({
-      rows,
-      crewRows,
-      counts: ZERO_COUNTS,
-      filters: { ...DEFAULT_FILTERS, sort: 'crew' },
-    })
-    expect(list.rows.map((r) => r.id)).toEqual(['b', 'a', 'none'])
+  it('shows a held property in the default view rather than hiding it', () => {
+    expect(inView('serviced')).toEqual(['held', 'serviced'])
   })
 
-  it('puts unassigned properties last in BOTH directions', () => {
-    // "No crew yet" is the absence of a crew, not a name that sorts before "Crew A". A
-    // descending sort opening with a block of blanks buries what the sort was for.
-    const descending = assemblePropertyList({
-      rows,
-      crewRows,
-      counts: ZERO_COUNTS,
-      filters: { ...DEFAULT_FILTERS, sort: 'crew', dir: 'desc' },
-    })
-    expect(descending.rows.map((r) => r.id)).toEqual(['a', 'b', 'none'])
+  it('finds every held property under On hold, archived or not (TURF-086)', () => {
+    expect(inView('hold')).toEqual(['held', 'held-and-archived'])
   })
 
-  it('leaves the SQL ordering alone for any other sort', () => {
-    // address and customer are ordered in SQL; re-sorting here would be a second ordering to
-    // keep in agreement with the first.
-    const list = assemblePropertyList({
-      rows,
-      crewRows,
-      counts: ZERO_COUNTS,
-      filters: { ...DEFAULT_FILTERS, sort: 'address' },
-    })
-    expect(list.rows.map((r) => r.id)).toEqual(['a', 'b', 'none'])
+  it('puts archived places and closed accounts under No longer serviced', () => {
+    expect(inView('former')).toEqual(['archived', 'closed', 'held-and-archived'])
   })
 
-  it('preserves the SQL ordering between two properties on the same crew', () => {
-    const list = assemblePropertyList({
-      rows: [row({ id: 'first' }), row({ id: 'second' })],
-      crewRows: [
-        { propertyId: 'first', assignedCrew: 'Crew A' },
-        { propertyId: 'second', assignedCrew: 'Crew A' },
+  it('counts each view the same whichever one is open', () => {
+    const counts = { serviced: 2, hold: 2, former: 3, bookTotal: 5 }
+    for (const filters of [{}, { view: 'hold' }, { q: 'nothing' }]) {
+      expect(assemble({ book, filters: parsePropertyListFilters(filters) }).counts).toEqual(counts)
+    }
+  })
+})
+
+describe('search', () => {
+  const book = [
+    row({ id: 'hollen' }),
+    row({ id: 'dental', addressLine1: '880 Market Sq', city: 'Fernhollow', customerName: 'Larkhaven Dental' }),
+    row({ id: 'gone', addressLine1: '1902 Shelbourne Rd', customerName: 'Nordgren Trust', isActive: false }),
+  ]
+  const search = (q: string) => ids(assemble({ book, filters: parsePropertyListFilters({ q }) }))
+
+  it('matches words in any order across address, customer and city', () => {
+    expect(search('dental market')).toEqual(['dental'])
+    expect(search('FERNHOLLOW')).toEqual(['dental'])
+  })
+
+  it('finds a property we no longer service', () => {
+    expect(search('shelbourne')).toEqual(['gone'])
+  })
+
+  it('treats wildcard characters as text', () => {
+    expect(search('%')).toEqual([])
+  })
+})
+
+describe('visits and crews', () => {
+  const visit = (propertyId: string, scheduledDate: string, crewName: string | null) => ({
+    propertyId,
+    scheduledDate,
+    crewName,
+  })
+
+  it('prefers the booked visit’s crew to the last one’s', () => {
+    const [only] = assemble({
+      nextVisits: [visit('prop-1', TODAY, 'Crew B')],
+      lastVisits: [visit('prop-1', '2026-12-20', 'Crew A')],
+    }).rows
+    expect(only).toMatchObject({ nextVisitLabel: 'Today', crew: { name: 'Crew B' } })
+  })
+
+  it('says a booked visit has no crew rather than borrowing the last one', () => {
+    const [only] = assemble({
+      nextVisits: [visit('prop-1', '2026-12-30', null)],
+      lastVisits: [visit('prop-1', '2026-12-20', 'Crew A')],
+    }).rows
+    expect(only).toMatchObject({ nextVisitLabel: 'Wednesday, Dec 30', crew: null })
+  })
+
+  it('falls back to the last visit, and names the year of a visit in another one', () => {
+    const list = assemble({
+      book: [row({ id: 'a' }), row({ id: 'b', addressLine1: '2 Zinnia Way' })],
+      nextVisits: [visit('b', '2027-01-04', 'Crew A')],
+      lastVisits: [visit('a', '2026-12-20', 'Crew A')],
+    })
+    expect(list.rows[0]).toMatchObject({
+      nextVisitLabel: null,
+      lastVisitLabel: 'Last there Dec 20, 2026',
+      crew: { name: 'Crew A' },
+    })
+    expect(list.rows[1]?.nextVisitLabel).toBe('Jan 4, 2027')
+  })
+
+  it('says a stop finished today is done rather than giving today’s date', () => {
+    const [only] = assemble({ lastVisits: [visit('prop-1', TODAY, 'Crew A')] }).rows
+    expect(only?.lastVisitLabel).toBe('Done today')
+  })
+
+  it('filters by crew ignoring case, and still offers every crew in the view', () => {
+    const list = assemble({
+      book: [row({ id: 'a' }), row({ id: 'b' }), row({ id: 'none' })],
+      nextVisits: [visit('a', TODAY, 'Crew A'), visit('b', TODAY, 'Crew B')],
+      filters: parsePropertyListFilters({ crew: 'crew b' }),
+    })
+    expect(ids(list)).toEqual(['b'])
+    expect(list.crews.map((c) => c.name)).toEqual(['Crew A', 'Crew B'])
+  })
+
+  it('sorts by next visit with nothing booked last in both directions', () => {
+    const book = [row({ id: 'none' }), row({ id: 'late' }), row({ id: 'soon' })]
+    const nextVisits = [visit('late', '2027-01-04', null), visit('soon', TODAY, null)]
+    const sorted = (dir: string) =>
+      ids(assemble({ book, nextVisits, filters: parsePropertyListFilters({ sort: 'next', dir }) }))
+    expect(sorted('asc')).toEqual(['soon', 'late', 'none'])
+    expect(sorted('desc')).toEqual(['late', 'soon', 'none'])
+  })
+})
+
+describe('address order', () => {
+  it('goes by town, then street name, then house number as a number', () => {
+    const list = assemble({
+      book: [
+        row({ id: 'commons-480', addressLine1: '480 Ridgeline Commons Dr' }),
+        row({ id: 'commons-1000', addressLine1: '1000 Ridgeline Commons Dr' }),
+        row({ id: 'birch', addressLine1: '2207 Birch Hollow Way' }),
+        row({ id: 'fern', addressLine1: '880 Market Sq', city: 'Fernhollow' }),
       ],
-      counts: ZERO_COUNTS,
-      filters: { ...DEFAULT_FILTERS, sort: 'crew' },
     })
-    expect(list.rows.map((r) => r.id)).toEqual(['first', 'second'])
+    expect(ids(list)).toEqual(['fern', 'birch', 'commons-480', 'commons-1000'])
+    expect(groupByCity(list.rows).map((g) => [g.city, g.rows.length])).toEqual([
+      ['Fernhollow', 1],
+      ['Larkhaven', 3],
+    ])
   })
 })
-
-// ---------------------------------------------------------------------------
-
-describe('the two status axes stay separate', () => {
-  it('keeps a suspended account on the list rather than hiding it', () => {
-    // Slice 2's point: the office needs to SEE which accounts must not be worked. Hiding them
-    // by default would defeat the reason the filter exists.
-    const list = assemblePropertyList({
-      rows: [row({ customerStatus: 'suspended' })],
-      crewRows: [],
-      counts: { total: 1, active: 0, suspended: 1, inactive: 0, bookTotal: 1 },
-      filters: DEFAULT_FILTERS,
-    })
-    expect(list.rows[0]?.customerStatus).toBe('suspended')
-  })
-
-  it('carries an account status and a service flag as two independent fields', () => {
-    // One customer can be active while one of their six properties is not serviced any more.
-    // A single merged "status" control gets exactly this row wrong.
-    const list = assemblePropertyList({
-      rows: [row({ customerStatus: 'active', isActive: false })],
-      crewRows: [],
-      counts: ZERO_COUNTS,
-      filters: DEFAULT_FILTERS,
-    })
-    expect(list.rows[0]?.customerStatus).toBe('active')
-    expect(list.rows[0]?.isActive).toBe(false)
-  })
-})
-
-// ---------------------------------------------------------------------------
-
-describe('no money on the list row', () => {
-  it('ships no money-shaped field in the payload', () => {
-    // A Server Component that renders a subset still serializes the whole object into the RSC
-    // payload (docs/security-baseline.md § 1), so the SELECT is the boundary. Revenue on a list
-    // row is also meaningless without a period, which is a Slice 6 decision.
-    const list = assemblePropertyList({
-      rows: [row()],
-      crewRows: [],
-      counts: ZERO_COUNTS,
-      filters: DEFAULT_FILTERS,
-    })
-    const keys = Object.keys(list.rows[0] ?? {})
-    expect(keys.filter((k) => /micros|cents|revenue|cost|price|margin/i.test(k))).toEqual([])
-  })
-})
-
-// ---------------------------------------------------------------------------
 
 describe('getPropertyList', () => {
-  it('returns an empty list for a role without property:read:list', async () => {
-    // Crew is forbidden this permission by a module-load invariant (roles.ts). The failure
-    // direction is an empty list, never the whole book — and no statement is issued at all.
-    const list = await getPropertyList(CREW, DEFAULT_FILTERS)
+  it('returns nothing, and asks the database nothing, without property:read:list', async () => {
+    const list = await getPropertyList({ role: 'crew' }, DEFAULTS)
     expect(list.rows).toEqual([])
-    expect(list.counts).toEqual(ZERO_COUNTS)
+    expect(list.counts.bookTotal).toBe(0)
     expect(calls).toEqual([])
   })
 
-  it('rolls the per-status counts up into a total', async () => {
-    results.push(
-      [row({ id: 'a' }), row({ id: 'b', customerStatus: 'suspended' })],
-      [
-        { status: 'active', isActive: true, rowCount: '1' },
-        { status: 'suspended', isActive: true, rowCount: '2' },
-      ],
-      [{ propertyId: 'a', assignedCrew: 'Crew A' }],
-    )
-    const list = await getPropertyList(OFFICE, DEFAULT_FILTERS)
-    // count(*) arrives from the driver as a string; a silent NaN here would blank every chip.
-    expect(list.counts).toEqual({
-      total: 3,
-      active: 1,
-      suspended: 2,
-      inactive: 0,
-      bookTotal: 3,
-    })
-    expect(list.rows[0]?.crew?.name).toBe('Crew A')
-    expect(list.rows[1]?.crew).toBeNull()
+  it('asks for no visits when the book is empty', async () => {
+    results.push([])
+    await getPropertyList({ role: 'office' }, DEFAULTS)
+    expect(calls).toEqual(['select'])
   })
 
-  it('counts the chips within the service scope but the book across both axes', async () => {
-    // The default scope is serviced properties only, so the archived row must not inflate the
-    // chips — but it IS part of the book, and bookTotal is what tells "no properties yet" from
-    // "your filters matched nothing". Conflating the two shows the wrong empty state.
-    results.push(
-      [row()],
-      [
-        { status: 'active', isActive: true, rowCount: '4' },
-        { status: 'active', isActive: false, rowCount: '7' },
-      ],
-      [],
-    )
-    const list = await getPropertyList(OFFICE, DEFAULT_FILTERS)
-    expect(list.counts.active).toBe(4)
-    expect(list.counts.total).toBe(4)
-    expect(list.counts.bookTotal).toBe(11)
-  })
-
-  it('recounts the chips for the archived scope', async () => {
-    results.push(
-      [row({ isActive: false })],
-      [
-        { status: 'active', isActive: true, rowCount: '4' },
-        { status: 'active', isActive: false, rowCount: '7' },
-      ],
-      [],
-    )
-    const list = await getPropertyList(OFFICE, parsePropertyListFilters({ service: 'inactive' }))
-    expect(list.counts.active).toBe(7)
-    expect(list.counts.bookTotal).toBe(11)
-  })
-
-  it('counts both scopes when the service filter is off', async () => {
-    results.push(
-      [row()],
-      [
-        { status: 'active', isActive: true, rowCount: '4' },
-        { status: 'suspended', isActive: false, rowCount: '7' },
-      ],
-      [],
-    )
-    const list = await getPropertyList(OFFICE, parsePropertyListFilters({ service: 'all' }))
-    expect(list.counts).toEqual({
-      total: 11,
-      active: 4,
-      suspended: 7,
-      inactive: 0,
-      bookTotal: 11,
-    })
-  })
-
-  it('reports an empty book as bookTotal 0, distinct from a filter that matched nothing', async () => {
-    results.push([], [])
-    const emptyBook = await getPropertyList(OFFICE, DEFAULT_FILTERS)
-    expect(emptyBook.counts.bookTotal).toBe(0)
-
-    results.push([], [{ status: 'active', isActive: true, rowCount: '9' }])
-    const noMatches = await getPropertyList(
-      OFFICE,
-      parsePropertyListFilters({ account: 'suspended' }),
-    )
-    expect(noMatches.rows).toEqual([])
-    // Same zero rows, different situation — and the screen shows a different empty state.
-    expect(noMatches.counts.bookTotal).toBe(9)
-  })
-
-  it('groups the count statement rather than counting in memory', async () => {
-    results.push([row()], [{ status: 'active', isActive: true, rowCount: '1' }], [])
-    await getPropertyList(OFFICE, DEFAULT_FILTERS)
-    expect(calls.map((c) => `${c.kind}${c.grouped ? ':grouped' : ''}`)).toEqual([
-      'select',
-      'select:grouped',
-      'distinctOn',
-    ])
-  })
-
-  it('issues no crew statement when no property matched', async () => {
-    // `inArray` on an empty list generates `in ()`, which is a Postgres syntax error. An empty
-    // page is legitimate — every property archived, or a crew filter with no hits — so it must
-    // not be a 500.
-    results.push([], [])
-    const list = await getPropertyList(OFFICE, DEFAULT_FILTERS)
-    expect(list.rows).toEqual([])
-    expect(calls.filter((c) => c.kind === 'distinctOn')).toEqual([])
-  })
-
-  it('echoes the filters it applied back to the caller', async () => {
-    results.push([], [])
-    const filters = parsePropertyListFilters({ account: 'suspended', sort: 'customer' })
-    const list = await getPropertyList(OFFICE, filters)
-    // The screen builds its filter links from this rather than re-reading the URL, so a
-    // rejected param cannot leave the controls disagreeing with the rows.
-    expect(list.filters).toEqual(filters)
+  it('ships no money-shaped field in the payload', async () => {
+    // The whole row is serialized into the RSC payload whether or not it is drawn.
+    results.push([row()], [], [])
+    const list = await getPropertyList({ role: 'office' }, DEFAULTS, TODAY)
+    const keys = Object.keys(list.rows[0] ?? {})
+    expect(keys.length).toBeGreaterThan(0)
+    expect(keys.filter((k) => /micros|cents|revenue|cost|price|margin/i.test(k))).toEqual([])
   })
 })

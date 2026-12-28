@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { addDays } from './calendar'
-import { IS_SNOW_SEASON, TODAY, visitRows } from './data'
+import { IS_SNOW_SEASON, propertyRows, TODAY, visitRows } from './data'
 import { seedId } from './ids'
 import { assignmentRows, equipmentDailyLogRows, RIGHT_SIZING_SWAP_DATE } from './equipment'
 import { MIN_SAMPLE_FOR_RATE } from '@/components/office/job-costing-view-model'
@@ -308,5 +308,15 @@ describe('the right-sizing experiment has enough mows on both machines', () => {
     const after = crewAMows.filter((v) => v.scheduledDate > RIGHT_SIZING_SWAP_DATE)
     expect(before.length).toBeGreaterThanOrEqual(MIN_SAMPLE_FOR_RATE)
     expect(after.length).toBeGreaterThanOrEqual(MIN_SAMPLE_FOR_RATE)
+  })
+})
+
+// TURF-086. The held property was archived too, so a stop on today's board was missing from the list.
+describe('today’s stops are at properties still in service', () => {
+  it('has no stop today at an archived property', () => {
+    const archived = new Set(propertyRows.filter((p) => p.isActive === false).map((p) => p.id))
+    const today = visitRows.filter((v) => v.scheduledDate === TODAY)
+    expect(today.length).toBeGreaterThan(0)
+    expect(today.filter((v) => archived.has(v.propertyId))).toEqual([])
   })
 })

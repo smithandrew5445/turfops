@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, asc, desc, eq, inArray, isNull, ne, count, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 
 import { db } from '@/db/client'
@@ -9,6 +9,7 @@ import { customers } from '@/db/schema/customers'
 import { properties } from '@/db/schema/properties'
 import { visits } from '@/db/schema/visits'
 import { can } from '@/lib/auth'
+import { businessLocalDate, formatDate, formatWeekday, parseCalendarDate } from '@/lib/datetime'
 import {
   CREW_TONES,
   type CrewTone,
@@ -17,14 +18,15 @@ import {
   type PropertyListCrew,
   type PropertyListFilters,
   type PropertyListRow,
+  type PropertyView,
 } from '@/components/office/property-list-view-model'
 
 import type { Viewer } from './viewer'
 
 // THE MASTER ADDRESS LIST — the office's book of business (Slice 2, docs/roadmap.md).
 //
-// One row per property: where it is, whose account it belongs to, what state that account is
-// in, and which crew has it. It is also the only way into the property record without knowing
+// One row per property: where it is, whose account it belongs to, whether that account is on hold,
+// and when a crew is next there. It is also the only way into the property record without knowing
 // a UUID, which is why it exists before anything prettier.
 //
 // GATED ON `property:read:list`, which office holds and crew does not
@@ -43,34 +45,10 @@ import type { Viewer } from './viewer'
 // Filters — a search param is hostile input
 // ---------------------------------------------------------------------------
 
-// TWO STATUS AXES, NAMED SEPARATELY, BECAUSE THEY ARE TWO QUESTIONS.
-//
-// The roadmap says "filterable by status" and there are two candidates: `customers.status`
-// (active | suspended | inactive) and `properties.is_active`. They are not the same question
-// and collapsing them into one control would answer neither:
-//
-//   `account`  — customer status. THE PRIMARY FILTER, and what "status" means in this slice:
-//                Slice 2's headline item is suspended-for-non-payment, and the office question
-//                the list has to answer is "which accounts must we not work?" A suspended
-//                account's properties are still real, still routed, still on the list — they
-//                are flagged, not hidden. Default `all`, because hiding suspended rows by
-//                default would defeat the reason the filter exists.
-//
-//   `service`  — properties.is_active. NOT a status but a SCOPE: an inactive property is a
-//                place we no longer service (sold, cancelled, seasonal-only shut off). It
-//                belongs in the archive, not in the working list, so this defaults to `active`.
-//                A cancelled customer keeps their account row for invoice history, so
-//                filtering on the account alone would leave dead addresses in the route book.
-//
-// One customer can be `active` while one of their six properties is `is_active = false`. That
-// row is exactly the case a single merged control would get wrong.
-// The enums restate the view model's unions rather than deriving from them, because a Zod enum
-// needs a runtime array and the contract is types only. That duplication is checked, not
-// trusted: `parsePropertyListFilters` returns `PropertyListFilters`, so adding a member here
-// without adding it there — or vice versa — fails to compile at that return.
-const accountFilter = z.enum(['all', 'active', 'suspended', 'inactive'])
-const serviceFilter = z.enum(['active', 'inactive', 'all'])
-const listSort = z.enum(['address', 'customer', 'crew'])
+// Each enum restates a view-model union, because Zod needs a runtime array and the contract is types
+// only. The duplication is checked: `parsePropertyListFilters` fails to compile if they drift.
+const propertyView = z.enum(['serviced', 'hold', 'former'])
+const listSort = z.enum(['address', 'customer', 'next'])
 const sortDirection = z.enum(['asc', 'desc'])
 
 export type {
@@ -85,7 +63,7 @@ export type {
 /**
  * A URL search param, narrowed to one string.
  *
- * `?account=a&account=b` yields an array, and `?account` yields ''. Both are trivially
+ * `?view=a&view=b` yields an array, and `?view` yields ''. Both are trivially
  * craftable and neither is a value, so both become `undefined` and take the default.
  */
 function firstParam(value: unknown): string | undefined {
@@ -98,25 +76,27 @@ function firstParam(value: unknown): string | undefined {
 /**
  * PARSE, DON'T TRUST. Every field falls back to its default rather than throwing, because a
  * hand-typed or stale URL is an ordinary event and a 500 on `?sort=nope` is a worse answer
- * than the default sort. The parsed values are the only thing that reaches the query — nothing
- * from the URL is interpolated into SQL, and `crew` is a bound equality parameter.
+ * than the default sort. Nothing from the URL reaches SQL at all: the search, the view and the crew are applied in memory.
  *
- * `crew` is capped rather than checked against the known crews: it is free text on the visit
- * row until the crew table lands, so the only honest validation is "a plausible label". An
- * unknown crew yields an empty list, which is the correct answer to "show me Crew Z's
- * properties" when no visit names Crew Z.
+ * A search clears the view and the crew. Someone typing an address wants to know whether we have it,
+ * and "no match" because it sits under another tab is the wrong answer (TURF-086).
  */
 export function parsePropertyListFilters(
   searchParams: Record<string, unknown> = {},
 ): PropertyListFilters {
-  const crewRaw = firstParam(searchParams.crew)
+  const q = capped(firstParam(searchParams.q))
   return {
-    account: accountFilter.catch('all').parse(firstParam(searchParams.account) ?? 'all'),
-    service: serviceFilter.catch('active').parse(firstParam(searchParams.service) ?? 'active'),
-    crew: crewRaw !== undefined && crewRaw.length <= 80 ? crewRaw : null,
-    sort: listSort.catch('address').parse(firstParam(searchParams.sort) ?? 'address'),
-    dir: sortDirection.catch('asc').parse(firstParam(searchParams.dir) ?? 'asc'),
+    q,
+    view: q === null ? propertyView.catch('serviced').parse(firstParam(searchParams.view)) : 'serviced',
+    crew: q === null ? capped(firstParam(searchParams.crew)) : null,
+    sort: listSort.catch('address').parse(firstParam(searchParams.sort)),
+    dir: sortDirection.catch('asc').parse(firstParam(searchParams.dir)),
   }
+}
+
+/** Free text from the URL, or null when absent or absurdly long. */
+function capped(value: string | undefined): string | null {
+  return value !== undefined && value.length <= 80 ? value : null
 }
 
 // ---------------------------------------------------------------------------
@@ -194,234 +174,186 @@ const LIST_COLUMNS = {
   customerStatus: customers.status,
 } as const
 
-/** A property row as it leaves SQL, before the crew from the second statement is attached. */
-export type PropertyListDbRow = Omit<PropertyListRow, 'crew'>
+/** A property row as it leaves SQL, before its visits are attached. */
+export type PropertyListDbRow = Omit<
+  PropertyListRow,
+  'crew' | 'nextVisitLabel' | 'nextVisitDate' | 'lastVisitLabel'
+>
 
-/** The winning visit per property, from the DISTINCT ON below. */
-export type PropertyCrewDbRow = {
+/** One property's next booked or last completed visit. The crew is null when none is assigned. */
+export type PropertyVisitDbRow = {
   propertyId: string
-  assignedCrew: string
+  scheduledDate: string
+  crewName: string | null
 }
 
 // ---------------------------------------------------------------------------
-// Assembly — pure, so every derivation is testable without a connection
+// Assembly: pure, so every derivation is testable without a connection
 // ---------------------------------------------------------------------------
 
+const IN_VIEW: Record<PropertyView, (row: PropertyListDbRow) => boolean> = {
+  serviced: (row) => row.isActive && row.customerStatus !== 'inactive',
+  hold: (row) => row.customerStatus === 'suspended',
+  former: (row) => !row.isActive || row.customerStatus === 'inactive',
+}
+
+/** Every word must appear somewhere, in any order, so "market dental" finds the dentist on Market Sq. */
+function matchesSearch(row: PropertyListDbRow, q: string): boolean {
+  const haystack = [row.addressLine1, row.addressLine2, row.label, row.city, row.postalCode, row.customerName]
+    .join(' ')
+    .toLowerCase()
+  return q.toLowerCase().split(/\s+/).every((word) => haystack.includes(word))
+}
+
+/** "1418 Kestrel Ridge Ln" as street then number: people look for a street, not for a house number. */
+function streetKey(addressLine1: string): { street: string; number: number } {
+  const match = /^(\d+)\S*\s+(.*)$/.exec(addressLine1)
+  return match === null
+    ? { street: addressLine1, number: 0 }
+    : { street: match[2] ?? '', number: Number(match[1]) }
+}
+
+function compareAddress(a: PropertyListRow, b: PropertyListRow): number {
+  const [left, right] = [streetKey(a.addressLine1), streetKey(b.addressLine1)]
+  return (
+    a.city.localeCompare(b.city) ||
+    left.street.localeCompare(right.street) ||
+    left.number - right.number ||
+    // Two units can share an address line, so the id keeps them from swapping between page loads.
+    a.id.localeCompare(b.id)
+  )
+}
+
+function compareRows(filters: PropertyListFilters) {
+  const direction = filters.dir === 'desc' ? -1 : 1
+  return (a: PropertyListRow, b: PropertyListRow): number => {
+    if (filters.sort === 'customer') {
+      return a.customerName.localeCompare(b.customerName) * direction || compareAddress(a, b)
+    }
+    if (filters.sort === 'next') {
+      // Nothing booked sorts LAST in both directions: it is the absence of a date, not a late one.
+      if (a.nextVisitDate === null || b.nextVisitDate === null) {
+        return Number(a.nextVisitDate === null) - Number(b.nextVisitDate === null) || compareAddress(a, b)
+      }
+      return a.nextVisitDate.localeCompare(b.nextVisitDate) * direction || compareAddress(a, b)
+    }
+    return compareAddress(a, b) * direction
+  }
+}
+
+function nextVisitLabel(date: string, today: string): string {
+  if (date === today) return 'Today'
+  const day = parseCalendarDate(date)
+  // The year only when it differs, or "Monday, Mar 2" in December could mean either one.
+  return date.slice(0, 4) === today.slice(0, 4) ? formatWeekday(day) : formatDate(day)
+}
+
+function lastVisitLabel(date: string, today: string): string {
+  return date === today ? 'Done today' : `Last there ${formatDate(parseCalendarDate(date))}`
+}
+
 /**
- * Join the crew rows onto the property rows, then apply the crew filter and the crew sort.
- *
- * Kept separate from the SQL for two reasons. It is where the derivations live (tone, the
- * unassigned case, the sort's null handling), and those are exactly what a unit test needs to
- * reach without a database. And the crew sort CANNOT be a SQL sort: the crew arrives from a
- * second statement, so ordering by it in the first would order by a column that is not there.
- * At ~150 properties an in-memory sort is free; if this list ever needed pagination, the crew
- * would have to become a lateral join first — which is the signal that the scale changed.
+ * Attach visits, then search or filter, then sort. In memory on purpose: the book is a few hundred
+ * rows at most (CLAUDE.md), and one pass keeps the tab counts and the rows from ever disagreeing.
+ * If the list ever needs pages, the search and the sorts have to move into SQL first.
  */
 export function assemblePropertyList(input: {
-  rows: readonly PropertyListDbRow[]
-  crewRows: readonly PropertyCrewDbRow[]
-  counts: PropertyListCounts
+  book: readonly PropertyListDbRow[]
+  nextVisits: readonly PropertyVisitDbRow[]
+  lastVisits: readonly PropertyVisitDbRow[]
   filters: PropertyListFilters
+  today: string
 }): PropertyList {
-  const { rows, crewRows, counts, filters } = input
+  const { book, filters, today } = input
+  const next = new Map(input.nextVisits.map((visit) => [visit.propertyId, visit]))
+  const last = new Map(input.lastVisits.map((visit) => [visit.propertyId, visit]))
 
-  const crewByProperty = new Map<string, PropertyListCrew>()
-  for (const crewRow of crewRows) {
-    const name = crewRow.assignedCrew.trim()
-    if (name === '') continue
-    crewByProperty.set(crewRow.propertyId, { name, tone: crewToneFor(name) })
-  }
-
-  const withCrew: PropertyListRow[] = rows.map((row) => ({
-    ...row,
-    crew: crewByProperty.get(row.id) ?? null,
-  }))
-
-  // The chips, from the pre-crew-filter set. Deduplicated on the NORMALIZED name so "Crew A"
-  // and "crew a" are one chip, and presented with the first spelling seen.
-  const crewChips = new Map<string, PropertyListCrew>()
-  for (const row of withCrew) {
-    if (row.crew === null) continue
-    const key = row.crew.name.trim().toLowerCase()
-    if (!crewChips.has(key)) crewChips.set(key, row.crew)
-  }
-  const crews = [...crewChips.values()].sort((a, b) => a.name.localeCompare(b.name))
-
-  const filtered =
-    filters.crew === null
-      ? withCrew
-      : withCrew.filter(
-          (row) => row.crew !== null && row.crew.name.toLowerCase() === filters.crew?.toLowerCase(),
-        )
-
-  if (filters.sort !== 'crew') {
-    return { rows: filtered, counts, crews, filters }
-  }
-
-  // Unassigned properties sort LAST in both directions. "No crew yet" is the absence of a
-  // crew, not a crew whose name sorts before "Crew A", and a descending sort that opened with
-  // a block of blanks would bury the thing the sort was for.
-  const direction = filters.dir === 'desc' ? -1 : 1
-  const sorted = [...filtered].sort((a, b) => {
-    if (a.crew === null && b.crew === null) return 0
-    if (a.crew === null) return 1
-    if (b.crew === null) return -1
-    const byCrew = a.crew.name.localeCompare(b.crew.name) * direction
-    // The SQL already ordered by city then address, and Array.prototype.sort is stable, so an
-    // equal comparison here preserves that — the secondary ordering does not need repeating.
-    return byCrew
+  const rows: PropertyListRow[] = book.map((row) => {
+    const nextVisit = next.get(row.id)
+    const lastVisit = last.get(row.id)
+    // The booked visit decides even when nobody is on it: last month's crew is not who is coming.
+    const crewName = (nextVisit ?? lastVisit)?.crewName ?? null
+    return {
+      ...row,
+      nextVisitDate: nextVisit?.scheduledDate ?? null,
+      nextVisitLabel: nextVisit === undefined ? null : nextVisitLabel(nextVisit.scheduledDate, today),
+      lastVisitLabel: lastVisit === undefined ? null : lastVisitLabel(lastVisit.scheduledDate, today),
+      crew: crewName === null ? null : { name: crewName, tone: crewToneFor(crewName) },
+    }
   })
 
-  return { rows: sorted, counts, crews, filters }
+  const { q } = filters
+  const inScope = rows.filter(q === null ? IN_VIEW[filters.view] : (row) => matchesSearch(row, q))
+
+  const crewsByName = new Map<string, PropertyListCrew>()
+  for (const { crew } of inScope) if (crew !== null) crewsByName.set(crew.name.toLowerCase(), crew)
+
+  const wantedCrew = filters.crew?.toLowerCase() ?? null
+  return {
+    rows: inScope
+      .filter((row) => wantedCrew === null || row.crew?.name.toLowerCase() === wantedCrew)
+      .sort(compareRows(filters)),
+    counts: {
+      serviced: book.filter(IN_VIEW.serviced).length,
+      hold: book.filter(IN_VIEW.hold).length,
+      former: book.filter(IN_VIEW.former).length,
+      bookTotal: book.length,
+    },
+    crews: [...crewsByName.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    filters,
+  }
 }
 
 // ---------------------------------------------------------------------------
 // The query
 // ---------------------------------------------------------------------------
 
-function accountCondition(account: PropertyListFilters['account']): SQL | undefined {
-  return account === 'all' ? undefined : eq(customers.status, account)
-}
-
-function serviceCondition(service: PropertyListFilters['service']): SQL | undefined {
-  if (service === 'all') return undefined
-  return eq(properties.isActive, service === 'active')
-}
-
 /**
- * The master address list.
- *
- * Returns an empty list — not a throw, and never the whole book — for a viewer without
+ * The master address list. Returns an empty list, never the whole book, for a viewer without
  * `property:read:list`.
  */
 export async function getPropertyList(
   viewer: Viewer,
   filters: PropertyListFilters,
+  today: string = businessLocalDate(),
 ): Promise<PropertyList> {
-  const empty: PropertyList = {
-    rows: [],
-    counts: { total: 0, active: 0, suspended: 0, inactive: 0, bookTotal: 0 },
-    crews: [],
-    filters,
-  }
-  if (!can(viewer.role, 'property:read:list')) return empty
+  const nothing = { book: [], nextVisits: [], lastVisits: [], filters, today }
+  if (!can(viewer.role, 'property:read:list')) return assemblePropertyList(nothing)
 
-  // Soft-deleted rows are excluded on BOTH sides of the join, as everywhere else: a
-  // soft-deleted customer's properties are not part of the book of business, and a live
-  // property hanging off one is a data-repair job, not a row to route.
-  const baseConditions = [isNull(properties.deletedAt), isNull(customers.deletedAt)]
-
-  const rowConditions = [
-    ...baseConditions,
-    serviceCondition(filters.service),
-    accountCondition(filters.account),
-  ]
-
-  // INDEX: leads on properties_address_idx (deleted_at, city, address_line1), which bedrock
-  // added for exactly this query. The default sort is satisfied by the index; `is_active` and
-  // the customer-status join are filters applied on top. See the report note on
-  // properties_list_idx — a composite leading with (deleted_at, is_active) would let the
-  // default view be a pure index scan, but properties is bedrock's table, not mine.
-  const rows = await db
+  // Soft-deleted rows are excluded on both sides of the join: a live property under a deleted
+  // customer is a data-repair job, not a row to route.
+  const book = await db
     .select(LIST_COLUMNS)
     .from(properties)
     .innerJoin(customers, eq(properties.customerId, customers.id))
-    .where(and(...rowConditions))
-    .orderBy(...listOrderBy(filters))
+    .where(and(isNull(properties.deletedAt), isNull(customers.deletedAt)))
 
-  // ONE grouped statement for every count the screen needs, cut by BOTH axes.
-  //
-  // Grouped by (status, is_active) over the UNFILTERED book rather than the current scope,
-  // because the page has to tell two situations apart that a scope-limited count cannot:
-  // "there are no properties yet" wants the action that fills the list, and "your filters
-  // matched nothing" wants a way back out. A count of the filtered set is 0 for both.
-  const countRows = await db
-    .select({
-      status: customers.status,
-      isActive: properties.isActive,
-      rowCount: count(properties.id),
-    })
-    .from(properties)
-    .innerJoin(customers, eq(properties.customerId, customers.id))
-    .where(and(...baseConditions))
-    .groupBy(customers.status, properties.isActive)
+  // `inArray` on an empty list generates `in ()`, which Postgres rejects.
+  if (book.length === 0) return assemblePropertyList(nothing)
 
-  const counts: PropertyListCounts = {
-    total: 0,
-    active: 0,
-    suspended: 0,
-    inactive: 0,
-    bookTotal: 0,
-  }
-  for (const row of countRows) {
-    // count(*) arrives from the driver as a string; a property count fits in an int many
-    // times over.
-    const n = Number(row.rowCount)
-    counts.bookTotal += n
-    // The per-status chips describe the CURRENT service scope, so clicking "Archived" recounts
-    // them — but they are deliberately not narrowed by the account filter, or clicking
-    // "Suspended" would zero the other three chips and strand the operator.
-    if (filters.service === 'all' || row.isActive === (filters.service === 'active')) {
-      counts[row.status] += n
-      counts.total += n
-    }
-  }
-
-  return assemblePropertyList({
-    rows,
-    crewRows: await getCrewByProperty(rows.map((row) => row.id)),
-    counts,
-    filters,
-  })
-}
-
-function listOrderBy(filters: PropertyListFilters) {
-  const dir = filters.dir === 'desc' ? desc : asc
-
-  // `crew` is sorted in memory (see assemblePropertyList), so it falls through to the address
-  // ordering here — which then survives as the stable secondary ordering.
-  if (filters.sort === 'customer') {
-    return [dir(customers.name), asc(properties.city), asc(properties.addressLine1), asc(properties.id)]
-  }
-  return [
-    dir(properties.city),
-    dir(properties.addressLine1),
-    // Two properties can share an address line (unit A and unit B of a duplex, distinguished
-    // only by `label`), so the id is the final tiebreak. Without it the two swap places
-    // between page loads and the operator loses their place in a 150-row table.
-    asc(properties.id),
-  ]
+  const ids = book.map((row) => row.id)
+  const [nextVisits, lastVisits] = await Promise.all([
+    getVisitPerProperty(ids, { kind: 'next', today }),
+    getVisitPerProperty(ids, { kind: 'last' }),
+  ])
+  return assemblePropertyList({ book, nextVisits, lastVisits, filters, today })
 }
 
 /**
- * The crew currently holding each property: the crew on its latest-dated non-canceled visit.
+ * One visit per property: the earliest still to do from today on, or the latest completed.
  *
- * DISTINCT ON, not a group-by with a max: we need the assigned_crew FROM the winning row, and
- * a `max(scheduled_date)` group-by cannot carry a non-aggregated column along with it. The
- * ordering is the definition — latest scheduled_date wins, so a property with work booked for
- * next Tuesday shows next Tuesday's crew rather than last week's, which is what the office
- * means by "who has this address".
- *
- * Leads on visits_property_date_idx (property_id, deleted_at, scheduled_date desc) — the index
- * bedrock added for the property activity feed serves this unchanged, DISTINCT ON included.
+ * DISTINCT ON rather than min/max with a group-by, because the crew has to come from the winning row.
+ * The crew join is LEFT: an unassigned visit must still win, not promote an older assigned one.
  */
-async function getCrewByProperty(
+async function getVisitPerProperty(
   propertyIds: readonly string[],
-): Promise<readonly PropertyCrewDbRow[]> {
-  // `inArray` with an empty list generates `in ()`, which is a syntax error in Postgres. An
-  // empty page is a legitimate state (every property archived, or a crew filter with no hits),
-  // so it must not be a 500.
-  if (propertyIds.length === 0) return []
-
-  // The crew NAME comes off the joined `crews` row, not off `visits.assigned_crew` (TURF-031).
-  // A LEFT join, deliberately: a visit with no crew booked must still win the DISTINCT ON and
-  // resolve to "Unassigned", exactly as before. An inner join would silently promote an OLDER
-  // assigned visit into the winning slot — which is the behaviour the `where assigned_crew is not
-  // null` note below already rejected once, reintroduced through the join instead of the filter.
+  which: { kind: 'next'; today: string } | { kind: 'last' },
+): Promise<readonly PropertyVisitDbRow[]> {
   return db
     .selectDistinctOn([visits.propertyId], {
       propertyId: visits.propertyId,
-      assignedCrew: crews.name,
+      scheduledDate: visits.scheduledDate,
+      crewName: crews.name,
     })
     .from(visits)
     .leftJoin(crews, eq(visits.crewId, crews.id))
@@ -429,23 +361,18 @@ async function getCrewByProperty(
       and(
         inArray(visits.propertyId, [...propertyIds]),
         isNull(visits.deletedAt),
-        // A canceled visit assigns nobody. Colouring a property by the crew who was booked for
-        // work that never happened is worse than showing it unassigned.
-        ne(visits.status, 'canceled'),
+        which.kind === 'next'
+          ? and(
+              inArray(visits.status, ['scheduled', 'in_progress']),
+              gte(visits.scheduledDate, which.today),
+            )
+          : eq(visits.status, 'complete'),
       ),
     )
-    // DISTINCT ON requires the distinct expression to lead the ORDER BY. `id` last so a
-    // property with two visits on one date (a `duplicate` cancel reason makes that legal)
-    // resolves the same way every time instead of shuffling.
-    .orderBy(asc(visits.propertyId), desc(visits.scheduledDate), asc(visits.id))
-    .then((crewRows) =>
-      // `assigned_crew` is nullable, and a null crew is the same fact as no visit at all —
-      // dropped here so the row falls through to "Unassigned" rather than carrying a crew
-      // named "null". Filtered after the query rather than in the WHERE deliberately: a
-      // property whose latest visit is unassigned should read as unassigned, not inherit the
-      // crew from an older visit that a `where assigned_crew is not null` would promote.
-      crewRows.flatMap((row) =>
-        row.assignedCrew === null ? [] : [{ propertyId: row.propertyId, assignedCrew: row.assignedCrew }],
-      ),
+    .orderBy(
+      asc(visits.propertyId),
+      which.kind === 'next' ? asc(visits.scheduledDate) : desc(visits.scheduledDate),
+      // Two visits on one date are legal; the id makes the same one win every time.
+      asc(visits.id),
     )
 }

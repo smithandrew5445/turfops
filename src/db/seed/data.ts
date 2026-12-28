@@ -426,8 +426,8 @@ const propertySpecs: PropertySpec[] = [
     turfAreaSqft: 9800,
     estimatedServiceMinutes: 50,
     routeSortOrder: 40,
+    // Still in service: a hold is a pause, and he has a stop on today's route (TURF-086).
     crewNotes: 'Account is on hold for non-payment. Do not service — call the office first.',
-    isActive: false,
   },
   {
     key: 'raghunathan-arden',

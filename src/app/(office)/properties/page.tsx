@@ -1,7 +1,9 @@
 import { LockKeyhole, MapPinned } from 'lucide-react'
 import type { Metadata } from 'next'
-import { PropertyListFilters } from '@/components/office/property-list-filters'
-import { PropertyListSummary, PropertyListTable } from '@/components/office/property-list-table'
+import Link from 'next/link'
+import { PropertyListFilters, PropertyListSearch } from '@/components/office/property-list-filters'
+import { PropertyListTable } from '@/components/office/property-list-table'
+import type { PropertyListFilters as PropertyListFiltersType } from '@/components/office/property-list-view-model'
 import { LinkButton } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { brand } from '@/config/brand'
@@ -11,10 +13,8 @@ import { getPropertyList, parsePropertyListFilters } from '@/db/queries/properti
 // THE MASTER ADDRESS LIST (Slice 2) — the office's book of business, and the only way into the
 // property record without knowing a UUID.
 //
-// A Server Component end to end with no client bundle at all: every filter and every sort is a
-// link to this same route with different search params. That makes a filtered view shareable,
-// makes the back button undo a filter, and works with JS off. A <select onChange> would need
-// 'use client' plus a router push to buy nothing.
+// A Server Component end to end: the search is a GET form and every filter and sort is a link to this
+// same route, so a filtered view is shareable, the back button undoes a filter, and it works with JS off.
 //
 // `searchParams` is a PROMISE in Next 16 and must be awaited (node_modules/next/dist/docs/
 // 01-app/03-api-reference/03-file-conventions/page.md) — synchronous access is gone.
@@ -58,78 +58,90 @@ export default async function PropertiesPage({
     )
   }
 
-  // PARSE, DON'T TRUST. A search param is hostile input — hand-typed, bookmarked, or crafted.
-  // Nothing from the URL reaches SQL unvalidated; the crew label is a bound parameter and every
-  // other field is one of a closed set of literals.
-  const filters = parsePropertyListFilters(await searchParams)
-
-  const { rows, counts, crews, filters: applied } = await getPropertyList(
+  // Parsed against closed sets; an unknown value falls back to its default.
+  const { rows, counts, crews, filters } = await getPropertyList(
     { role: auth.data.role },
-    filters,
+    parsePropertyListFilters(await searchParams),
   )
+
+  // An empty book wants the action that fills it, not a search box over nothing.
+  if (counts.bookTotal === 0) {
+    return (
+      <>
+        <h1 className="lettering text-4xl leading-none font-bold text-ink">Properties</h1>
+        <div className="mt-5 rounded-md border border-hairline-strong bg-surface">
+          <EmptyState
+            icon={<MapPinned aria-hidden="true" className="size-8" />}
+            title="No properties yet"
+            description="A property is an address a crew drives to. Add the first one and you can book work there."
+            action={
+              <LinkButton href="/properties/new" variant="accent" size="lg">
+                Add property
+              </LinkButton>
+            }
+          />
+        </div>
+      </>
+    )
+  }
 
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="font-display text-2xl font-bold tracking-tight text-ink">Properties</h1>
-          <p className="mt-1 max-w-prose text-sm text-ink-muted">
-            Every service address, colour-coded by the crew that most recently worked it. A
-            property is the place; the account it bills to is one level up.
-          </p>
-        </div>
+        <h1 className="lettering text-4xl leading-none font-bold text-ink">Properties</h1>
         <LinkButton href="/properties/new" variant="accent" size="lg">
           Add property
         </LinkButton>
       </div>
 
-      {/* The filter bar renders from the filters the QUERY reported, not from the raw URL, so a
-          rejected param can never leave the controls disagreeing with the rows. */}
-      <PropertyListFilters filters={applied} counts={counts} crews={crews} />
+      <div className="mt-4">
+        <PropertyListSearch filters={filters} />
+      </div>
 
-      {rows.length === 0 ? (
-        // TWO EMPTY STATES, because they are two different situations and one message would be
-        // wrong for both: a filter that matched nothing needs a way back out, and a genuinely
-        // empty book needs the action that fills it. `bookTotal` ignores both filters, which is
-        // the only figure that can tell them apart — a filtered count is 0 either way.
-        counts.bookTotal === 0 ? (
-          <div className="mt-4 rounded-md border border-hairline bg-surface">
+      <div className="mt-4">
+        <PropertyListFilters filters={filters} counts={counts} crews={crews} />
+      </div>
+
+      {/* Said out loud because a search quietly leaves the tabs and looks at everything. */}
+      {filters.q === null ? null : (
+        <p className="mt-4 text-base text-ink">
+          <span className="tabular font-semibold">{rows.length}</span> of {counts.bookTotal} properties match{' '}
+          <strong className="font-semibold">“{filters.q}”</strong>
+          <Link href="/properties" className="ml-4 font-medium text-primary underline underline-offset-3">
+            Clear search
+          </Link>
+        </p>
+      )}
+
+      <div className="mt-4">
+        {rows.length === 0 ? (
+          <div className="rounded-md border border-hairline-strong bg-surface">
             <EmptyState
               icon={<MapPinned aria-hidden="true" className="size-8" />}
-              title="No properties yet"
-              description="A property is a service address — the place a crew drives to. Add the first one and it becomes routable, quotable, and billable."
+              title={emptyTitle(filters)}
+              description={
+                filters.q === null
+                  ? 'Choose another tab, or search for an address.'
+                  : 'Check the spelling, or try just the street or the customer’s last name.'
+              }
               action={
-                <LinkButton href="/properties/new" variant="accent" size="lg">
-                  Add the first property
+                <LinkButton href="/properties" variant="outline" size="lg">
+                  Show serviced properties
                 </LinkButton>
               }
             />
           </div>
         ) : (
-          <div className="mt-4 rounded-md border border-hairline bg-surface">
-            <EmptyState
-              icon={<MapPinned aria-hidden="true" className="size-8" />}
-              title="Nothing matches those filters"
-              description="No property in the book of business matches this combination of account standing, service scope, and crew."
-              action={
-                <LinkButton href="/properties" variant="outline" size="lg">
-                  Clear filters
-                </LinkButton>
-              }
-            />
-          </div>
-        )
-      ) : (
-        <>
-          <PropertyListSummary rows={rows} counts={counts} />
-          <PropertyListTable rows={rows} filters={applied} />
-          <p className="mt-3 max-w-prose text-xs text-ink-subtle">
-            Crew colour comes from the crew on each property’s most recent visit — crew is a
-            property of the work, not of the address, so a property helped by a second crew today
-            still belongs to whoever is booked on it.
-          </p>
-        </>
-      )}
+          <PropertyListTable rows={rows} filters={filters} />
+        )}
+      </div>
     </>
   )
+}
+
+function emptyTitle(filters: PropertyListFiltersType): string {
+  if (filters.q !== null) return 'No property matches that search'
+  if (filters.crew !== null) return `Nothing here for ${filters.crew}`
+  if (filters.view === 'hold') return 'No accounts are on hold'
+  return filters.view === 'former' ? 'No former properties' : 'No properties being serviced'
 }

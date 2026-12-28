@@ -1,7 +1,7 @@
 # TURF-086: a property on hold is missing from the default property list
 
 Slice: 1 — Property record + visit tracking
-Status: todo
+Status: review
 Size: S
 
 ## Why
@@ -13,5 +13,5 @@ are none.
 
 ## Acceptance criteria
 
-- [ ] An account on hold can be found from the property list's default view
-- [ ] The seed does not archive a property that has a stop today
+- [x] An account on hold can be found from the property list's default view
+- [x] The seed does not archive a property that has a stop today
