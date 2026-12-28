@@ -1,4 +1,4 @@
-import { type SQL, inArray, notInArray, sql } from 'drizzle-orm'
+import { type SQL, getTableColumns, inArray, isNotNull, notInArray, sql } from 'drizzle-orm'
 import type { PgTable } from 'drizzle-orm/pg-core'
 
 import type { db } from '@/db/client'
@@ -60,7 +60,7 @@ export type ResetReport = {
   readonly restored: readonly { table: string; rows: number }[]
 }
 
-type Writer = Pick<typeof db, 'insert' | 'delete' | 'select'>
+type Writer = Pick<typeof db, 'insert' | 'delete' | 'select' | 'update'>
 
 /**
  * Delete every row a visitor added, then put the seeded rows back the way the seed wrote them.
@@ -187,6 +187,16 @@ export async function resetDemoDatabase(writer: Writer): Promise<ResetReport> {
     restored.push({ table: name, rows: await upsertSeeded(writer, table, rows, preserve) })
   }
 
+  // Crews are not upserted, because their ids are the database's own (above). The one column a visitor
+  // can write on them is "the roster is still right", which must not outlive the roster it was about:
+  // the purge removes every person a visitor added.
+  const unconfirmed = await writer
+    .update(crews)
+    .set({ rosterConfirmedOn: null })
+    .where(isNotNull(crews.rosterConfirmedOn))
+    .returning({ id: crews.id })
+  restored.push({ table: 'crews (roster confirmation)', rows: unconfirmed.length })
+
   return { purged, restored }
 }
 
@@ -288,11 +298,24 @@ function withCrewIds<T extends { crewId?: string | null }>(
 }
 
 /**
- * Upsert on the primary key, updating every column the row objects mention.
+ * The columns a restore writes back over a seeded row: every column except `id`, `created_at` and the
+ * preserved ones.
  *
- * `set` is built from the union of the rows' keys so a column this data does not manage is never
- * clobbered to null — the same rule, and the same reason, as the seed's own helper.
+ * EVERY column, not only the ones the seed mentions, and this is where the reset and the seed must
+ * differ (TURF-087). The seed runs against a database that may be the owner's real one, so it leaves
+ * alone what it does not manage. The reset only ever runs against the demo, where a column the seed
+ * does not mention is a column whose visitor edits would otherwise last forever: a reordered route
+ * (`visits.display_sequence`) stayed reordered through every nightly run.
+ *
+ * `excluded` holds the column's default, or null, when the seed row leaves it out, which is exactly
+ * the state a fresh seed produces.
  */
+export function restoredColumns(table: PgTable, preserve: readonly string[] = []): string[] {
+  const kept = new Set(['id', 'createdAt', ...preserve])
+  return Object.keys(getTableColumns(table)).filter((key) => !kept.has(key))
+}
+
+/** Upsert the seed's rows on the primary key, putting back every column in `restoredColumns`. */
 async function upsertSeeded(
   writer: Writer,
   table: PgTable,
@@ -303,16 +326,12 @@ async function upsertSeeded(
 ): Promise<number> {
   if (rows.length === 0) return 0
 
-  const managed = new Set<string>()
-  for (const row of rows) for (const key of Object.keys(row)) managed.add(key)
-  managed.delete('id')
-  for (const key of preserve) managed.delete(key)
-
-  const columns = table as unknown as Record<string, unknown>
+  const columns = getTableColumns(table)
   const set = Object.fromEntries(
-    [...managed]
-      .filter((key) => key in columns)
-      .map((key) => [key, sql.raw(`excluded."${(columns[key] as { name: string }).name}"`)]),
+    restoredColumns(table, preserve).map((key) => [
+      key,
+      sql.raw(`excluded."${(columns[key] as { name: string }).name}"`),
+    ]),
   )
   if ('updatedAt' in columns) set.updatedAt = sql`now()`
 

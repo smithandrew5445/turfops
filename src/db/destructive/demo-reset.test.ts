@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import { photoRows } from '@/db/seed/data'
 import { photos } from '@/db/schema/photos'
+import { visits } from '@/db/schema/visits'
 
-import { PHOTO_PRESERVED_COLUMNS, seededPhotosOnMovedVisits, strangerRows } from './demo-reset'
+import { PHOTO_PRESERVED_COLUMNS, restoredColumns, seededPhotosOnMovedVisits, strangerRows } from './demo-reset'
 import { PURGE_ALL } from './seeded-ids'
 
 // TURF-044. The nightly reset restores the seed's own rows over whatever a visitor left in them, and
@@ -87,5 +88,18 @@ describe('strangerRows', () => {
   it('leaves the delete unfiltered only for PURGE_ALL', () => {
     expect(strangerRows('photos', photos.id, PURGE_ALL)).toBeUndefined()
     expect(strangerRows('photos', photos.id, ['a-seeded-id'])).toBeDefined()
+  })
+})
+
+// TURF-087. The round trip is in integration/demo-reset.test.ts; this is the rule itself.
+describe('restoredColumns', () => {
+  it('includes a column the seed never writes, which is how a reordered route gets put back', () => {
+    expect(restoredColumns(visits)).toContain('displaySequence')
+  })
+
+  it('leaves out the key, the creation time and whatever the caller preserves', () => {
+    const columns = restoredColumns(photos, PHOTO_PRESERVED_COLUMNS)
+    expect(columns).toContain('caption')
+    for (const kept of ['id', 'createdAt', 'byteSize']) expect(columns).not.toContain(kept)
   })
 })
