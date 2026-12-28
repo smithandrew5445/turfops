@@ -4,7 +4,7 @@ Where to pick up, and what state the app is in. Keep this short. It is a jumping
 not a history: detail belongs in the tickets, and the long traps list lives in
 `docs/session-handoff.md`.
 
-**Last updated:** 2026-12-26
+**Last updated:** 2026-12-28
 
 ---
 
@@ -20,17 +20,23 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 
 ## Where we left off (2026-12-28)
 
-**Everything below is on `main` and deployed. Next: TURF-086 while redesigning the Properties list, then
-Customers, Equipment, Crews and Job costing, then TURF-038.**
+**On the local branch `fix/reset-and-properties-list`, NOT pushed, waiting for the owner's review:**
+
+- **TURF-087:** the nightly reset now puts back every column of a seeded row. It used to keep a visitor's
+  stop order and a few other edits forever.
+- **TURF-086 and TURF-088:** the Properties list has a search, three views (Serviced, On hold, No longer
+  serviced), town headings and the next visit. The held property is now in the default view.
+
+Next: Customers, Equipment, Crews and Job costing in the same style, then TURF-038. Everything below is on
+`main` and deployed.
 
 - **TURF-083 and TURF-084:** the redesign. Board, navigation, property page, crew screen and landing page.
   The owner liked the board ("much better") and asked for the rest with the emphasis on intuitive; the
   last three were approved and pushed to `main` on 2026-12-28. The other office pages have the new colours but their old layouts.
 - **TURF-082 is live** (pushed to `main` 2026-12-26 as `6ba11b2`; a GET without the secret now answers 404,
-  not 405). Still to confirm: after 09:00 UTC on 2026-12-27 the live board has stops dated that day.
+  not 405). Confirmed 2026-12-28: the live board has stops dated that day.
 - **TURF-085:** tapping a stop on the crew's route opens it, with or without signal. A crew cannot
-  start a stop while another is running (owner confirmed 2026-12-28). **TURF-086 (found, not fixed):** a held property is missing
-  from the property list.
+  start a stop while another is running (owner confirmed 2026-12-28). 
 - Checked 2026-12-26: 2030 unit, 141 integration, e2e 212 passed and 1 failed (the known S3 one). If an e2e
   run stalls or times out in odd places, check `pmset -g log`: the laptop sleeps with its lid closed.
 
@@ -68,7 +74,7 @@ builds on this ticket.
 | Seed data | Fully fictional, including seed keys and photo storage paths. `src/db/seed/fictional.test.ts` enforces it |
 | License | All rights reserved (`LICENSE`). `package.json` says `UNLICENSED` |
 | Support email | `support@andrewsmithdev.com`, an ImprovMX alias on the owner's domain. Reroute it in ImprovMX, not in code |
-| Tickets | 86 files, TURF-001 → TURF-086 |
+| Tickets | 88 files, TURF-001 → TURF-088 |
 
 ### Done 2026-12-21 → 22
 
