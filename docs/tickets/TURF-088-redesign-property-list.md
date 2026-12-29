@@ -1,7 +1,7 @@
 # TURF-088: the property list helps you find a property
 
 Slice: 1 — Property record + visit tracking (follows TURF-084)
-Status: review
+Status: done
 Size: M
 
 ## Why
@@ -18,4 +18,4 @@ which is why most people look an address up.
 - [x] Each row says the next visit and its crew, or when we were last there
 - [x] A held property is marked in words and colour in every view
 - [x] Works without JavaScript and passes the WCAG AA scan
-- [ ] Owner has reviewed it
+- [x] Owner has reviewed it

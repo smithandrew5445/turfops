@@ -20,15 +20,15 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 
 ## Where we left off (2026-12-28)
 
-**On the local branch `fix/reset-and-properties-list`, NOT pushed, waiting for the owner's review:**
+**Approved and pushed to `main` 2026-12-29. The owner will collect end-user feedback on the Properties page and polish it later:**
 
 - **TURF-087:** the nightly reset now puts back every column of a seeded row. It used to keep a visitor's
   stop order and a few other edits forever.
 - **TURF-086 and TURF-088:** the Properties list has a search, three views (Serviced, On hold, No longer
   serviced), town headings and the next visit. The held property is now in the default view.
 
-Next: Customers, Equipment, Crews and Job costing in the same style, then TURF-038. Everything below is on
-`main` and deployed.
+Next: Customers, Equipment, Crews and Job costing in the same style, then TURF-038. Everything below is
+also on `main` and deployed.
 
 - **TURF-083 and TURF-084:** the redesign. Board, navigation, property page, crew screen and landing page.
   The owner liked the board ("much better") and asked for the rest with the emphasis on intuitive; the

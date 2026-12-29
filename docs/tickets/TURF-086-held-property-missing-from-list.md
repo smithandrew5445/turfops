@@ -1,7 +1,7 @@
 # TURF-086: a property on hold is missing from the default property list
 
 Slice: 1 — Property record + visit tracking
-Status: review
+Status: done
 Size: S
 
 ## Why
