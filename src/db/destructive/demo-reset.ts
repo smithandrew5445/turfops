@@ -4,6 +4,7 @@ import type { PgTable } from 'drizzle-orm/pg-core'
 import type { db } from '@/db/client'
 import { crews } from '@/db/schema/crews'
 import { customers } from '@/db/schema/customers'
+import { leadEvents, leads } from '@/db/schema/leads'
 import { crewEquipmentAssignments, equipment } from '@/db/schema/equipment'
 import { equipmentDailyLogs } from '@/db/schema/equipment-logs'
 import { infoArticleImages, infoArticles, infoCategories } from '@/db/schema/info'
@@ -14,6 +15,7 @@ import { assistRows, customerRows, photoRows, propertyRows, statusEventRows, vis
 import { assignmentRows, equipmentDailyLogRows, equipmentRows } from '@/db/seed/equipment'
 import { infoArticleRows, infoCategoryRows } from '@/db/seed/info'
 import { infoImageRows } from '@/db/seed/info-image-data'
+import { leadEventRows, leadRows } from '@/db/seed/leads'
 
 import { PURGE_ALL, PURGE_ORDER, type PurgeTarget } from './seeded-ids'
 
@@ -126,6 +128,9 @@ export async function resetDemoDatabase(writer: Writer): Promise<ResetReport> {
   }[] = [
     { name: 'customers', table: customers, rows: customerRows },
     { name: 'properties', table: properties, rows: propertyRows },
+    // After customers: a won lead points at the account it became.
+    { name: 'leads', table: leads, rows: leadRows },
+    { name: 'lead_events', table: leadEvents, rows: leadEventRows },
     { name: 'visits', table: visits, rows: withCrewIds(visitRows, crewIds, (row) => row.assignedCrew) },
     {
       name: 'visit_crew_assists',

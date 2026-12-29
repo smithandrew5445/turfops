@@ -37,7 +37,7 @@ import {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
-const uuidField = (label: string) =>
+export const uuidField = (label: string) =>
   z
     .string({ message: `${label} is required.` })
     .trim()
@@ -45,7 +45,7 @@ const uuidField = (label: string) =>
 
 /** A trimmed, non-empty string. Trimmed BEFORE the length check, because "   " is a blank account
  *  name that `customers_name_not_blank` would reject with an unreadable constraint error. */
-const requiredText = (label: string, max = 200) =>
+export const requiredText = (label: string, max = 200) =>
   z
     .string({ message: `${label} is required.` })
     .trim()
@@ -54,7 +54,7 @@ const requiredText = (label: string, max = 200) =>
 
 /** Optional free text. '' from an untouched input means "not recorded", which is a different fact
  *  from a value of zero length — the column is nullable and stays null. */
-const optionalText = (max = 200) =>
+export const optionalText = (max = 200) =>
   z
     .string()
     .trim()
@@ -80,7 +80,7 @@ const optionalText = (max = 200) =>
  * Lower-cased, because an address that differs only in case is the same inbox, and two spellings of
  * one AP address is how "ap@example.com" ends up on the books twice.
  */
-const optionalEmail = z
+export const optionalEmail = z
   .string()
   .trim()
   .nullish()
@@ -114,7 +114,7 @@ const optionalEmail = z
  * The rule is therefore "enough digits to be a phone number", not a format. An extension, a country
  * code, or "cell:" as a prefix are all things the owner might legitimately type.
  */
-const optionalPhone = z
+export const optionalPhone = z
   .string()
   .trim()
   .nullish()
@@ -146,7 +146,7 @@ const optionalPhone = z
  * BILLING address is nullable because most residential customers are billed at the property we
  * service (the schema says so at the column).
  */
-const optionalState = z
+export const optionalState = z
   .string()
   .trim()
   .nullish()
@@ -165,7 +165,7 @@ const optionalState = z
 
 /** A US ZIP, five digits or ZIP+4, or nothing. Stored as typed including the +4, because the
  *  hyphenated form is what appears on mail. Same rule as the property form. */
-const optionalPostalCode = z
+export const optionalPostalCode = z
   .string()
   .trim()
   .nullish()
@@ -185,7 +185,7 @@ const optionalPostalCode = z
  *
  * `customer_since` answers "April 2021", never 14:05Z — which is why the column is a `date`.
  */
-const optionalCalendarDate = z
+export const optionalCalendarDate = z
   .string()
   .trim()
   .nullish()

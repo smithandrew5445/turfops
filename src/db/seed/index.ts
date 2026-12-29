@@ -6,6 +6,7 @@ import { db } from '@/db/client'
 import { accounts, users } from '@/db/schema/auth'
 import { crews } from '@/db/schema/crews'
 import { customers } from '@/db/schema/customers'
+import { leadEvents, leads } from '@/db/schema/leads'
 import { divisions } from '@/db/schema/divisions'
 import { crewEquipmentAssignments, equipment } from '@/db/schema/equipment'
 import { equipmentDailyLogs } from '@/db/schema/equipment-logs'
@@ -26,6 +27,7 @@ import {
 import { assignmentRows, equipmentDailyLogRows, equipmentRows } from './equipment'
 import { infoArticleRows, infoCategoryRows } from './info'
 import { infoImageRows } from './info-image-data'
+import { leadEventRows, leadRows } from './leads'
 import { staleEquipmentLogIds, staleStatusEventIds, staleVisitIds } from './stale-ids'
 import { describeInfoImageObjectReport, uploadSeededInfoImageObjects } from './info-image-objects'
 import { describePhotoObjectReport, uploadSeededPhotoObjects } from './photo-objects'
@@ -398,6 +400,10 @@ export async function seed(writer: Pick<typeof db, 'insert' | 'delete'>): Promis
     'equipment_daily_logs',
     await upsert(writer, equipmentDailyLogs, equipmentDailyLogRows),
   ])
+
+  // After customers: a won lead points at the account it became.
+  counts.push(['leads', await upsert(writer, leads, leadRows)])
+  counts.push(['lead_events', await upsert(writer, leadEvents, leadEventRows)])
 
   // Slice 3. Categories before articles (FK is `restrict`), images after articles (FK cascades).
   counts.push(['info_categories', await upsert(writer, infoCategories, infoCategoryRows)])

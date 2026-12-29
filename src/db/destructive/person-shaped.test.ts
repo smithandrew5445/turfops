@@ -131,6 +131,10 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // here rather than left implicit.
   'customers.billing_phone': 'customer business contact; purgeable by the nightly reset',
 
+  // LEADS (TURF-089): the customer case one step earlier. They gave the number so we would call it, the
+  // reset purges any row a visitor adds, and real leads belong on the business deployment, never here.
+  'leads.phone': 'prospect contact; purgeable by the nightly reset',
+
   // THE CREW ROSTER (TURF-069). Names and an employment type, which security-baseline.md permits. The
   // seed writes nobody and the reset empties the table, asserted in `seeded-ids.test.ts`.
   //

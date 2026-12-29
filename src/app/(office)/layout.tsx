@@ -58,6 +58,7 @@ const NAV = [
   { href: '/board', label: 'Board' },
   { href: '/properties', label: 'Properties' },
   { href: '/today', label: 'Today' },
+  { href: '/leads', label: 'Leads' },
   { href: '/customers', label: 'Customers' },
   // Assets after the day and the book of business, before the reference material. Also the entry point
   // for the odometer gap report (TURF-060), which is time-sensitive — a mileage reading nobody can

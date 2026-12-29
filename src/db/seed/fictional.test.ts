@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { userRows } from './accounts'
 import { assistRows, customerRows, photoRows, propertyRows, visitRows } from './data'
+import { leadEventRows, leadRows } from './leads'
 
 // THE DEMO DATA POINTS AT NOTHING REAL. This file is the tripwire for a legal requirement, not a style
 // preference: the seed is public on the demo and in the repository, and it carries gate codes, dogs,
@@ -45,7 +46,10 @@ describe('the seed is fictional', () => {
   })
 
   it('uses only phone numbers reserved for fiction', () => {
-    const phones = customerRows.flatMap((c) => (c.billingPhone ? [c.billingPhone] : []))
+    const phones = [
+      ...customerRows.flatMap((c) => (c.billingPhone ? [c.billingPhone] : [])),
+      ...leadRows.flatMap((lead) => (lead.phone ? [lead.phone] : [])),
+    ]
     expect(phones.length).toBeGreaterThan(0)
     for (const phone of phones) expect(phone).toMatch(FICTIONAL_PHONE)
   })
@@ -53,6 +57,7 @@ describe('the seed is fictional', () => {
   it('uses only email domains that cannot deliver to anyone', () => {
     const emails = [
       ...customerRows.flatMap((c) => (c.billingEmail ? [c.billingEmail] : [])),
+      ...leadRows.flatMap((lead) => (lead.email ? [lead.email] : [])),
       ...userRows.map((u) => u.email),
     ]
     expect(emails.length).toBeGreaterThan(0)
@@ -62,7 +67,7 @@ describe('the seed is fictional', () => {
   it('names no real place or business that the seed once used', () => {
     // Visits and photos too: their keys feed the ids, and a photo's storage key is a visible URL path.
     // Until 2026-12-21 the keys and storage paths still said "callahan-rangeline" and the like.
-    const text = JSON.stringify([customerRows, propertyRows, visitRows, photoRows, assistRows], (_key, value: unknown) =>
+    const text = JSON.stringify([customerRows, propertyRows, visitRows, photoRows, assistRows, leadRows, leadEventRows], (_key, value: unknown) =>
       typeof value === 'bigint' ? value.toString() : value)
     expect(text.match(REAL_PLACES)?.[0] ?? null).toBeNull()
   })

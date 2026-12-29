@@ -406,6 +406,24 @@ revenue per hour.
 
 ---
 
+## Slice 7 — Sales
+
+Added 2026-12-29 at the stakeholder's request. One company's own sales; still not multi-tenant.
+
+One record followed end to end: where a lead came from, what was quoted, whether it was won, and what the
+work earned. The last part already exists as job costing, so this slice can answer which advertising
+brings in profitable customers, which a separate CRM cannot. In order:
+
+1. **Leads and CRM** (TURF-089): the call list, history, and turning a lead into a customer.
+2. **Quotes and sales tracking:** sent, won or lost and why, win rate, value of open quotes.
+3. **Lead generation:** a public "request a quote" form. Needs spam protection and consent to be contacted.
+4. **Referrals:** who sent whom, and a credit once the first job is done. Needs somewhere for credit to
+   land, so it follows basic invoicing.
+5. **Advertising:** cost per campaign, then cost per lead, per customer, and profit. Results only: running
+   the ads stays with the ad platforms.
+
+---
+
 ## Route sequencing — shipped 2026-08-28
 
 **The office can reorder today's stops** (TURF-068). `visits.display_sequence`, migration 0010:
