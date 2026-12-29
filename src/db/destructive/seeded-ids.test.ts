@@ -37,6 +37,7 @@ const EMPTIED_BY_RESET: readonly string[] = [
   'message_deliveries',
   'message_templates',
   'email_opt_outs',
+  'quickbooks_connection',
   'crew_person_assignments',
 ]
 

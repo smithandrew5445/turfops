@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { bigint, boolean, check, date, index, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { bigint, boolean, check, date, index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 
 import { customers } from './customers'
 
@@ -18,6 +18,8 @@ export const invoices = pgTable(
       // Money owed must not vanish with a customer record.
       .references(() => customers.id, { onDelete: 'restrict', onUpdate: 'cascade' }),
     number: text('number').notNull(),
+    /** Set when it came from QuickBooks, which then decides what is owed and whether it is paid (TURF-092). */
+    quickbooksId: text('quickbooks_id').unique('invoices_quickbooks_id_unique'),
     amountMicros: bigint('amount_micros', { mode: 'bigint' }).notNull(),
     sentOn: date('sent_on').notNull(),
     dueOn: date('due_on').notNull(),
@@ -27,7 +29,8 @@ export const invoices = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    unique('invoices_number_unique').on(t.number),
+    // Only for ones typed in here. QuickBooks allows the same number twice, and both are owed.
+    uniqueIndex('invoices_number_unique').on(t.number).where(sql`${t.quickbooksId} is null`),
     index('invoices_unpaid_due_idx').on(t.paidOn, t.dueOn),
     index('invoices_customer_idx').on(t.customerId),
     check('invoices_number_not_blank', sql`length(btrim(${t.number})) > 0`),

@@ -2,6 +2,7 @@ import 'server-only'
 
 import { asc, desc, eq, isNotNull, isNull } from 'drizzle-orm'
 
+import { getConnection } from '@/accounting/quickbooks'
 import { db } from '@/db/client'
 import { customers } from '@/db/schema/customers'
 import { invoices } from '@/db/schema/invoices'
@@ -20,6 +21,8 @@ export type InvoiceLine = {
   isLate: boolean
   isPaid: boolean
   remindersPaused: boolean
+  /** QuickBooks decides whether it is paid, so there is nothing to mark here. */
+  isFromQuickbooks: boolean
   reminderLabel: string | null
 }
 
@@ -44,6 +47,7 @@ export async function getInvoiceList(viewer: { role: Role }, today: string): Pro
   // Every unpaid one, because a debt hidden by a page size is a debt nobody collects.
   const unpaid = await base().where(isNull(invoices.paidOn)).orderBy(asc(invoices.dueOn), asc(invoices.number))
   const paid = await base().where(isNotNull(invoices.paidOn)).orderBy(desc(invoices.paidOn)).limit(20)
+  const isConnected = Boolean((await getConnection(db))?.passwordHash)
   const reminders = await getLastReminders(unpaid.map((row) => row.invoice.id))
 
   const line = ({ invoice, name, phone, email }: (typeof unpaid)[number]): InvoiceLine => ({
@@ -55,6 +59,7 @@ export async function getInvoiceList(viewer: { role: Role }, today: string): Pro
     isLate: invoice.paidOn === null && invoice.dueOn < today,
     isPaid: invoice.paidOn !== null,
     remindersPaused: invoice.remindersPaused,
+    isFromQuickbooks: isConnected && invoice.quickbooksId !== null,
     reminderLabel: reminders.get(invoice.id) ?? null,
   })
   const total = (rows: typeof unpaid) => formatMicros(rows.reduce((all, row) => all + row.invoice.amountMicros, 0n))

@@ -1,12 +1,14 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
+import { connectionSummary } from '@/accounting/connection-summary'
+import { getConnection } from '@/accounting/quickbooks'
 import { emailApiKey } from '@/adapters/notifier/email-resend'
 import { submitMessagesSwitch, submitMorningSwitch } from '@/actions/settings'
 import { requirePermission } from '@/auth/guard'
 import { requireAuthUrl } from '@/auth/config'
 import { BusinessForm, DomainForm } from '@/components/office/settings-forms'
-import { Button } from '@/components/ui/button'
+import { Button, LinkButton } from '@/components/ui/button'
 import { brand } from '@/config/brand'
 import { db } from '@/db/client'
 import { getMessages, getRecentDeliveries, type DeliveryLine, type MessageSummary } from '@/db/queries/messages'
@@ -26,6 +28,7 @@ export default async function SettingsPage() {
   const viewer = { role: auth.data.role }
   const [settings, messages, deliveries] = [await getSettings(db), await getMessages(viewer), await getRecentDeliveries(viewer)]
   const { name, phone, website, mailingAddress, email } = settings
+  const quickbooks = connectionSummary(await getConnection(db))
   const formUrl = `${requireAuthUrl()}/quote`
 
   return (
@@ -63,6 +66,18 @@ export default async function SettingsPage() {
         </div>
         <MessageGroup title="To people asking for work" messages={messages.filter((m) => MESSAGES[m.kind].group === 'leads')} />
         <MessageGroup title="To customers about invoices" messages={messages.filter((m) => MESSAGES[m.kind].group === 'invoices')} />
+      </section>
+
+      <section aria-labelledby="quickbooks">
+        <h2 id="quickbooks" className={H2}>QuickBooks</h2>
+        <div className={`${PANEL} flex flex-wrap items-center justify-between gap-3`}>
+          <p className={`max-w-prose text-base font-medium ${quickbooks.isTrouble ? 'text-danger-ink' : 'text-ink'}`}>
+            {quickbooks.isConnected ? quickbooks.label : 'Bring in your unpaid invoices from QuickBooks Desktop, so you don’t type them twice.'}
+          </p>
+          <LinkButton href="/settings/quickbooks" variant="outline" size="lg">
+            {quickbooks.isConnected ? 'QuickBooks settings' : 'Connect QuickBooks'}
+          </LinkButton>
+        </div>
       </section>
 
       <section aria-labelledby="morning">

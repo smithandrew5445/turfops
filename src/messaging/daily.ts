@@ -19,6 +19,14 @@ import { getMessageContent, getSettings, queueMessage, type Settings, type Write
  */
 const GRACE_DAYS = 3
 
+/**
+ * How old our copy of QuickBooks may be before we stop reminding people about it. He may have recorded
+ * their payment since. The reminders wait for the next check, which sends them itself.
+ */
+const FRESH_HOURS = 36
+/** Long enough to cover a weekend with the office PC off. */
+const QUIET_DAYS = 3
+
 type InvoiceRow = {
   id: string; number: string; amount_micros: string; due_on: string; contact: string | null; email: string
 }
@@ -35,7 +43,7 @@ export function invoiceValues(invoice: Pick<InvoiceRow, 'number' | 'amount_micro
   }
 }
 
-async function queueInvoiceReminders(writer: Writer, settings: Settings, today: string): Promise<number> {
+export async function queueInvoiceReminders(writer: Writer, settings: Settings, today: string): Promise<number> {
   let queued = 0
   // Latest reminder first, so a customer who qualifies for two in one run gets only the later one.
   for (const [kind, direction] of [['invoice_late_2', 1], ['invoice_late_1', 1], ['invoice_due_soon', -1]] as const) {
@@ -47,6 +55,9 @@ async function queueInvoiceReminders(writer: Writer, settings: Settings, today: 
       from invoices i join customers c on c.id = i.customer_id
       where i.paid_on is null and not i.reminders_paused and c.billing_email is not null
         and ${goesOn} between ${today}::date - ${GRACE_DAYS}::int and ${today}::date
+        and (i.quickbooks_id is null or not exists (
+          select 1 from quickbooks_connection q where q.password_hash is not null
+            and (q.last_checked_at is null or q.last_checked_at < now() - ${FRESH_HOURS} * interval '1 hour')))
         and not exists (select 1 from message_deliveries d
                         where d.invoice_id = i.id and d.business_date = ${today}::date)`)
     for (const invoice of due) {
@@ -96,10 +107,21 @@ async function queueMorningEmail(writer: Writer, settings: Settings, today: stri
     select i.number, c.name as customer, c.billing_phone as phone, i.amount_micros::text, (${today}::date - i.due_on) as days
     from invoices i join customers c on c.id = i.customer_id
     where i.paid_on is null and i.due_on < ${today}::date order by i.due_on limit 25`)
-  if (calls.length === 0 && late.length === 0) return false
+  const [quickbooks] = await writer.execute<{ is_quiet: boolean }>(sql`
+    select coalesce(last_checked_at, connected_at) < now() - ${QUIET_DAYS} * interval '1 day' as is_quiet
+    from quickbooks_connection where password_hash is not null`)
+  if (calls.length === 0 && late.length === 0 && !quickbooks?.is_quiet) return false
 
   const base = requireAuthUrl()
   const lines = ['Good morning. Here is what needs you today.']
+  if (quickbooks?.is_quiet) {
+    lines.push(
+      '',
+      'QUICKBOOKS HAS GONE QUIET',
+      `We haven’t heard from it in over ${QUIET_DAYS} days, so invoice reminders are waiting. Open QuickBooks and the Web Connector on your office computer.`,
+      `${base}/settings/quickbooks`,
+    )
+  }
   if (calls.length > 0) {
     lines.push('', `CALL TODAY (${calls.length})`)
     for (const call of calls) {
@@ -114,10 +136,10 @@ async function queueMorningEmail(writer: Writer, settings: Settings, today: stri
       const days = row.days === 1 ? '1 day late' : `${row.days} days late`
       lines.push('', `${row.customer}: ${formatMicros(BigInt(row.amount_micros))}, ${days}${row.phone ? `, ${row.phone}` : ''}`)
     }
-    lines.push('', `Mark any that have paid: ${base}/invoices`)
+    lines.push('', quickbooks ? `See them all: ${base}/invoices` : `Mark any that have paid: ${base}/invoices`)
   }
 
-  const count = calls.length + late.length
+  const count = calls.length + late.length + (quickbooks?.is_quiet ? 1 : 0)
   const written = await writer
     .insert(messageDeliveries)
     .values({

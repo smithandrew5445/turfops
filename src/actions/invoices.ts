@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 
+import { getConnection } from '@/accounting/quickbooks'
 import { requirePermission } from '@/auth/guard'
 import { db } from '@/db/client'
 import { customers } from '@/db/schema/customers'
@@ -20,6 +21,16 @@ import { addDays, createInvoiceSchema, invoiceIdSchema, TERM_DAYS } from './invo
 // UNPAID INVOICES AND CHASING THEM (TURF-091). The reminders themselves are in src/messaging/daily.ts.
 
 const NOT_FOUND = { code: 'INVOICE_NOT_FOUND', message: 'That invoice has changed. Reload the page.' } as const
+
+/**
+ * While QuickBooks is connected it decides what is paid. A payment marked only here would be undone by the
+ * next check, so say so instead of letting it look saved.
+ */
+async function quickbooksDecides(id: string): Promise<Result<never> | null> {
+  const [row] = await db.select({ quickbooksId: invoices.quickbooksId }).from(invoices).where(eq(invoices.id, id))
+  if (!row?.quickbooksId || !(await getConnection(db))?.passwordHash) return null
+  return err({ code: 'INVOICE_FROM_QUICKBOOKS', message: 'This invoice comes from QuickBooks. Record the payment there and it updates here by itself.' })
+}
 
 export async function createInvoice(input: unknown): Promise<Result<{ id: string }>> {
   const auth = await requirePermission('invoice:manage')
@@ -41,14 +52,20 @@ export async function createInvoice(input: unknown): Promise<Result<{ id: string
     return err({ code: 'VALIDATION_FAILED', message: 'Check the highlighted fields and try again.', fields: { dueOn: 'The due date can’t be before the invoice was sent.' } })
   }
 
+  const taken = err<{ id: string }>({ code: 'INVOICE_NUMBER_TAKEN', message: 'Check the highlighted fields and try again.', fields: { number: 'You already added an invoice with this number.' } })
+  // The unique index covers only the ones typed in here, so look for the same bill from QuickBooks.
+  const [imported] = await db
+    .select({ id: invoices.id })
+    .from(invoices)
+    .where(and(eq(invoices.customerId, customerId), eq(invoices.number, number), isNotNull(invoices.quickbooksId)))
+  if (imported !== undefined) return taken
+
   const [row] = await db
     .insert(invoices)
     .values({ customerId, number, amountMicros: amount, sentOn, dueOn: due })
-    .onConflictDoNothing({ target: invoices.number })
+    .onConflictDoNothing({ target: invoices.number, where: isNull(invoices.quickbooksId) })
     .returning({ id: invoices.id })
-  if (row === undefined) {
-    return err({ code: 'INVOICE_NUMBER_TAKEN', message: 'Check the highlighted fields and try again.', fields: { number: 'You already added an invoice with this number.' } })
-  }
+  if (row === undefined) return taken
   revalidatePath('/invoices')
   return ok({ id: row.id })
 }
@@ -60,6 +77,8 @@ export async function markInvoicePaid(input: unknown): Promise<Result<null>> {
   const parsed = invoiceIdSchema.safeParse(input)
   if (!parsed.success) return invalid(parsed.error)
   const { id } = parsed.data
+  const refusal = await quickbooksDecides(id)
+  if (refusal !== null) return refusal
 
   const paid = await db.transaction(async (tx) => {
     const [row] = await tx
@@ -93,6 +112,8 @@ export async function markInvoiceUnpaid(input: unknown): Promise<Result<null>> {
   if (!auth.ok) return auth
   const parsed = invoiceIdSchema.safeParse(input)
   if (!parsed.success) return invalid(parsed.error)
+  const refusal = await quickbooksDecides(parsed.data.id)
+  if (refusal !== null) return refusal
   const [row] = await db
     .update(invoices)
     .set({ paidOn: null, updatedAt: new Date() })

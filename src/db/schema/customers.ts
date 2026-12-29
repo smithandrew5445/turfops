@@ -52,6 +52,11 @@ export const customers = pgTable(
     // action) — this default only governs writers that say nothing at all.
     invoiceDeliveryMethod: invoiceDelivery('invoice_delivery_method').notNull().default('mail'),
 
+    // The same customer in QuickBooks (TURF-092), and the email it last gave us. Keeping the email is how
+    // we tell "he changed it in QuickBooks", which wins, from "he changed it here", which must survive.
+    quickbooksId: text('quickbooks_id').unique('customers_quickbooks_id_unique'),
+    quickbooksEmail: text('quickbooks_email'),
+
     // Date, not timestamptz: nobody records the hour they won an account, and a plain date
     // avoids the "signed on the 1st in UTC, the 31st locally" tenure-reporting bug.
     customerSince: date('customer_since'),

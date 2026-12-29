@@ -419,6 +419,7 @@ brings in profitable customers, which a separate CRM cannot. In order:
 3. **Automatic follow-up** (TURF-090): a public quote form, an instant reply, reminders, a morning email, and
    a settings page where any owner enters their own business, website and email domain.
 4. **Invoice follow-up** (TURF-091): who owes what, with reminders until it is paid. Not a billing system.
+   Fed by QuickBooks Desktop (TURF-092), so nothing is typed twice.
 5. **Referrals:** who sent whom, and a credit once the first job is done.
 6. **Advertising:** cost per campaign, then cost per lead, per customer, and profit. Results only: running
    the ads stays with the ad platforms.

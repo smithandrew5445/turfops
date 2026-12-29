@@ -65,7 +65,8 @@ export const messageDeliveries = pgTable(
     subject: text('subject').notNull(),
     body: text('body').notNull(),
     leadId: uuid('lead_id').references(() => leads.id, { onDelete: 'cascade' }),
-    invoiceId: uuid('invoice_id').references(() => invoices.id, { onDelete: 'cascade' }),
+    // Kept when the invoice goes: "did we email them?" is asked most about one that was voided.
+    invoiceId: uuid('invoice_id').references(() => invoices.id, { onDelete: 'set null' }),
     status: text('status', { enum: DELIVERY_STATUSES }).notNull().default('queued'),
     attempts: integer('attempts').notNull().default(0),
     /** Why it failed or was not sent, in words the owner can read. */

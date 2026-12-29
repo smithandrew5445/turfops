@@ -1,12 +1,14 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
+import { getConnection } from '@/accounting/quickbooks'
 import { requirePermission } from '@/auth/guard'
 import { InvoiceRowActions } from '@/components/office/invoice-forms'
 import { LinkButton } from '@/components/ui/button'
 import { brand } from '@/config/brand'
 import { db } from '@/db/client'
 import { getInvoiceList, type InvoiceLine } from '@/db/queries/invoices'
+import { connectionSummary } from '@/accounting/connection-summary'
 import { businessLocalDate } from '@/lib/datetime'
 import { getSettings, senderFor } from '@/messaging/outbox'
 
@@ -20,6 +22,7 @@ export default async function InvoicesPage() {
   const list = await getInvoiceList({ role: auth.data.role }, businessLocalDate())
   if (list === null) return null
   const settings = await getSettings(db)
+  const quickbooks = connectionSummary(await getConnection(db))
   const { messagesOn } = settings
   const canSend = senderFor(settings) !== null
   const isEmpty = list.late.length + list.waiting.length + list.paid.length === 0
@@ -48,15 +51,30 @@ export default async function InvoicesPage() {
         {messagesOn && !canSend
           ? 'Reminders are written but not emailed, because your business email isn’t connected.'
           : messagesOn
-          ? 'We email people before an invoice is due and again if it’s late. Mark it paid and the reminders stop.'
+          ? 'We email people before an invoice is due and again if it’s late. The reminders stop once it’s paid.'
           : 'Reminders are switched off, so nobody is being emailed.'}{' '}
         <Link href="/settings" className="underline underline-offset-4 hover:text-ink">
           {!messagesOn ? 'Turn them on' : canSend ? 'Change what they say' : 'Open settings'}
         </Link>
       </p>
+      <p className="mt-1 max-w-prose text-base text-ink-muted">
+        {quickbooks.isConnected ? (
+          <>
+            <span className={quickbooks.isTrouble ? 'font-medium text-danger-ink' : undefined}>{quickbooks.label}</span>{' '}
+            {quickbooks.isTrouble ? null : 'Payments you record there show up here by themselves. '}
+          </>
+        ) : (
+          'Use QuickBooks Desktop? Your unpaid invoices can come in by themselves. '
+        )}
+        <Link href="/settings/quickbooks" className="underline underline-offset-4 hover:text-ink">
+          {quickbooks.isConnected ? 'QuickBooks settings' : 'Connect QuickBooks'}
+        </Link>
+      </p>
       {isEmpty ? (
         <p className="mt-8 max-w-prose text-lg text-ink">
-          No invoices yet. Add one you’ve sent, and we’ll do the reminding until it’s paid.
+          {quickbooks.isConnected
+            ? 'No unpaid invoices. New ones come in from QuickBooks by themselves.'
+            : 'No invoices yet. Add one you’ve sent, and we’ll do the reminding until it’s paid.'}
         </p>
       ) : null}
       <InvoiceGroup id="late" title="Late" lines={list.late} />
@@ -99,6 +117,7 @@ function InvoiceGroup({ id, title, lines }: { id: string; title: string; lines: 
               label={`invoice ${line.number}, ${line.customer.name}`}
               isPaid={line.isPaid}
               isPaused={line.remindersPaused}
+              isFromQuickbooks={line.isFromQuickbooks}
             />
           </li>
         ))}

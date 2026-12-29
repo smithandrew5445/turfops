@@ -1,3 +1,4 @@
+import { quickbooksConnection } from '@/db/schema/accounting'
 import { accounts, users } from '@/db/schema/auth'
 import { crewPersonAssignments } from '@/db/schema/crew-people'
 import { customers } from '@/db/schema/customers'
@@ -108,6 +109,7 @@ export type PurgeTarget = {
     | typeof messageDeliveries
     | typeof messageTemplates
     | typeof emailOptOuts
+    | typeof quickbooksConnection
     | typeof crewEquipmentAssignments
     | typeof crewPersonAssignments
     | typeof equipment
@@ -143,6 +145,7 @@ export const PURGE_ORDER: readonly PurgeTarget[] = [
   { name: 'message_deliveries', table: messageDeliveries, seededIds: PURGE_ALL },
   { name: 'message_templates', table: messageTemplates, seededIds: PURGE_ALL },
   { name: 'email_opt_outs', table: emailOptOuts, seededIds: PURGE_ALL },
+  { name: 'quickbooks_connection', table: quickbooksConnection, seededIds: PURGE_ALL },
   { name: 'invoices', table: invoices, seededIds: SEEDED_IDS.invoices ?? [] },
   { name: 'lead_events', table: leadEvents, seededIds: SEEDED_IDS.lead_events ?? [] },
   { name: 'leads', table: leads, seededIds: SEEDED_IDS.leads ?? [] },

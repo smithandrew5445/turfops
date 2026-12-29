@@ -39,8 +39,11 @@ export function InvoiceForm({ customers, today }: { customers: readonly { id: st
 }
 
 /** `label` names the invoice, because "Mark paid" twenty times over tells a screen reader nothing. */
-export function InvoiceRowActions({ id, label, isPaid, isPaused }: { id: string; label: string; isPaid: boolean; isPaused: boolean }) {
+export function InvoiceRowActions({ id, label, isPaid, isPaused, isFromQuickbooks }: {
+  id: string; label: string; isPaid: boolean; isPaused: boolean; isFromQuickbooks: boolean
+}) {
   const [state, action, isPending] = useActionState(submitInvoiceRow, EMPTY)
+  if (isPaid && isFromQuickbooks) return null
   const button = (task: string, text: string, variant: 'accent' | 'outline') => (
     <Button type="submit" name="task" value={task} variant={variant} size="lg" disabled={isPending} aria-label={`${text}, ${label}`}>
       {text}
@@ -55,7 +58,7 @@ export function InvoiceRowActions({ id, label, isPaid, isPaused }: { id: string;
           button('unpaid', 'Not paid after all', 'outline')
         ) : (
           <>
-            {button('paid', 'Mark paid', 'accent')}
+            {isFromQuickbooks ? null : button('paid', 'Mark paid', 'accent')}
             {isPaused ? button('resume', 'Start reminders', 'outline') : button('pause', 'Stop reminders', 'outline')}
           </>
         )}

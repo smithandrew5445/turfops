@@ -85,6 +85,14 @@ describe('isPublicPath', () => {
     }
   })
 
+  it('lets the QuickBooks Web Connector in, and nothing under or beside it', () => {
+    expect(isPublicPath('/api/quickbooks')).toBe(true)
+    for (const path of ['/api/quickbooks/x', '/api/quickbooks-export', '/settings/quickbooks/connection-file']) {
+      expect(isPublicPath(path)).toBe(false)
+      expect(routeAccessFor('crew', path)).not.toBe('allow')
+    }
+  })
+
   it('does not treat a lookalike prefix as public', () => {
     // '/sign-in-as-admin' must not inherit '/sign-in''s public status.
     expect(isPublicPath('/sign-in-as-admin')).toBe(false)

@@ -14,6 +14,11 @@
 // construction: the value is the single bit "this is the demo", which is already obvious to anyone
 // looking at the URL, and no secret is adjacent to it.
 
+//
+// ONE EXCEPTION, SINCE TURF-092: connecting QuickBooks is refused on the demo. The nightly reset does not
+// answer that one, because somebody's real customers would be on a public page until it ran. The check
+// only ever refuses, and is tested both ways.
+
 export function isDemoMode(): boolean {
   return process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
 }

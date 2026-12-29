@@ -47,6 +47,11 @@ export function businessLocalDate(now: Date = new Date()): string {
   }).format(now)
 }
 
+/** The hour on the business's clock, 0 to 23, for "not in the middle of the night". */
+export function businessLocalHour(now: Date = new Date()): number {
+  return Number(new Intl.DateTimeFormat('en-US', { timeZone: BUSINESS_TIME_ZONE, hour: 'numeric', hourCycle: 'h23' }).format(now))
+}
+
 const dateFormat = new Intl.DateTimeFormat('en-US', {
   timeZone: BUSINESS_TIME_ZONE,
   month: 'short',

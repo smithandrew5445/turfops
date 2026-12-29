@@ -4,7 +4,7 @@ Where to pick up, and what state the app is in. Keep this short. It is a jumping
 not a history: detail belongs in the tickets, and the long traps list lives in
 `docs/session-handoff.md`.
 
-**Last updated:** 2026-12-28
+**Last updated:** 2026-12-29
 
 ---
 
@@ -22,12 +22,16 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 
 **New direction, 2026-12-29:** the stakeholder wants sales in the platform (leads and CRM, quotes, a public
 quote form, referrals, advertising results), for one company. Order and reasons: `docs/roadmap.md` § Slice 7.
-**TURF-089, leads and CRM, is built on the local branch `feat/leads` and NOT pushed**. Approved 2026-12-29; it waits only for the owner to paste `CRON_SECRET`.
-It has migration 0018 and the new code reads it straight away, so production needs the migration BEFORE the
-push (the order is under "Migrations 0015, 0016 and 0017" below). 
-**TURF-090 and TURF-091 (automatic follow-up, invoices, settings) are on `feat/lead-automation`, on top of
-it, waiting for review.** Migration 0019. Real email needs `RESEND_API_KEY` on a PRIVATE deployment, never the
-demo. Next after them: a private deployment for the stakeholder, then quotes.
+**TURF-089, leads and CRM, is live** (2026-12-29, migration 0018). The rest waits on local branches, not to be
+pushed until the owner says so:
+
+- `feat/lead-automation`: TURF-090 and TURF-091 (automatic follow-up, invoices, settings). Migration 0019.
+- `feat/quickbooks-desktop`, on top of it: TURF-092, unpaid invoices from QuickBooks Desktop. Migration 0020.
+  Never run against real QuickBooks yet; that needs the private copy.
+
+Both migrations must reach production BEFORE the code (the order is under "Migrations 0015, 0016 and 0017" below).
+Real email needs `RESEND_API_KEY` on a PRIVATE deployment, never the demo. **The private copy is on hold** until the
+owner has the stakeholder's details. After it: quotes and sales tracking.
 
 **Approved and pushed to `main` 2026-12-29. The owner will collect end-user feedback on the Properties page and polish it later:**
 

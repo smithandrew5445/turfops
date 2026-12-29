@@ -73,6 +73,8 @@ const PUBLIC_EXACT_PATHS = [
   // The quote form on the business's website, and the link under its emails (TURF-090).
   '/quote',
   '/stop',
+  // The Web Connector has no cookie either, and signs in inside the handler (TURF-092).
+  '/api/quickbooks',
   '/robots.txt',
   '/sitemap.xml',
   '/manifest.webmanifest',
