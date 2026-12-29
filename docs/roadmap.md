@@ -416,10 +416,11 @@ brings in profitable customers, which a separate CRM cannot. In order:
 
 1. **Leads and CRM** (TURF-089): the call list, history, and turning a lead into a customer.
 2. **Quotes and sales tracking:** sent, won or lost and why, win rate, value of open quotes.
-3. **Lead generation:** a public "request a quote" form. Needs spam protection and consent to be contacted.
-4. **Referrals:** who sent whom, and a credit once the first job is done. Needs somewhere for credit to
-   land, so it follows basic invoicing.
-5. **Advertising:** cost per campaign, then cost per lead, per customer, and profit. Results only: running
+3. **Automatic follow-up** (TURF-090): a public quote form, an instant reply, reminders, a morning email, and
+   a settings page where any owner enters their own business, website and email domain.
+4. **Invoice follow-up** (TURF-091): who owes what, with reminders until it is paid. Not a billing system.
+5. **Referrals:** who sent whom, and a credit once the first job is done.
+6. **Advertising:** cost per campaign, then cost per lead, per customer, and profit. Results only: running
    the ads stays with the ad platforms.
 
 ---

@@ -178,9 +178,9 @@ export default function LandingPage() {
               Where it stands
             </h2>
             <dl className="mt-5 grid grid-cols-2 gap-6 sm:grid-cols-4">
-              <Stat value="2052" label="unit tests, 93 files" />
+              <Stat value="2103" label="unit tests, 97 files" />
               <Stat value="16" label="architecture decision records" />
-              <Stat value="19" label="migrations, no schema drift" />
+              <Stat value="20" label="migrations, no schema drift" />
               <Stat value="74" label="seeded visits, idempotent" />
             </dl>
             <div className="mt-8 grid gap-x-12 gap-y-6 text-base text-ink-muted md:grid-cols-2">

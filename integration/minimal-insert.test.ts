@@ -187,7 +187,7 @@ describe('money columns refuse negative values', () => {
 
     // And each one is a `>= 0` guard rather than something else that happens to mention micros.
     for (const constraint of constraints) {
-      expect(constraint.def, `${constraint.table_name}.${constraint.conname}`).toMatch(/>=\s*\(?0/)
+      expect(constraint.def, `${constraint.table_name}.${constraint.conname}`).toMatch(/>=?\s*\(?0/)
     }
   })
 

@@ -45,3 +45,24 @@ export const LEAD_LOST_REASON_LABEL: Readonly<Record<LeadLostReason, string>> = 
   not_our_work: 'Not work we do',
   other: 'Other',
 }
+
+/** Days until the next call, so nobody has to pick a date. A quote gets a little longer to think over. */
+const FOLLOW_UP_DAYS: Readonly<Record<OpenLeadStage, number>> = { new: 0, contacted: 2, quoted: 4 }
+
+/**
+ * The follow-up date to save. A date someone chose is kept; a blank, or the old date left as it was
+ * once that day has come, means "you pick", so a lead never drops off the call list by accident.
+ */
+export function nextFollowUp(input: {
+  stage: OpenLeadStage
+  chosen: string | null
+  previous: string | null
+  today: string
+}): string {
+  const { stage, chosen, previous, today } = input
+  const isLeftover = chosen !== null && chosen === previous && chosen <= today
+  if (chosen !== null && !isLeftover) return chosen
+  const date = new Date(`${today}T12:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + FOLLOW_UP_DAYS[stage])
+  return date.toISOString().slice(0, 10)
+}

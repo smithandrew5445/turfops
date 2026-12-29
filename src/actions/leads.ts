@@ -3,7 +3,6 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
-import type { z } from 'zod'
 
 import { requirePermission } from '@/auth/guard'
 import { db } from '@/db/client'
@@ -11,10 +10,10 @@ import { customers } from '@/db/schema/customers'
 import { leadEvents, leads } from '@/db/schema/leads'
 import { properties } from '@/db/schema/properties'
 import { businessLocalDate } from '@/lib/datetime'
-import { fieldErrorsFrom } from '@/lib/field-errors'
-import { OPEN_LEAD_STAGES } from '@/lib/leads'
+import { nextFollowUp, OPEN_LEAD_STAGES } from '@/lib/leads'
 import { err, ok, type Result } from '@/lib/result'
 
+import { type FormState, invalid, typedValues } from './form-state'
 import {
   createLeadSchema,
   loseLeadSchema,
@@ -34,14 +33,6 @@ const NOT_OPEN = {
   message: 'This lead is already closed, or it was removed. Reload the page to see where it stands.',
 } as const
 
-function invalid(error: z.ZodError) {
-  return err({
-    code: 'VALIDATION_FAILED',
-    message: 'Check the highlighted fields and try again.',
-    fields: fieldErrorsFrom(error),
-  })
-}
-
 const isOpen = (id: string) => and(eq(leads.id, id), inArray(leads.stage, [...OPEN_LEAD_STAGES]))
 
 function refresh(id: string): void {
@@ -58,7 +49,7 @@ export async function createLead(input: unknown): Promise<LeadResult> {
   const leadId = await db.transaction(async (tx) => {
     const [row] = await tx
       .insert(leads)
-      .values({ ...parsed.data, receivedOn: businessLocalDate() })
+      .values({ ...parsed.data, followUpOn: parsed.data.followUpOn ?? businessLocalDate(), receivedOn: businessLocalDate() })
       .returning({ id: leads.id })
     if (row === undefined) throw new Error('createLead: insert returned no row.')
     await tx.insert(leadEvents).values({ leadId: row.id, toStage: 'new', userId: auth.data.session.userId })
@@ -96,9 +87,10 @@ export async function logLead(input: unknown): Promise<LeadResult> {
   const { id, note, stage, followUpOn } = parsed.data
 
   const saved = await db.transaction(async (tx) => {
-    const [before] = await tx.select({ stage: leads.stage }).from(leads).where(isOpen(id)).for('update')
+    const [before] = await tx.select({ stage: leads.stage, followUpOn: leads.followUpOn }).from(leads).where(isOpen(id)).for('update')
     if (before === undefined) return false
-    await tx.update(leads).set({ stage, followUpOn, updatedAt: new Date() }).where(eq(leads.id, id))
+    const nextOn = nextFollowUp({ stage, chosen: followUpOn, previous: before.followUpOn, today: businessLocalDate() })
+    await tx.update(leads).set({ stage, followUpOn: nextOn, updatedAt: new Date() }).where(eq(leads.id, id))
     // Moving only the follow-up date is not history.
     if (note !== null || before.stage !== stage) {
       await tx.insert(leadEvents).values({
@@ -248,12 +240,7 @@ const CUSTOMER_TYPE_FOR = {
 // Form wrappers
 // ---------------------------------------------------------------------------
 
-/** `values` echoes what was typed, because React resets a form after its action runs. */
-export type LeadFormState = {
-  attempt?: number
-  error?: { message: string; fields?: Record<string, string> }
-  values?: Readonly<Record<string, string>>
-}
+export type LeadFormState = FormState
 
 async function submit<T>(
   action: (input: unknown) => Promise<Result<T>>,
@@ -261,10 +248,7 @@ async function submit<T>(
   formData: FormData,
   destination: (data: T) => string,
 ): Promise<LeadFormState> {
-  const values: Record<string, string> = {}
-  for (const [key, value] of formData) {
-    if (typeof value === 'string' && !key.startsWith('$')) values[key] = value
-  }
+  const values = typedValues(formData)
   const result = await action(values)
   if (!result.ok) return { attempt: (previous.attempt ?? 0) + 1, error: result.error, values }
   redirect(destination(result.data))

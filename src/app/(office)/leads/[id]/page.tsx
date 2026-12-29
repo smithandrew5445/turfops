@@ -9,6 +9,7 @@ import type { LeadRecord } from '@/components/office/lead-view-model'
 import { LinkButton } from '@/components/ui/button'
 import { brand } from '@/config/brand'
 import { getLead } from '@/db/queries/leads'
+import { getRecentDeliveries } from '@/db/queries/messages'
 import { businessLocalDate } from '@/lib/datetime'
 import { isOpenStage, LEAD_LOST_REASON_LABEL, LEAD_STAGE_LABEL } from '@/lib/leads'
 
@@ -26,6 +27,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
 
   const lead = await getLead((await params).id, { role: auth.data.role }, businessLocalDate())
   if (lead === null) notFound()
+  const emails = await getRecentDeliveries({ role: auth.data.role }, { leadId: lead.id })
   const isOpen = isOpenStage(lead.stage)
   const cityLine = [lead.city, [lead.state, lead.postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', ')
 
@@ -86,6 +88,24 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
               ))}
             </ol>
           </section>
+
+          {emails.length > 0 ? (
+            <section aria-labelledby="lead-emails">
+              <h2 id="lead-emails" className={H2}>
+                Automatic emails
+              </h2>
+              <ul className="mt-2 divide-y divide-hairline rounded-md border border-hairline-strong bg-surface">
+                {emails.map((email) => (
+                  <li key={email.id} className="flex flex-wrap gap-x-4 px-4 py-3 text-base text-ink">
+                    <span className="font-medium">{email.title}</span>
+                    <span className="text-ink-muted">
+                      {email.statusLabel} {email.whenLabel}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
         </div>
 
         <div className="space-y-6">

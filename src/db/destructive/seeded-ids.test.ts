@@ -25,6 +25,7 @@ const NOT_PURGEABLE: Readonly<Record<string, string>> = {
   // deleting live ones would sign a crew out mid-route.
   sessions: 'pruned by expiry, not by seeded id',
   verifications: 'swept by Better Auth itself',
+  business_settings: 'one row, which the reset puts back as seeded',
   rate_limits: 'transient counters; deleting them would reset the sign-in throttle',
 }
 
@@ -32,7 +33,12 @@ const NOT_PURGEABLE: Readonly<Record<string, string>> = {
  * Tables the reset EMPTIES. Listed by hand so that emptying one more is a decision made here, not a
  * side effect of one word in `PURGE_ORDER`.
  */
-const EMPTIED_BY_RESET: readonly string[] = ['crew_person_assignments']
+const EMPTIED_BY_RESET: readonly string[] = [
+  'message_deliveries',
+  'message_templates',
+  'email_opt_outs',
+  'crew_person_assignments',
+]
 
 /**
  * Every `pgTable` the schema barrel exports, by SQL name.

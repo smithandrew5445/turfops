@@ -63,6 +63,7 @@ const NAV = [
   // Assets after the day and the book of business, before the reference material. Also the entry point
   // for the odometer gap report (TURF-060), which is time-sensitive — a mileage reading nobody can
   // recall is gone — so this link is what makes that report findable at all.
+  { href: '/invoices', label: 'Invoices' },
   { href: '/equipment', label: 'Equipment' },
   { href: '/crews', label: 'Crews' },
   // Analysis after the assets it analyses, and last before the reference material, because it is the
@@ -70,6 +71,7 @@ const NAV = [
   // item here is not itself an access decision.
   { href: '/costing', label: 'Job costing' },
   { href: '/info', label: 'Info' },
+  { href: '/settings', label: 'Settings' },
 ] as const
 
 export default async function OfficeLayout({ children }: { children: React.ReactNode }) {

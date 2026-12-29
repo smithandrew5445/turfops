@@ -8,7 +8,9 @@ import { expect, test } from './fixtures'
 // It writes, so every name it creates carries a prefix and the cleanup deletes by that prefix only. It
 // never edits a seeded lead.
 
-const PREFIX = 'E2E-TURF089'
+// With the process id, because every worker cleans up when it finishes, and a shared prefix would delete
+// rows another worker is still using.
+const PREFIX = `E2E-TURF089-${process.pid}`
 
 test.describe('leads', () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== 'office-desktop', 'office screens'))

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 
 import { rateLimits } from '@/db/schema/auth'
-import { pruneExpiredRateLimits } from '@/db/maintenance/prune-rate-limits'
+import { LONGEST_WINDOW_SECONDS, pruneExpiredRateLimits } from '@/db/maintenance/prune-rate-limits'
 import {
   createScratchDatabase,
   dropScratchDatabase,
@@ -38,14 +38,14 @@ describe('pruneExpiredRateLimits', () => {
   it('prunes rows older than the longest window', async () => {
     await inDrizzleTransaction(db, async (tx) => {
       const now = new Date()
-      const twoMinutesAgo = now.getTime() - 120 * 1000
+      const longAgo = now.getTime() - 2 * LONGEST_WINDOW_SECONDS * 1000
 
-      // Insert an expired row (older than the 60s window).
+      // Insert an expired row (older than the longest window).
       const expiredKey = `test:prune:${now.getTime()}-expired`
       await tx.insert(rateLimits).values({
         key: expiredKey,
         count: 5,
-        lastRequest: twoMinutesAgo,
+        lastRequest: longAgo,
       })
 
       const pruned = await pruneExpiredRateLimits(tx, now)
@@ -62,7 +62,7 @@ describe('pruneExpiredRateLimits', () => {
       const now = new Date()
       const thirtySecondsAgo = now.getTime() - 30 * 1000
 
-      // Insert a recent row (within the 60s window).
+      // Insert a recent row (within the window).
       const recentKey = `test:prune:${now.getTime()}-recent`
       await tx.insert(rateLimits).values({
         key: recentKey,
@@ -81,7 +81,7 @@ describe('pruneExpiredRateLimits', () => {
   it('returns the count of pruned rows', async () => {
     await inDrizzleTransaction(db, async (tx) => {
       const now = new Date()
-      const old = now.getTime() - 120 * 1000
+      const old = now.getTime() - 2 * LONGEST_WINDOW_SECONDS * 1000
 
       // Insert three expired rows.
       const keys = [
@@ -105,7 +105,7 @@ describe('pruneExpiredRateLimits', () => {
   it('prunes rows at exactly the cutoff boundary', async () => {
     await inDrizzleTransaction(db, async (tx) => {
       const now = new Date()
-      const exactlyAtCutoff = now.getTime() - 60 * 1000 - 1 // 1ms past the 60s window
+      const exactlyAtCutoff = now.getTime() - LONGEST_WINDOW_SECONDS * 1000 - 1 // 1ms past the window
 
       const boundaryKey = `test:prune:${now.getTime()}-boundary`
       await tx.insert(rateLimits).values({
@@ -125,7 +125,7 @@ describe('pruneExpiredRateLimits', () => {
   it('keeps rows at exactly the window boundary', async () => {
     await inDrizzleTransaction(db, async (tx) => {
       const now = new Date()
-      const exactlyAtWindow = now.getTime() - 60 * 1000 // Exactly 60s ago
+      const exactlyAtWindow = now.getTime() - LONGEST_WINDOW_SECONDS * 1000 // Exactly one window ago
 
       const boundaryKey = `test:prune:${now.getTime()}-at-window`
       await tx.insert(rateLimits).values({

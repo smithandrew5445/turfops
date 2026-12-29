@@ -70,6 +70,9 @@ const PUBLIC_EXACT_PATHS = [
   '/faq',
   '/privacy',
   '/terms',
+  // The quote form on the business's website, and the link under its emails (TURF-090).
+  '/quote',
+  '/stop',
   '/robots.txt',
   '/sitemap.xml',
   '/manifest.webmanifest',

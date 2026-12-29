@@ -1,7 +1,7 @@
 # TURF-015: Durable notification delivery log
 
 Slice: Later — needed before customer-facing notifications ship
-Status: todo
+Status: review (built in TURF-090 as `message_deliveries`)
 Size: M
 
 ## Why

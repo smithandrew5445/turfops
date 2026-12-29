@@ -4,6 +4,10 @@
     {
       "path": "/api/cron/reset-demo",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/cron/daily",
+      "schedule": "0 12 * * *"
     }
   ]
 }

@@ -15,7 +15,7 @@ import { rateLimits } from '@/db/schema/auth'
 // whose `last_request` is older than THE LONGEST WINDOW IN USE, which is safe for all keys: if a
 // row is too old for the slowest-decaying limit, it is too old for all limits.
 //
-// THE LONGEST WINDOW IS CURRENTLY 60 SECONDS (the photo and binder upload routes). If a new limiter
+// THE LONGEST WINDOW IS CURRENTLY ONE DAY (the public quote form, TURF-090). If a new limiter
 // is added with a longer window, this constant must be updated — otherwise pruning would delete rows
 // that are still within their window, which would reset a legitimately-throttled key and allow it
 // through. That is a correctness bug, not a performance one, so getting this wrong is observable.
@@ -25,7 +25,7 @@ import { rateLimits } from '@/db/schema/auth'
 // that it would remove. It is correct and wanted on the owner's real database, deliberately not
 // behind the disposable-database allow-list (matching `pruneExpiredSessions`).
 
-const LONGEST_WINDOW_SECONDS = 60
+export const LONGEST_WINDOW_SECONDS = 86_400
 
 /**
  * Delete rate-limit rows whose window has elapsed. Returns how many went.

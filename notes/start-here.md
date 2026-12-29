@@ -22,9 +22,12 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 
 **New direction, 2026-12-29:** the stakeholder wants sales in the platform (leads and CRM, quotes, a public
 quote form, referrals, advertising results), for one company. Order and reasons: `docs/roadmap.md` § Slice 7.
-**TURF-089, leads and CRM, is built on the local branch `feat/leads` and NOT pushed**, waiting for review.
+**TURF-089, leads and CRM, is built on the local branch `feat/leads` and NOT pushed**. Approved 2026-12-29; it waits only for the owner to paste `CRON_SECRET`.
 It has migration 0018 and the new code reads it straight away, so production needs the migration BEFORE the
-push (the order is under "Migrations 0015, 0016 and 0017" below). Next after it: quotes and sales tracking.
+push (the order is under "Migrations 0015, 0016 and 0017" below). 
+**TURF-090 and TURF-091 (automatic follow-up, invoices, settings) are on `feat/lead-automation`, on top of
+it, waiting for review.** Migration 0019. Real email needs `RESEND_API_KEY` on a PRIVATE deployment, never the
+demo. Next after them: a private deployment for the stakeholder, then quotes.
 
 **Approved and pushed to `main` 2026-12-29. The owner will collect end-user feedback on the Properties page and polish it later:**
 
@@ -80,7 +83,7 @@ builds on this ticket.
 | Seed data | Fully fictional, including seed keys and photo storage paths. `src/db/seed/fictional.test.ts` enforces it |
 | License | All rights reserved (`LICENSE`). `package.json` says `UNLICENSED` |
 | Support email | `support@andrewsmithdev.com`, an ImprovMX alias on the owner's domain. Reroute it in ImprovMX, not in code |
-| Tickets | 89 files, TURF-001 → TURF-089 |
+| Tickets | 91 files, TURF-001 → TURF-091 |
 
 ### Done 2026-12-21 → 22
 

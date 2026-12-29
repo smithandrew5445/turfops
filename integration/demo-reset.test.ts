@@ -25,7 +25,7 @@ afterAll(async () => {
   if (sql !== undefined) await dropScratchDatabase(sql)
 })
 
-const TABLES = ['customers', 'properties', 'visits', 'equipment', 'info_categories', 'info_articles', 'crews', 'leads', 'lead_events']
+const TABLES = ['customers', 'properties', 'visits', 'equipment', 'info_categories', 'info_articles', 'crews', 'leads', 'lead_events', 'invoices', 'business_settings']
 
 /** Every seeded row, without the timestamp the restore is meant to move. */
 async function snapshot() {
@@ -50,6 +50,8 @@ describe('resetDemoDatabase', () => {
     const [visitor] = await sql<{ id: string }[]>`insert into customers (name) values ('A visitor') returning id`
     await sql`update leads set stage = 'won', lost_reason = null, follow_up_on = null, customer_id = ${visitor!.id}`
     await sql`insert into lead_events (lead_id, note) select id, 'defaced' from leads`
+    await sql`update invoices set paid_on = '2026-01-01', reminders_paused = true`
+    await sql`update business_settings set name = 'defaced', email = 'someone@example.com', email_domain_verified = true, messages_on = false`
     expect(await snapshot()).not.toEqual(before)
 
     await db.transaction(async (tx) => resetDemoDatabase(tx))

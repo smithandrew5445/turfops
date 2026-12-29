@@ -54,6 +54,10 @@ export const PERMISSIONS = [
   // lead is a private person's contact details, so a crew device has no use for either half.
   'lead:manage',
 
+  'invoice:manage',
+  // The business's own details, and what we email customers in its name.
+  'settings:manage',
+
   // Properties
   'property:read:for_assigned_visit',
   'property:read:list',
@@ -198,6 +202,8 @@ export const CREW_FORBIDDEN_PERMISSIONS: readonly Permission[] = [
   'visit:write:schedule',
   'customer:write',
   'lead:manage',
+  'invoice:manage',
+  'settings:manage',
   'property:write',
   // The fleet list carries every machine's purchase price, and the whole point of the record is
   // that the office maintains it. A crew tablet holding either of these is the same class of

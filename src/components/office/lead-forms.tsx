@@ -3,8 +3,7 @@
 // 'use client' for useActionState and the pending label only. Each form posts to its Server Action
 // without JavaScript; the schemas in leads.schema.ts are the authority on every value.
 
-import { useActionState, useId } from 'react'
-import { useFormStatus } from 'react-dom'
+import { useActionState } from 'react'
 
 import {
   submitLeadForm,
@@ -15,7 +14,8 @@ import {
   type LeadFormState,
 } from '@/actions/leads'
 import { PROPERTY_TYPE_LABEL, PROPERTY_TYPES } from '@/actions/properties.schema'
-import { Button, LinkButton } from '@/components/ui/button'
+import { Field, FormError, LEGEND, optionsFrom, Submit } from '@/components/shared/form-fields'
+import { LinkButton } from '@/components/ui/button'
 import {
   LEAD_LOST_REASON_LABEL,
   LEAD_LOST_REASONS,
@@ -28,99 +28,6 @@ import { cn } from '@/lib/utils'
 import type { LeadRecord } from './lead-view-model'
 
 const EMPTY: LeadFormState = {}
-const CONTROL =
-  'w-full rounded-sm border-2 border-hairline-strong bg-surface px-3 text-base text-ink aria-invalid:border-danger'
-
-/** A label, its control and its error, wired together. What was typed wins over what is saved. */
-function Field({
-  state,
-  name,
-  label,
-  saved,
-  kind = 'text',
-  options,
-  hint,
-  className,
-  ...input
-}: {
-  state: LeadFormState
-  name: string
-  label: string
-  saved?: string | null
-  kind?: 'text' | 'textarea' | 'select'
-  options?: readonly { value: string; label: string }[]
-  hint?: string
-  className?: string
-} & Pick<React.ComponentProps<'input'>, 'type' | 'inputMode' | 'autoComplete' | 'required'>) {
-  const id = useId()
-  const error = state.error?.fields?.[name]
-  const described = [hint ? `${id}-hint` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ')
-  const shared = {
-    id,
-    name,
-    defaultValue: state.values?.[name] ?? saved ?? '',
-    'aria-invalid': error ? true : undefined,
-    'aria-describedby': described || undefined,
-  } as const
-
-  return (
-    <div className={className}>
-      <label htmlFor={id} className="block text-sm font-medium text-ink">
-        {label}
-      </label>
-      {hint ? (
-        <p id={`${id}-hint`} className="text-sm text-ink-muted">
-          {hint}
-        </p>
-      ) : null}
-      {kind === 'textarea' ? (
-        <textarea {...shared} rows={3} className={cn(CONTROL, 'mt-1 py-2')} />
-      ) : kind === 'select' ? (
-        <select {...shared} className={cn(CONTROL, 'mt-1 h-11')}>
-          {options?.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <input {...shared} {...input} className={cn(CONTROL, 'mt-1 h-11')} />
-      )}
-      {error ? (
-        <p id={`${id}-error`} className="mt-1 text-sm font-medium text-danger-ink">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  )
-}
-
-const optionsFrom = <T extends string>(values: readonly T[], labels: Readonly<Record<T, string>>) =>
-  values.map((value) => ({ value, label: labels[value] }))
-
-/** Always in the page, so a screen reader hears the message when it fills. */
-function FormError({ state }: { state: LeadFormState }) {
-  return (
-    <div role="alert">
-      {state.error ? (
-        <p className="rounded-sm border-2 border-danger bg-danger-soft px-3 py-2 text-base font-medium text-danger-ink">
-          {state.error.message}
-        </p>
-      ) : null}
-    </div>
-  )
-}
-
-function Submit({ label, variant = 'accent' }: { label: string; variant?: 'accent' | 'outline' }) {
-  const { pending } = useFormStatus()
-  return (
-    <Button type="submit" variant={variant} size="lg" disabled={pending}>
-      {pending ? 'Saving…' : label}
-    </Button>
-  )
-}
-
-const LEGEND = 'lettering text-2xl leading-tight font-bold text-ink'
 
 /** Add a lead, or correct one. Only a name, a way to reach them and a source are needed. */
 export function LeadForm({ lead, today }: { lead: LeadRecord | null; today: string }) {
@@ -218,7 +125,7 @@ export function LogLeadForm({ lead }: { lead: LeadRecord }) {
           kind="select"
           options={optionsFrom(OPEN_LEAD_STAGES, LEAD_STAGE_LABEL)}
         />
-        <Field state={state} name="followUpOn" label="Follow up on" saved={lead.followUpOn} type="date" />
+        <Field state={state} name="followUpOn" label="Follow up on" saved={lead.isDue ? null : lead.followUpOn} type="date" hint="Leave blank and we’ll pick a day." />
         <div className="sm:col-span-2">
           <Submit label="Save" />
         </div>

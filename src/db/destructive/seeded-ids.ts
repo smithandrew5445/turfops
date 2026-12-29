@@ -1,7 +1,9 @@
 import { accounts, users } from '@/db/schema/auth'
 import { crewPersonAssignments } from '@/db/schema/crew-people'
 import { customers } from '@/db/schema/customers'
+import { invoices } from '@/db/schema/invoices'
 import { leadEvents, leads } from '@/db/schema/leads'
+import { emailOptOuts, messageDeliveries, messageTemplates } from '@/db/schema/messages'
 import { divisions } from '@/db/schema/divisions'
 import { crewEquipmentAssignments, equipment } from '@/db/schema/equipment'
 import { equipmentDailyLogs } from '@/db/schema/equipment-logs'
@@ -14,6 +16,7 @@ import { assistRows, customerRows, photoRows, propertyRows, statusEventRows, vis
 import { assignmentRows, equipmentDailyLogRows, equipmentRows } from '@/db/seed/equipment'
 import { infoArticleRows, infoCategoryRows } from '@/db/seed/info'
 import { infoImageRows } from '@/db/seed/info-image-data'
+import { invoiceRows } from '@/db/seed/business'
 import { leadEventRows, leadRows } from '@/db/seed/leads'
 
 // WHICH ROWS THE SEED OWNS — the other half of the reset.
@@ -46,6 +49,7 @@ export const SEEDED_IDS: Readonly<Record<string, readonly string[]>> = {
   customers: customerRows.map((row) => row.id).filter(isId),
   properties: propertyRows.map((row) => row.id).filter(isId),
   leads: leadRows.map((row) => row.id).filter(isId),
+  invoices: invoiceRows.map((row) => row.id).filter(isId),
   lead_events: leadEventRows.map((row) => row.id).filter(isId),
   visits: visitRows.map((row) => row.id).filter(isId),
   visit_crew_assists: assistRows.map((row) => row.id).filter(isId),
@@ -100,6 +104,10 @@ export type PurgeTarget = {
     | typeof customers
     | typeof leads
     | typeof leadEvents
+    | typeof invoices
+    | typeof messageDeliveries
+    | typeof messageTemplates
+    | typeof emailOptOuts
     | typeof crewEquipmentAssignments
     | typeof crewPersonAssignments
     | typeof equipment
@@ -131,6 +139,11 @@ export const PURGE_ORDER: readonly PurgeTarget[] = [
   { name: 'photos', table: photos, seededIds: SEEDED_IDS.photos ?? [] },
   { name: 'visits', table: visits, seededIds: SEEDED_IDS.visits ?? [] },
   { name: 'properties', table: properties, seededIds: SEEDED_IDS.properties ?? [] },
+  // Addresses a visitor typed, and their edits to the wording. The seed writes none of these.
+  { name: 'message_deliveries', table: messageDeliveries, seededIds: PURGE_ALL },
+  { name: 'message_templates', table: messageTemplates, seededIds: PURGE_ALL },
+  { name: 'email_opt_outs', table: emailOptOuts, seededIds: PURGE_ALL },
+  { name: 'invoices', table: invoices, seededIds: SEEDED_IDS.invoices ?? [] },
   { name: 'lead_events', table: leadEvents, seededIds: SEEDED_IDS.lead_events ?? [] },
   { name: 'leads', table: leads, seededIds: SEEDED_IDS.leads ?? [] },
   { name: 'customers', table: customers, seededIds: SEEDED_IDS.customers ?? [] },

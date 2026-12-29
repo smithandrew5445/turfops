@@ -135,6 +135,9 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // reset purges any row a visitor adds, and real leads belong on the business deployment, never here.
   'leads.phone': 'prospect contact; purgeable by the nightly reset',
 
+  // The business's own published number, one row, put back as seeded by the nightly reset (TURF-090).
+  'business_settings.phone': 'the business, not a person; restored by the nightly reset',
+
   // THE CREW ROSTER (TURF-069). Names and an employment type, which security-baseline.md permits. The
   // seed writes nobody and the reset empties the table, asserted in `seeded-ids.test.ts`.
   //
