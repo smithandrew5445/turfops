@@ -1,7 +1,7 @@
 # TURF-092: bring unpaid invoices in from QuickBooks Desktop
 
 Slice: 7 — Sales
-Status: review
+Status: partial (live; waits for a private copy to test against the real service)
 Size: L
 
 ## Why
@@ -21,7 +21,7 @@ using the reminders, and a payment he forgot to mark here means emailing someone
 - [x] Setup is five steps on one page. The password is ours, shown once and stored as a hash
 - [x] The public demo refuses to connect
 - [ ] Works with a real copy of QuickBooks Desktop and the real Web Connector
-- [ ] Owner has reviewed it
+- [x] Owner has reviewed it, and it is live
 
 ## Notes
 

@@ -1,7 +1,7 @@
 # TURF-091: chase unpaid invoices automatically
 
 Slice: 7 — Sales
-Status: review
+Status: done
 Size: M
 
 ## Why
@@ -17,7 +17,7 @@ Chasing payment is a large part of the stakeholder's week, and the income depend
 - [x] Turning messages on does not email people about old debts: only reminders due in the last 3 days go
 - [x] An invoice for a customer with no email says so
 - [x] Crew accounts cannot read or change invoices
-- [ ] Owner has reviewed it
+- [x] Owner has reviewed it, and it is live
 
 ## Notes
 

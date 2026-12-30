@@ -1,7 +1,7 @@
 # TURF-089: work a lead from first call to customer
 
 Slice: 7 — Sales
-Status: review
+Status: done
 Size: L
 
 ## Why
@@ -20,7 +20,7 @@ sales work the stakeholder asked for on 2026-12-29, and every later step counts 
 - [x] Search covers closed leads and finds a phone number however it was typed
 - [x] Crew accounts cannot read or change leads
 - [x] The demo's leads are fictional and the nightly reset restores them
-- [ ] Owner has reviewed it
+- [x] Owner has reviewed it, and it is live
 
 ## Notes
 

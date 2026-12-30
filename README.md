@@ -20,52 +20,31 @@ Not for sale. No multi-tenancy, no billing/subscription system, no white-labelin
 
 ## Picking this up
 
-**Start with [`docs/session-handoff.md`](docs/session-handoff.md)** — current state, what to do first,
-and the traps that cost time last session. The live demo is **https://turfops-mu.vercel.app**
-(`turfops.vercel.app` is an unrelated app that owns that name).
+**Start with [`notes/start-here.md`](notes/start-here.md)** for the current state and what to do next, then
+[`docs/session-handoff.md`](docs/session-handoff.md) for the standing rules and the traps. The live demo is
+**https://turfops-mu.vercel.app** (`turfops.vercel.app` is an unrelated app that owns that name).
 
 ## Current status — honest version
 
-Slice 1's spine (property record + visit tracking) is built end to end, and Slice 2's
-equipment record has readers and write paths. What that means concretely:
+Current test and migration counts are in [`notes/start-here.md`](notes/start-here.md). What works:
 
-| Area | State |
-|---|---|
-| Schema | Customers, properties, divisions, crews, visits, photos, equipment, crew-equipment assignments, auth tables. Eight migrations in `drizzle/`, `0000_slice1_core_schema.sql` through `0007_striped_gunslinger.sql` (crew size, TURF-020). `drizzle-kit check` reports no drift. |
-| Domain logic | Visit status transitions, money, date/time, `Result` — 1394 unit tests in 43 files, plus 36 integration tests against real Postgres and object storage. |
-| Authorization | Role model, permissions, guards, route policy: **written and tested.** |
-| Authentication | **Wired.** Better Auth, email + password, real sessions. Both demo logins work. |
-| Screens | 24 pages and 3 route handlers. Landing, sign-in, the crew day route, the office day board, and full list/create/edit paths for customers, properties and equipment. Every app screen reads real queries. |
-| Equipment (Slice 2) | **Has readers.** `/equipment`, `/equipment/new`, `/equipment/[id]/edit`, and an assignment history at `/equipment/[id]/assignments` (TURF-032, TURF-033). |
-| Write paths | Crew Complete/Skip persists through a durable offline outbox and survives a reload (TURF-013). `createVisit` has a route (`/properties/[id]/visits/new`) and the office crew-note edit persists through `updateCrewNotes`. |
-| Photo upload | **Built** (TURF-022). `uploadVisitPhoto` behind a multipart route handler at `/api/photos`, resized and re-encoded through the `ImageTranscoder` adapter (sharp). |
-| Offline shell | **Built** (TURF-027). A hand-written `public/sw.js`, registered from `/today` only, so the crew screen boots with the radio off. |
-| Adapters | Geocoder (US Census, called from `createProperty`), storage (S3-compatible, hand-signed SigV4) plus an image transcoder (sharp). The `Notifier` interface and its email/push channel split exist; no real email transport is wired yet (TURF-019). No weather adapter yet. |
-| Seed data | **Built and working** (`src/db/seed/`, `npm run db:seed`), with a separate destructive reset (`npm run db:reset-demo`). |
+| Area | Where | What it does |
+|---|---|---|
+| Crew day | `/today`, `/today/info` | The route, start and complete, photos, materials and snow depth. Works with no signal, through an offline outbox |
+| Office day | `/board`, `/crews` | Today's stops by crew, reordering, and who is on which crew |
+| Records | `/properties`, `/customers`, `/equipment`, `/info` | One durable record per property, the billing account, the fleet, and the shop binder |
+| Job costing | `/costing` | Crew size against the job, and revenue per worker-hour by crew. Office only |
+| Sales | `/leads`, `/leads/results`, `/quote`, `/q/[token]` | A call list, a public request form, quotes a customer accepts from a link, and what was won and lost |
+| Getting paid | `/invoices`, `/settings/quickbooks` | Who owes what, with reminders. Unpaid invoices can come from QuickBooks Desktop |
+| Settings | `/settings` | The business's own details, and the wording of every automatic email |
 
-### Scope, stated plainly
+Not proven yet: no email has gone through the real vendor, and QuickBooks has only been tested against a simulated
+Web Connector. Both are off on the public demo.
 
-There are **27 routable files under `src/app`** — 24 pages and 3 route handlers:
+Not built: weather and map adapters, crew-to-office messaging, web push, referrals and advertising results. Password
+reset is off (TURF-019). The order of work is in [`docs/roadmap.md`](docs/roadmap.md).
 
-| Route | What it is |
-|---|---|
-| `/` | Landing page, reachable signed out |
-| `/sign-in` | Real sign-in, either demo account |
-| `/today` | Crew day route (mobile) |
-| `/board` | Office day board, the office role's home |
-| `/properties`, `/properties/new`, `/properties/[id]`, `/properties/[id]/edit` | Office master address list and the property record |
-| `/properties/[id]/visits/new` | Book a one-off job (TURF-008) |
-| `/customers`, `/customers/new`, `/customers/[id]`, `/customers/[id]/edit` | The billing entity (TURF-009) |
-| `/equipment`, `/equipment/new`, `/equipment/[id]/edit`, `/equipment/[id]/assignments` | The fleet record and its assignment history |
-| `/info`, `/info/new`, `/info/categories`, `/info/[slug]`, `/info/[slug]/edit` | The information section, office-authored (Slice 3) |
-| `/today/info`, `/today/info/[slug]` | The same articles, crew-facing and offline-readable |
-| `/api/auth/[...all]` | Better Auth, which guards itself |
-| `/api/photos` | Multipart photo upload (TURF-022) |
-| `/api/cron/reset-demo` | The authenticated nightly demo reset (TURF-036) |
-| `/api/admin/migrate` | Authenticated, applies pending migrations. See "Applying migrations after a deploy" below |
-
-What is still missing is named in the roadmap rather than here: no weather adapter, no
-invoicing, no snow-event capture, and password reset is off (TURF-019).
+### Deploying
 
 **The demo is deployed at `turfops-mu.vercel.app`** — note the `-mu`, because `turfops.vercel.app`
 is an unrelated app that owns that name. The project's alias is only visible from
@@ -84,7 +63,8 @@ database (so the schema was proven correct while being absent from the real one)
 deployed database had these applied?"*, because answering that needs a connection to the real
 database. It was found when a seed run failed on a missing table.
 
-**After merging anything under `drizzle/`:**
+When the new code reads the new tables straight away, migrate from a staged deployment before pushing: the steps are in
+[`notes/start-here.md`](notes/start-here.md). Otherwise, **after merging anything under `drizzle/`:**
 
 ```bash
 curl -X POST https://<the-deployment>/api/admin/migrate \

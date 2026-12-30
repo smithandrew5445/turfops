@@ -1,8 +1,7 @@
 # Start here
 
-Where to pick up, and what state the app is in. Keep this short. It is a jumping-off point,
-not a history: detail belongs in the tickets, and the long traps list lives in
-`docs/session-handoff.md`.
+Where to pick up, and what state the app is in. Keep this short: replace what is out of date rather than adding
+below it. Detail belongs in the tickets, and rules and traps in `docs/session-handoff.md`.
 
 **Last updated:** 2026-12-30
 
@@ -11,108 +10,90 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 ## Read first, in this order
 
 1. `CLAUDE.md`: the stack, the portability budget, the cost rules, and the job-costing spine.
-2. `docs/session-handoff.md` § STANDING CONSTRAINTS: rules that the code does not show
-   (no AWS, never push or deploy unless asked, no employer names or personal email in the repo,
-   commit with the GitHub no-reply address). Its Indiana references are historical; the business is
-   in Minnesota.
-3. `notes/goals.md`: where each goal stands.
+2. `docs/session-handoff.md` § Standing constraints: rules the code does not show (no AWS, never push or deploy
+   unless asked, no employer names or personal email in the repo, commit with the GitHub no-reply address).
+3. `docs/roadmap.md` § Slice 7: what is being built now, and in what order.
 4. The ticket you are picking up, in `docs/tickets/`.
 
-## Where we left off (2026-12-28)
+## Who this is for right now
 
-**New direction, 2026-12-29:** the stakeholder wants sales in the platform (leads and CRM, quotes, a public
-quote form, referrals, advertising results), for one company. Order and reasons: `docs/roadmap.md` § Slice 7.
-**Live on `main` since 2026-12-30:** leads (TURF-089), automatic follow-up, invoices and settings (TURF-090, TURF-091),
-QuickBooks Desktop (TURF-092). Migrations through 0020 are applied. QuickBooks has never met a real copy; that needs
-the private copy. The public demo refuses to connect one.
+One stakeholder, who runs a lawn and snow business alone with 8 full-time employees and is not technical. He wants
+sales handled in the platform, automated as far as possible and self-explanatory. His leads come mostly from phone
+calls and Facebook. One company: each business would get its own copy, and its name, website and email domain are
+settings, never code.
 
-**Waiting for review on local branch `feat/quotes`:** TURF-093, quotes and sales results. Migration 0021 must reach
-production BEFORE the code (the order is under "Migrations 0015, 0016 and 0017" below).
+## Where we left off
 
-Real email needs `RESEND_API_KEY` on a PRIVATE deployment, never the demo. **The private copy is on hold** until the
-owner has the stakeholder's details. Still to ask him: which QuickBooks year, and whether it already sends reminders.
-Next: referrals, then advertising.
+Everything built is live on `main`, with migrations through 0021 applied in production.
 
-Between midnight and about 10:30am Central, four crew browser tests fail: the seeded stop's arrival is still ahead of the
-clock. Seed and run with `BUSINESS_TIME_ZONE=Asia/Tokyo`, then seed again without it.
+| Ticket | What it does |
+|---|---|
+| TURF-089 | Leads: who to call today, history, turning a lead into a customer |
+| TURF-090 | Public quote request form, automatic replies and reminders he can reword, a morning email, settings |
+| TURF-091 | Invoices: who owes what, with reminders until it is paid |
+| TURF-092 | Unpaid invoices read from QuickBooks Desktop, US dollars only |
+| TURF-093 | Quotes a customer accepts from a link, and a page on how sales are going |
 
-**Approved and pushed to `main` 2026-12-29. The owner will collect end-user feedback on the Properties page and polish it later:**
+**Two things have never met the real world**, and both need his private copy:
 
-- **TURF-087:** the nightly reset now puts back every column of a seeded row. It used to keep a visitor's
-  stop order and a few other edits forever.
-- **TURF-086 and TURF-088:** the Properties list has a search, three views (Serviced, On hold, No longer
-  serviced), town headings and the next visit. The held property is now in the default view.
+- **Email.** No message has gone through the real vendor. It needs `RESEND_API_KEY`, which must never be set on the
+  public demo. `docker-compose.yml` does not pass that variable through yet.
+- **QuickBooks.** Tested only against a simulated Web Connector. The demo refuses to connect one, on purpose.
 
-Next: Customers, Equipment, Crews and Job costing in the same style, then TURF-038. Everything below is
-also on `main` and deployed.
+## Pick up next, in order
 
-- **TURF-083 and TURF-084:** the redesign. Board, navigation, property page, crew screen and landing page.
-  The owner liked the board ("much better") and asked for the rest with the emphasis on intuitive; the
-  last three were approved and pushed to `main` on 2026-12-28. The other office pages have the new colours but their old layouts.
-- **TURF-082 is live** (pushed to `main` 2026-12-26 as `6ba11b2`; a GET without the secret now answers 404,
-  not 405). Confirmed 2026-12-28: the live board has stops dated that day.
-- **TURF-085:** tapping a stop on the crew's route opens it, with or without signal. A crew cannot
-  start a stop while another is running (owner confirmed 2026-12-28). 
-- Checked 2026-12-26: 2030 unit, 141 integration, e2e 212 passed and 1 failed (the known S3 one). If an e2e
-  run stalls or times out in odd places, check `pmset -g log`: the laptop sleeps with its lid closed.
+1. **Referrals:** who sent whom, and a credit once the first job is done. No ticket yet.
+2. **Advertising results:** cost per campaign, then per lead, per customer, and profit. No ticket yet.
+3. **The stakeholder's private copy**, when his details arrive (below). It can jump the queue.
+4. **Restyle Customers, Equipment, Crews and Job costing** to match the redesigned pages. They have the new colours
+   but their old layouts. The Properties list also gets a polish once end-user feedback is in.
+5. **The rest of snow:** TURF-038 (who was driving), 017 (billable equipment hours), 016 (materials reconciliation).
+6. **Small fixes:** TURF-026, 057, 070, 073.
 
-## Before that (2026-12-22)
+Before the private copy holds real records, TURF-043 (scheduled backups) has to be finished.
 
-**TURF-069, crew membership, is shipped.** All six steps of the ticket's build order are on `main`: the office
-roster and day lookup at `/crews`, the optional "Who was here?" box on the crew's stop screen, and a line on
-the visit when the recorded headcount and the crew list disagree. **Next feature: TURF-038**, which
-builds on this ticket.
+## Waiting on the owner
 
-- **The scheduled demo reset did not run (fixed on the branch above).** Vercel Cron sends GET;
-  `src/app/api/cron/reset-demo/route.ts` exports only POST, so production answers 405 (confirmed 2026-12-22).
-  Runs made by hand with POST do work, which hid it. On 2026-12-22 the newest live visits were dated Dec 21,
-  so the board and the crew's `/today` were empty, and anything visitors type stays until a manual run.
-- Still to check on the live demo once the crew has stops: the "Who was here?" box. It is tested locally only.
-
-- Migrations 0015, 0016 and 0017 went to production BEFORE the code did. The migrate endpoint only knows the
-  files in its own build, so the order was: `npx vercel deploy --prod --skip-domain` (a production build that
-  the live address does not point at), call `/api/admin/migrate` on that build with `npx vercel curl`, then
-  push `main`. Use the same order for any migration the new code reads straight away.
-- `vercel curl` added a Protection Bypass for Automation secret to the Vercel project. It stays until revoked
-  under Deployment Protection.
+- **Ask the stakeholder:** which year of QuickBooks Desktop (pressing F2 inside it shows this; 2015 or later is
+  needed), and whether QuickBooks already emails payment reminders. If it does, customers would be chased twice.
+- **For the private copy:** his business details, website, email domain, and where it will be hosted.
+- Turn on **push protection** for secret scanning (GitHub Settings, Advanced Security).
+- Optional: the S3 values in the local `.env` for photos, and revoking the old R2 tokens (TURF-071).
 
 ## Current state
 
 | | |
 |---|---|
-| Repo | https://github.com/smithandrew5445/turfops, **public** since 2026-12-22. `main` is the only branch |
-| `main` | Pushed and deployed. Production runs the tip of `main` |
+| Repo | https://github.com/smithandrew5445/turfops, public. `main` is what is deployed |
 | Live demo | https://turfops-mu.vercel.app. **Not** `turfops.vercel.app`, which is someone else's app |
-| Deploys | A push to `main` auto-deploys to Production through Vercel's GitHub integration |
-| Tests (2026-12-22, local) | 2006 unit (89 files) · 141 integration + 1 skipped · e2e 208 passed, 1 failed (the S3 one, below) |
-| Accessibility | axe scans 15 public, office and crew pages in e2e (`e2e/accessibility.spec.ts`, `e2e/a11y-public-pages.spec.ts`) and fails on any WCAG A/AA violation |
-| Migrations | 18 (0000–0017), all applied in production |
-| Seed data | Fully fictional, including seed keys and photo storage paths. `src/db/seed/fictional.test.ts` enforces it |
-| License | All rights reserved (`LICENSE`). `package.json` says `UNLICENSED` |
-| Support email | `support@andrewsmithdev.com`, an ImprovMX alias on the owner's domain. Reroute it in ImprovMX, not in code |
-| Tickets | 91 files, TURF-001 → TURF-091 |
+| Deploys | A push to `main` deploys to production |
+| Demo reset | Every night at 09:00 UTC (3am Central in winter). New sample data appears only after it runs |
+| Unit tests | 2143 passed, 101 files |
+| Integration | 199 passed, 1 skipped |
+| Browser | 230 passed, 190 skipped, 1 failed: `info.spec.ts` publish control, which needs S3 locally |
+| Migrations | 22 (0000 to 0021), all applied in production |
+| Seed data | Fictional, enforced by `src/db/seed/fictional.test.ts` |
+| Tickets | TURF-001 to TURF-093 |
 
-### Done 2026-12-21 → 22
+Old local branches (`feat/*`, `fix/*`, `ui/*`, `work/*`, `turf-069-*`) are finished work. **Never push
+`backup/pre-rewrite`:** it is the history from before the 2026-12-21 rewrite, which removed private details.
 
-- **History rewritten** (git-filter-repo, force-pushed): no employer name or internal details, no
-  personal email in files, messages or author metadata, no real addresses, coordinates, phones or
-  business names. Every commit is `Andrew Smith <25306751+smithandrew5445@users.noreply.github.com>`.
-  **Any clone made before 2026-12-21 (the Windows machine) has the old history: re-clone, never push
-  from it.**
-- **Shipped and deployed:** TURF-077 (odometer prompt), 072 (seed-freshness check), 037 (where snow
-  may not be piled, migration 0014), 063 (signed-URL helper), 061 (`npm run smoke:photos`, passes
-  against production), 078 (seasonal demo: plow nights Nov 15 – Mar 31).
-- **The nightly demo reset was failing every night since ~2026-08-31** (TURF-080): a seeded photo sat on
-  a visit whose id comes from a moving date. Fixed; the reset now returns 200.
-- **The reset now uploads missing seed photos** (TURF-079) **and deletes files no row references**
-  (TURF-081): a demo-named bucket only, a one-hour grace period, and it refuses if a seeded key has no
-  row. Storage calls in the reset retry twice on an `unavailable` result.
-- Seed keys renamed away from the old real names (callahan, bexley, westfield and others).
-- Legal: all-rights-reserved LICENSE, real support alias (TURF-075), privacy policy matches what the
-  code does, last-updated 2026-12-22. The Vercel-logo favicon replaced with an original icon.
-- Accessibility: subtle text colour fixed to pass WCAG AA, plus small targets and list markup.
+## Releasing a change that has a migration
 
-### Local machine
+The database goes first, because the new code reads the new tables straight away. The migrate endpoint only knows the
+files in its own build, so:
+
+1. From a clean, committed branch: `npx vercel deploy --prod --skip-domain --yes`. The live address does not move.
+2. POST to `/api/admin/migrate` on that deployment with `npx vercel curl`, sending `Authorization: Bearer` and the
+   `CRON_SECRET`. Expect `"status":"migrated"` with the new migration named. Calling it twice is safe.
+3. Fast-forward `main` and push. Watch the `verify` run for that commit (`gh run list --commit <sha>`); the newest
+   run on `main` can be an unrelated Dependabot one.
+4. Sign in to the live demo and open the pages that changed.
+
+Never pass the secret through `sed` to hide it: it can contain `/`, and the error prints it. Use Python's
+`str.replace` on captured output.
+
+## Local machine
 
 - **Mac:** Postgres.app on port **5432**, database `turfops`, user `andrew`, no password. The local
   `.env` points there, with generated local-only secrets. Cloned over HTTPS because this machine has
@@ -121,47 +102,27 @@ builds on this ticket.
 - **S3 is unset locally**, so seeded photos and binder images 404 here. That is the one e2e failure
   (`info.spec.ts` › publish control, failing on console 404s). It is environmental, not a regression.
 - Production's `CRON_SECRET` is Sensitive in Vercel and cannot be read back. To run the reset or the
-  migrate endpoint by hand, the owner pastes it into a scratch file for the session and it is deleted
-  afterwards.
-
-## Pick up next, in order
-
-1. **The rest of snow:** TURF-038 (who was driving), 017 (billable equipment hours), 016 (materials
-   purchase reconciliation).
-2. **Small fixes:** TURF-026 (a rejected write cannot be cleared), 070 (quantity with no product is
-   invisible to the no-salt report), 073 (oversized upload has no error body on Vercel), 057.
-3. **Before phase 2:** TURF-043 (scheduled backups need the VPS), TURF-035 (licence and insurance
-   expiry).
-4. **Later:** TURF-029/030 (equipment per visit, hour meters), 025, 040, 015, and the partial
-   leftovers 018, 019, 049, 050, 056.
+  migrate endpoint by hand, the owner puts it in a file outside the repo.
 
 ## Before you debug anything
 
-- **Re-seed first** (`npm run db:seed`). The seed derives "today" when it runs, so after the date
-  rolls over, every crew e2e spec fails against an empty route. The seed-freshness setup step says so
-  by name.
-- **Anything fixed-date in the seed drifts.** Three times now, a literal or date-derived key sat beside
-  clock-derived rows and something broke as the calendar moved. Derive dates from `TODAY`, and keep
-  ids stable when dates move.
-- Confirm the live URL with `npx vercel alias ls`, not `vercel ls`.
-- The full traps list is in `docs/session-handoff.md` § Traps.
+- **Seed first** (`npm run db:seed`). "Today" is fixed when the seed runs, so after midnight every crew test fails
+  against an empty route.
+- **Four crew browser tests fail early in the morning.** The seeded stop in progress has an arrival time that is
+  still ahead of the clock (5:20am in the winter data, 10:22am in the mowing data), so it cannot be completed. Seed and
+  run with `BUSINESS_TIME_ZONE=Asia/Tokyo`, then seed again without it. No ticket yet for a proper fix.
+- **Quotes tests need a real build.** Against `npm run dev`, `quotes.spec.ts` fails on its check that no buttons are
+  left after a yes. The likely cause is the dev toolbar's own button.
+- **Dates in the seed drift.** Derive them from `TODAY`, and keep ids stable when dates move.
+- If a browser run stalls in odd places, check `pmset -g log`: the laptop sleeps with its lid closed.
 
 ## Commands
 
 ```bash
 npm install
-npm run db:seed          # always first
-npm run verify           # unit + typecheck + lint
-npm run test:db          # integration, against a scratch Postgres
-npx playwright test --reporter=line
+npm run db:migrate && npm run db:seed   # always first
+npm run verify                          # types, lint, unit tests
+npm run test:db                         # integration, against a scratch Postgres
+npx playwright test                     # builds and uses port 3000, so stop the dev server first
 DEMO_OFFICE_EMAIL=demo.office@turfops.example DEMO_OFFICE_PASSWORD=demo-office-2026 npm run smoke:photos
 ```
-
-## Owner actions outstanding
-
-- Turn on **push protection** for secret scanning (Settings → Advanced Security). Secret scanning and
-  Dependabot security updates are already on.
-- Add the S3 (R2) values to `.env` from your password manager if you want photos locally.
-- Provision a VPS when phase 2 becomes real. It unblocks TURF-043.
-- Optional, set aside for now: revoke the old R2 tokens (TURF-071), and ask GitHub Support to purge
-  the pre-rewrite commits from its caches.

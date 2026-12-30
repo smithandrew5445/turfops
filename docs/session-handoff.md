@@ -1,10 +1,8 @@
-# Session handoff — 2026-08-31
+# Rules and traps
 
-Where this stands, what to do first next time, and the traps that cost time in this session.
-
-**Read this file, then `docs/roadmap.md`, then whichever ticket you pick up.** Everything below was
-verified at the time of writing rather than recalled; where something is a claim rather than a check, it
-says so.
+What the code does not tell you: the standing constraints, how work gets checked, and the traps that have cost time.
+**For where things stand and what to do next, read `notes/start-here.md`.** The dated status that used to be here
+(August 2026) is in git history.
 
 ---
 
@@ -34,7 +32,7 @@ history was rewritten on 2026-12-21 to remove that employer's name and internal 
 
 ### 2. Never publish or push without being asked
 
-The repo is `git@github.com:smithandrew5445/turfops.git`. Pushing, deploying, or creating anything
+The repo is `smithandrew5445/turfops` on GitHub, and it is public. A push to `main` deploys. Pushing, deploying, or creating anything
 public is an explicit-request-only action, every time. Prior permission does not carry forward.
 
 ### 3. Commits use the GitHub no-reply address, not a personal email
@@ -63,111 +61,17 @@ convenience. `.env*` files are likewise absent by design. A restore needs `.env`
 
 ---
 
-## State
-
-| | |
-|---|---|
-| Unit tests | **1848 passing** (74 files) |
-| Integration tests | **103 passing** (11 files) |
-| e2e | **160 passing** — green in both parallel and `--workers=1` runs |
-| typecheck / lint / `next build` | clean |
-| Working tree | **CLEAN** — everything pushed; local `main` == `origin/main` at `7876a7c`+ |
-| Live demo | **https://turfops-mu.vercel.app** — running `7876a7c`, deployed and verified 2026-08-31. TURF-028 (d) confirmed live, including the office write round trip |
-| Nightly reset cron | **installed and verified** (`0 9 * * *`, registered and enabled) |
-| Migrations | **12 applied** (0000–0011) |
-| ADRs | **16 recorded** |
-| Open tickets | **74 files** in `docs/tickets/` |
-
-### The live demo URL, because this cost real time
+## The live demo URL, because this cost real time
 
 **The demo is `turfops-mu.vercel.app`.** `turfops.vercel.app` is **an unrelated app** that happens to own
 that name. I spent several turns concluding the deployment was stale and its photos broken — both wrong,
 both about someone else's site.
 
-`vercel ls` prints *deployment* URLs, which are protected and 302. The project's alias is only visible
-from **`vercel alias ls`**. Start there.
+`vercel ls` prints *deployment* URLs, which are protected and 302. `vercel alias ls` shows the name but can list an old
+deployment beside it. **`npx vercel inspect https://turfops-mu.vercel.app`** shows what is really being served.
 
 ---
 
-## What shipped since the last handoff — 2026-08-27 to 08-31
-
-1. **Slice 6 increment 1 — the job-costing analysis screen** (`/costing`). Three separate aggregates
-   (own / given / received) because joining assists before grouping double-counts hours. Revenue per
-   worker-hour is suppressed below a 5-visit sample rather than shown as a precise-looking lie.
-2. **TURF-068 — manual route sequencing** (ADR-0009's `display_sequence`). Per-row up/down buttons on
-   `/board`, native form submit so it degrades without JavaScript, the WHOLE order submitted for
-   idempotency under double-tap. Migration 0010. Verified live: the reorder persists across reload and
-   reaches the crew screen.
-3. **TURF-036's last criterion discharged** — the person-shaped boundary. `person-shaped.test.ts` scans
-   the schema for 18 column fragments (`ssn`, `home_address`, `pay_rate`, `driver_license`…) against an
-   allow-list. No person record is reachable on the public demo, gated by SEED and never by a flag.
-4. **TURF-028's materials capture** — preset product plus free-text quantity, stored as
-   `"Bulk salt · ~350 lb"`: greppable at the front, honest at the back. Gate is snow OR treatment after
-   `green-thumb` corrected the DOMAIN, not just the demo (late August is peak curative grub-control in
-   central Indiana, and treatment materials are ~35% of that invoice, same as salt on a push).
-5. **TURF-028 (d) — the no-salt exception**, which CLOSES TURF-028. Field reveal (unenforced) plus an
-   office worklist on `/board` where "requires an explicit reason" is actually enforced. Migration 0011.
-6. **TURF-070 and TURF-071 filed** — a real materials blind spot, and unrevoked R2 tokens.
-
-**All verified green**: `npm run verify` = **1848 / 74 files**, `npm run test:db` = **103 / 11 files**,
-`npx playwright test` = **160 passed** (parallel and `--workers=1`), `npm run build` clean.
-
----
-
-## What to pick up next, in order
-
-### 0. DONE — `7876a7c` deployed and verified live 2026-08-31
-
-TURF-028 (d) runs in production. All 7 no-salt specs pass against
-`https://turfops-mu.vercel.app`, including the office write round trip — the collapsed
-"Record what they said" form saves the reason and moves the row out of the unexplained group. The
-landing page serves 1848 / 12 migrations, confirming the deployed code is current.
-
-**Two findings from running the suite against production, which is worth doing after every deploy:**
-
-- **TURF-073 (new)** — an oversized upload returns 413 with **no error body** on Vercel, while it
-  carries `PHOTO_TOO_LARGE` locally. The platform proxy aborts before the handler can reply. The
-  safety property holds (refused, nothing stored); the crew-facing MESSAGE is what is lost.
-- **`route-order.spec.ts:247` fails against production in parallel, passes serially and passes
-  locally.** Not a defect in the deploy. `withSeededDayLock` guards the DATABASE, but against a live
-  deployment the APP SERVER is shared too, so Next can serve a cached `/board` render populated by
-  whichever spec loaded it last while the rows underneath are correct. Use `--workers=1` when pointing
-  the suite at production.
-
-### 1. TURF-043 — backup veto on phase 2
-
-The highest-consequence open item: it is the one that can lose real data. `sentinel` owns it.
-
-### 2. TURF-053 / 066 / 067 — dead controls and lying copy
-
-Cheap, and they are what a hiring manager clicks. Same family as TURF-041's nine dead links.
-
-### 3. TURF-014 / 016 / 017 — the snow work
-
-Largest remaining domain area, and September is the right time to start it. Snow is structurally
-different from mowing (event-driven, overnight, compressed window, four contract types, materials and
-liability documentation) — see `CLAUDE.md` and `docs/domain-rules.md` § 6.
-
-### 4. TURF-069 — crew membership, UNBLOCKED 2026-08-31 and re-scoped
-
-The owner answered: he knows who takes which truck, they rarely switch, and he wants the OPTION to note
-it. `green-thumb` and `scope-warden` reviewed the re-scope and DISAGREED — one endorsed a standing
-table, the other argued it is wrong for snow. Both were put to the owner, who chose to build **both
-halves**: a standing crew-membership table (right for mowing, ~5–10 rows a year, mirrors
-`crew_equipment_assignments`) plus an optional per-visit note (right for snow, where composition differs
-every night and the driver is often a subcontractor with no row to point at).
-
-**Read the ticket before starting — three rulings and seven traps.** The load-bearing ones: staleness
-must be VISIBLE (a stale standing record fails invisibly, unlike a stale gate code); Half B must NEVER
-default from Half A, or a stale roster launders itself into a liability record; and `PURGE_ALL` must
-exist in `seeded-ids.ts` first, because gating by flag is forbidden and gating by seed needs it.
-
-A middle option — Half B alone, size S — was offered and not taken. It remains the known-good fallback
-if Half A decays as predicted.
-
-### 5. TURF-061, TURF-063 — smaller, still open
-
----
 ## Process findings — worth more than any single ticket
 
 These are the lessons earned from evidence this session. They shape how the next session should work.
@@ -196,22 +100,9 @@ I tested a LAYER instead of the path the user takes. The binder images (tested t
 
 ---
 
-## Owner actions outstanding
+## Traps — read before debugging anything
 
-**The TurfOps GitHub repo is still PRIVATE.** It must go public for the personal website's links to work — the site's central claim is "work you can verify", and every "read the code" link 404s until then. The repo IS clean: employer strings and `.turfops/` were stripped from all 101 commits with `filter-repo`, verified zero hits in content and commit messages, and no credential was ever committed.
-
-~~The landing page's "not built" list is stale~~ — **corrected in TURF-074 (2026-09-22).** Note
-`page-stats.test.ts` still cannot catch prose claims, only the four numbers.
-
-~~No CI~~ — **`.github/workflows/verify.yml` runs `npm run verify` on push** (added in `c18a5b3`).
-
-**A VPS**, whenever phase 2 becomes real — still the only thing blocking backup sign-off.
-
----
-
-## Traps that cost time this session — read before debugging anything
-
-### NEW 2026-08-31 — the four that cost the most
+### The four that cost the most (2026-08-31)
 
 1. **A STALE SEED LOOKS EXACTLY LIKE A CODE REGRESSION.** `crew-size.spec.ts` failed in a full run and
    passed alone. The cause was the calendar rolling from Aug 29 to Aug 31 while the seeded "today" stayed
@@ -243,7 +134,7 @@ I tested a LAYER instead of the path the user takes. The binder images (tested t
 
 ### Current traps (facts about the world)
 
-1. **`turfops.vercel.app` is not this project.** See "The live demo URL" section above. Use `vercel alias ls`.
+1. **`turfops.vercel.app` is not this project.** See "The live demo URL" above.
 
 2. **`wrangler r2 bucket info`'s `object_count` is eventually consistent.** It read 0 for over a minute after an object provably existed. Check existence **by key** (`FileStore.exists`); the count briefly agrees with "the fake store swallowed the bytes", which is a much worse failure.
 
@@ -300,43 +191,3 @@ When something does not add up, read the log, the trace, or the vendor's documen
 re-reasoning. And when a fix lands, **break it and watch the test fail** — that practice caught a badge
 test that passed with the feature disabled, and a cap test that was measuring nothing. But break the
 CODE, not a comment.
-
----
-
-## Keep `.turfops/notes.log` current
-
-`.turfops/notes.log` is the running session log that `dashboard.sh` displays. **It went unwritten from
-2026-08-21 to 2026-08-25** — four days, everything from Slice 2's close through TURF-052 — and is now
-backfilled from git.
-
-The cause is worth naming so it does not recur: the log is referenced by `dashboard.sh` and by **no
-document**, so nothing prompted an update and the habit simply lapsed. It is now referenced here.
-
-**Append to it at every meaningful milestone** — a ticket closing, a defect found, a correction of an
-earlier claim, a decision that needed the owner. One line per fact, `[YYYY-MM-DD HH:MM]` prefix, and
-prefer the uncomfortable entries: the four most useful lines in the whole file are the ones recording
-that I was wrong (R2 versioning, the two bad TURF-046 diagnoses, my own bypassable cap, and probing the
-wrong site for several turns). Detail belongs in the ticket; this file is the index.
-
-## How to pick up
-
-```bash
-cd /path/to/turfops
-npm install
-npm run db:seed                                          # DO THIS FIRST — see the note below
-npm run verify                                           # expect 1848 passing (74 files)
-npm run test:db                                          # expect 103 passing (11 files)
-npx playwright test --reporter=line                      # expect 160 passing
-npx vercel alias ls                                      # confirm the live URL before probing it
-```
-
-**RE-SEED BEFORE BELIEVING ANY E2E FAILURE.** The seed derives "today" at seed time, so once the
-calendar rolls past it, today's route is EMPTY and every crew-facing spec fails against nothing. That
-happened on 2026-08-31: `crew-size.spec.ts` failed, looked like a real regression in the work in
-flight, and was cured by `npm run db:seed` with no code change. It is the single cheapest wrong
-diagnosis to avoid on this project.
-
-Then read `docs/roadmap.md` for the build order and `docs/tickets/` for the 74 ticket files. `CLAUDE.md`
-remains binding: the portability budget, the cost rules, and the job-costing spine are the three things
-that shape every decision — and the standing constraints at the top of THIS file are binding too, since
-they do not appear anywhere in the code.

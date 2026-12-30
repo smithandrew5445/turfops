@@ -1,7 +1,7 @@
 # TURF-093: quotes a customer can say yes to, and how sales are going
 
 Slice: 7 — Sales
-Status: review
+Status: done
 Size: L
 
 ## Why
@@ -19,7 +19,7 @@ of work and which advertising pays off.
 - [x] A quote stops taking answers after its date, once replaced, or once the lead is closed
 - [x] One page shows quotes still open, what was won and lost and why, and where the work comes from
 - [x] Crew accounts cannot see any of it
-- [ ] Owner has reviewed it
+- [x] Owner has reviewed it, and it is live
 
 ## Notes
 

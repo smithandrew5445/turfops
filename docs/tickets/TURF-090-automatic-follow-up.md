@@ -1,7 +1,7 @@
 # TURF-090: follow up with leads automatically
 
 Slice: 7 — Sales
-Status: review
+Status: partial (live; waits for a private copy to test against the real service)
 Size: L
 
 ## Why
@@ -24,7 +24,7 @@ phone and Facebook. Every reply, reminder and date he has to remember is time he
 - [x] Nothing is hardcoded to one business. Each business still runs its own copy (no multi-tenancy)
 - [x] Without `RESEND_API_KEY` nothing is ever emailed. The public demo has none and must stay that way
 - [ ] A real email has been sent through the real vendor from a real domain
-- [ ] Owner has reviewed it
+- [x] Owner has reviewed it, and it is live
 
 ## Notes
 
