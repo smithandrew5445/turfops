@@ -35,5 +35,7 @@ using the reminders, and a payment he forgot to mark here means emailing someone
 - An invoice for a job goes to the customer above the job.
 - A contact detail typed here is kept, except that an email changed in QuickBooks afterwards wins.
 - The file id survives a disconnect, because QuickBooks refuses the same app under a new one.
-- Amounts are read as US dollars. A company file with several currencies is not handled.
+- Amounts are read as US dollars, which is all he bills in (confirmed 2026-12-30). Several currencies are not handled.
 - `saxes` was added to parse XML: strict, one small dependency, and document types are refused.
+- Confirmed 2026-12-30: his PC runs Windows. Still to ask him: which year of QuickBooks Desktop (2015 or newer is
+  needed), and whether QuickBooks already emails payment reminders, so customers do not get both.
