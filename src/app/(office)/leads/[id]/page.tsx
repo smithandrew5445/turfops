@@ -4,12 +4,14 @@ import { notFound } from 'next/navigation'
 
 import { requirePermission } from '@/auth/guard'
 import { LogLeadForm, LoseLeadForm, ReopenLeadForm } from '@/components/office/lead-forms'
+import { QuotePanel } from '@/components/office/quote-panel'
 import { LeadContact, LeadStageMark, leadSourceText } from '@/components/office/lead-parts'
 import type { LeadRecord } from '@/components/office/lead-view-model'
 import { LinkButton } from '@/components/ui/button'
 import { brand } from '@/config/brand'
 import { getLead } from '@/db/queries/leads'
 import { getRecentDeliveries } from '@/db/queries/messages'
+import { getQuote } from '@/db/queries/quotes'
 import { businessLocalDate } from '@/lib/datetime'
 import { isOpenStage, LEAD_LOST_REASON_LABEL, LEAD_STAGE_LABEL } from '@/lib/leads'
 
@@ -28,6 +30,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const lead = await getLead((await params).id, { role: auth.data.role }, businessLocalDate())
   if (lead === null) notFound()
   const emails = await getRecentDeliveries({ role: auth.data.role }, { leadId: lead.id })
+  const quote = await getQuote(lead.id, { role: auth.data.role }, businessLocalDate())
   const isOpen = isOpenStage(lead.stage)
   const cityLine = [lead.city, [lead.state, lead.postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', ')
 
@@ -55,6 +58,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
 
       <div className="mt-6 grid items-start gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="space-y-6">
+          <QuotePanel lead={lead} quote={quote} isOpen={isOpen} />
           {isOpen ? (
             <section aria-labelledby="lead-log" className={PANEL}>
               <h2 id="lead-log" className={`${H2} mb-3`}>

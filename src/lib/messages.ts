@@ -4,6 +4,7 @@
 
 export const MESSAGE_KINDS = [
   'lead_reply',
+  'quote_sent',
   'quote_reminder_1',
   'quote_reminder_2',
   'invoice_due_soon',
@@ -19,8 +20,10 @@ export function isMessageKind(value: unknown): value is MessageKind {
 
 /** The blanks an owner can use. Written in square brackets because that is how people mark a blank. */
 const LEAD_BLANKS = ['first name', 'business name', 'business phone'] as const
+const REMINDER_BLANKS = [...LEAD_BLANKS, 'quote link'] as const
+const QUOTE_BLANKS = [...REMINDER_BLANKS, 'quote number', 'quote price'] as const
 const INVOICE_BLANKS = [...LEAD_BLANKS, 'invoice number', 'amount', 'due date'] as const
-export type MessageBlank = (typeof INVOICE_BLANKS)[number]
+export type MessageBlank = (typeof INVOICE_BLANKS)[number] | (typeof QUOTE_BLANKS)[number]
 export type MessageValues = Partial<Readonly<Record<MessageBlank, string>>>
 
 export type MessageContent = {
@@ -58,18 +61,40 @@ If it can’t wait, call us at [business phone].
 
 [business name]`,
   },
+  quote_sent: {
+    title: 'Your quote',
+    group: 'leads',
+    when: 'when you write a quote and press Email it',
+    waitUnit: null,
+    waitDays: null,
+    isOn: true,
+    blanks: QUOTE_BLANKS,
+    subject: 'Your quote from [business name]',
+    body: `Hi [first name],
+
+Here is your quote: [quote price].
+
+See the details and say yes here:
+[quote link]
+
+Questions? Reply to this email or call [business phone].
+
+[business name]`,
+  },
   quote_reminder_1: {
     title: 'First quote reminder',
     group: 'leads',
-    when: 'after you mark a lead as Quoted',
+    when: 'after you give someone a quote',
     waitUnit: 'days after the quote',
     waitDays: 3,
     isOn: true,
-    blanks: LEAD_BLANKS,
+    blanks: REMINDER_BLANKS,
     subject: 'Any questions about your quote?',
     body: `Hi [first name],
 
 I wanted to check that you got our quote and see if you have any questions.
+
+[quote link]
 
 Reply to this email or call [business phone] and we can get you on the schedule.
 
@@ -82,11 +107,13 @@ Reply to this email or call [business phone] and we can get you on the schedule.
     waitUnit: 'days after the quote',
     waitDays: 10,
     isOn: true,
-    blanks: LEAD_BLANKS,
+    blanks: REMINDER_BLANKS,
     subject: 'Should we keep your spot?',
     body: `Hi [first name],
 
 We haven’t heard back about your quote, so this is the last reminder we’ll send.
+
+[quote link]
 
 If you’d still like the work done, reply to this email or call [business phone].
 
@@ -169,9 +196,9 @@ export function unknownBlanks(kind: MessageKind, text: string): string[] {
   return [...text.matchAll(BLANK)].map((match) => match[1] ?? '').filter((name) => !known.has(name.trim().toLowerCase()))
 }
 
-/** A blank with no value becomes nothing, rather than reaching a customer as "[amount]". */
+/** A blank with no value becomes nothing, rather than reaching a customer as "[amount]", and leaves no gap. */
 export function fillBlanks(text: string, values: MessageValues): string {
-  return text.replace(BLANK, (_whole, name: string) => values[name.trim().toLowerCase() as MessageBlank] ?? '')
+  return text.replace(BLANK, (_whole, name: string) => values[name.trim().toLowerCase() as MessageBlank] ?? '').replace(/\n{3,}/g, '\n\n')
 }
 
 /**
@@ -190,4 +217,7 @@ export const SAMPLE_VALUES: Required<MessageValues> = {
   'invoice number': '1042',
   amount: '$240.00',
   'due date': 'Jan 15, 2027',
+  'quote number': '1001',
+  'quote price': '$45.00 each visit',
+  'quote link': 'https://your-link-goes-here',
 }

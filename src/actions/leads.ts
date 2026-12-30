@@ -9,6 +9,7 @@ import { db } from '@/db/client'
 import { customers } from '@/db/schema/customers'
 import { leadEvents, leads } from '@/db/schema/leads'
 import { properties } from '@/db/schema/properties'
+import { quotes } from '@/db/schema/quotes'
 import { businessLocalDate } from '@/lib/datetime'
 import { nextFollowUp, OPEN_LEAD_STAGES } from '@/lib/leads'
 import { err, ok, type Result } from '@/lib/result'
@@ -32,6 +33,10 @@ const NOT_OPEN = {
   code: 'LEAD_NOT_OPEN',
   message: 'This lead is already closed, or it was removed. Reload the page to see where it stands.',
 } as const
+
+/** Closing the lead answers the quote too, when they told him in person. One answered online keeps its record. */
+const answerOpenQuote = (tx: Pick<typeof db, 'update'>, leadId: string, status: 'accepted' | 'declined') =>
+  tx.update(quotes).set({ status, answeredAt: new Date() }).where(and(eq(quotes.leadId, leadId), eq(quotes.status, 'open')))
 
 const isOpen = (id: string) => and(eq(leads.id, id), inArray(leads.stage, [...OPEN_LEAD_STAGES]))
 
@@ -122,6 +127,7 @@ export async function loseLead(input: unknown): Promise<LeadResult> {
       .where(isOpen(id))
       .returning({ id: leads.id })
     if (row === undefined) return false
+    await answerOpenQuote(tx, id, 'declined')
     await tx.insert(leadEvents).values({ leadId: id, note, toStage: 'lost', userId: auth.data.session.userId })
     return true
   })
@@ -209,6 +215,7 @@ export async function winLead(input: unknown): Promise<Result<{ leadId: string; 
     if (property === undefined) throw new Error('winLead: property insert returned no row.')
 
     await tx.update(leads).set({ customerId }).where(eq(leads.id, id))
+    await answerOpenQuote(tx, id, 'accepted')
     await tx.insert(leadEvents).values({ leadId: id, toStage: 'won', userId: auth.data.session.userId })
     return { propertyId: property.id }
   })

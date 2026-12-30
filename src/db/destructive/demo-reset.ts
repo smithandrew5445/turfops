@@ -12,6 +12,7 @@ import { equipmentDailyLogs } from '@/db/schema/equipment-logs'
 import { infoArticleImages, infoArticles, infoCategories } from '@/db/schema/info'
 import { photos } from '@/db/schema/photos'
 import { properties } from '@/db/schema/properties'
+import { quoteLines, quotes } from '@/db/schema/quotes'
 import { visitCrewAssists, visitStatusEvents, visits } from '@/db/schema/visits'
 import { assistRows, customerRows, photoRows, propertyRows, statusEventRows, visitRows } from '@/db/seed/data'
 import { assignmentRows, equipmentDailyLogRows, equipmentRows } from '@/db/seed/equipment'
@@ -19,6 +20,7 @@ import { infoArticleRows, infoCategoryRows } from '@/db/seed/info'
 import { infoImageRows } from '@/db/seed/info-image-data'
 import { businessSettingsRows, invoiceRows } from '@/db/seed/business'
 import { leadEventRows, leadRows } from '@/db/seed/leads'
+import { quoteLineRows, quoteRows } from '@/db/seed/quotes'
 
 import { PURGE_ALL, PURGE_ORDER, type PurgeTarget } from './seeded-ids'
 
@@ -134,6 +136,8 @@ export async function resetDemoDatabase(writer: Writer): Promise<ResetReport> {
     // After customers: a won lead points at the account it became.
     { name: 'leads', table: leads, rows: leadRows },
     { name: 'lead_events', table: leadEvents, rows: leadEventRows },
+    { name: 'quotes', table: quotes, rows: quoteRows },
+    { name: 'quote_lines', table: quoteLines, rows: quoteLineRows },
     { name: 'invoices', table: invoices, rows: invoiceRows },
     { name: 'business_settings', table: businessSettings, rows: businessSettingsRows },
     { name: 'visits', table: visits, rows: withCrewIds(visitRows, crewIds, (row) => row.assignedCrew) },

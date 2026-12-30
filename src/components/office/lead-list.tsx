@@ -89,7 +89,11 @@ function LeadRow({ lead }: { lead: LeadListRow }) {
             {lead.followUpLabel}
           </p>
         ) : null}
-        <LeadStageMark stage={lead.stage} />
+        {lead.answer === null ? (
+          <LeadStageMark stage={lead.stage} />
+        ) : (
+          <p className="text-base font-semibold text-ink">Said {lead.answer} to your quote</p>
+        )}
         <p className="text-sm text-ink-muted">
           {lead.lostReason ? LEAD_LOST_REASON_LABEL[lead.lostReason] : `Got in touch ${lead.receivedLabel}`}
         </p>

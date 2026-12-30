@@ -415,7 +415,7 @@ work earned. The last part already exists as job costing, so this slice can answ
 brings in profitable customers, which a separate CRM cannot. In order:
 
 1. **Leads and CRM** (TURF-089): the call list, history, and turning a lead into a customer.
-2. **Quotes and sales tracking:** sent, won or lost and why, win rate, value of open quotes.
+2. **Quotes and sales tracking** (TURF-093): sent, won or lost and why, win rate, value of open quotes.
 3. **Automatic follow-up** (TURF-090): a public quote form, an instant reply, reminders, a morning email, and
    a settings page where any owner enters their own business, website and email domain.
 4. **Invoice follow-up** (TURF-091): who owes what, with reminders until it is paid. Not a billing system.

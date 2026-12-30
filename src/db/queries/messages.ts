@@ -61,7 +61,7 @@ export async function getRecentDeliveries(
     .limit(20)
   return rows.map((row) => ({
     id: row.id,
-    title: isMessageKind(row.kind) ? MESSAGES[row.kind].title : 'Your morning email',
+    title: isMessageKind(row.kind) ? MESSAGES[row.kind].title : row.kind === 'owner_notice' ? 'A note to you' : 'Your morning email',
     to: row.recipientEmail,
     subject: row.subject,
     body: row.body,

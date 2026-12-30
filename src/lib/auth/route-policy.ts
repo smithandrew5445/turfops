@@ -34,6 +34,8 @@ const PUBLIC_PREFIXES = [
   '/api/cron',
   '/api/admin',
   '/calculator',
+  // A customer's quote. The long random token in the address is what lets them in (TURF-093).
+  '/q',
 ] as const
 
 /**

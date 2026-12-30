@@ -4,7 +4,7 @@ Where to pick up, and what state the app is in. Keep this short. It is a jumping
 not a history: detail belongs in the tickets, and the long traps list lives in
 `docs/session-handoff.md`.
 
-**Last updated:** 2026-12-29
+**Last updated:** 2026-12-30
 
 ---
 
@@ -22,16 +22,19 @@ not a history: detail belongs in the tickets, and the long traps list lives in
 
 **New direction, 2026-12-29:** the stakeholder wants sales in the platform (leads and CRM, quotes, a public
 quote form, referrals, advertising results), for one company. Order and reasons: `docs/roadmap.md` § Slice 7.
-**TURF-089, leads and CRM, is live** (2026-12-29, migration 0018). The rest waits on local branches, not to be
-pushed until the owner says so:
+**Live on `main` since 2026-12-30:** leads (TURF-089), automatic follow-up, invoices and settings (TURF-090, TURF-091),
+QuickBooks Desktop (TURF-092). Migrations through 0020 are applied. QuickBooks has never met a real copy; that needs
+the private copy. The public demo refuses to connect one.
 
-- `feat/lead-automation`: TURF-090 and TURF-091 (automatic follow-up, invoices, settings). Migration 0019.
-- `feat/quickbooks-desktop`, on top of it: TURF-092, unpaid invoices from QuickBooks Desktop. Migration 0020.
-  Never run against real QuickBooks yet; that needs the private copy.
+**Waiting for review on local branch `feat/quotes`:** TURF-093, quotes and sales results. Migration 0021 must reach
+production BEFORE the code (the order is under "Migrations 0015, 0016 and 0017" below).
 
-Both migrations must reach production BEFORE the code (the order is under "Migrations 0015, 0016 and 0017" below).
 Real email needs `RESEND_API_KEY` on a PRIVATE deployment, never the demo. **The private copy is on hold** until the
-owner has the stakeholder's details. After it: quotes and sales tracking.
+owner has the stakeholder's details. Still to ask him: which QuickBooks year, and whether it already sends reminders.
+Next: referrals, then advertising.
+
+Between midnight and about 10:30am Central, four crew browser tests fail: the seeded stop's arrival is still ahead of the
+clock. Seed and run with `BUSINESS_TIME_ZONE=Asia/Tokyo`, then seed again without it.
 
 **Approved and pushed to `main` 2026-12-29. The owner will collect end-user feedback on the Properties page and polish it later:**
 

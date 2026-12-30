@@ -1,3 +1,4 @@
+import type { QuoteStatus, QuoteUnit } from '@/lib/quotes'
 import type { LeadLostReason, LeadSource, LeadStage } from '@/lib/leads'
 
 // The shapes the lead screens need, declared here because components may not import from `@/db/*`.
@@ -21,6 +22,22 @@ export type LeadListRow = {
   followUpLabel: string | null
   isDue: boolean
   receivedLabel: string
+  /** What they said to the price we gave them, when they answered it themselves. */
+  answer: 'yes' | 'no' | null
+}
+
+export type QuoteRecord = {
+  number: number
+  url: string
+  status: QuoteStatus
+  isExpired: boolean
+  note: string | null
+  priceText: string
+  goodUntilLabel: string
+  writtenLabel: string
+  answeredLabel: string | null
+  answeredBy: string | null
+  lines: readonly { description: string; price: string; priceLabel: string; unit: QuoteUnit; unitLabel: string; timesPerYear: number }[]
 }
 
 export type LeadGroup = { key: string; title: string; rows: readonly LeadListRow[] }

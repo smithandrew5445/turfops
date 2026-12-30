@@ -34,9 +34,14 @@ export default async function LeadsPage({
     <>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <h1 className={PAGE_TITLE}>Leads</h1>
-        <LinkButton href="/leads/new" variant="accent" size="lg">
-          Add lead
-        </LinkButton>
+        <div className="flex flex-wrap gap-2">
+          <LinkButton href="/leads/results" variant="outline" size="lg">
+            How sales are going
+          </LinkButton>
+          <LinkButton href="/leads/new" variant="accent" size="lg">
+            Add lead
+          </LinkButton>
+        </div>
       </div>
 
       {counts.all === 0 ? null : <LeadListControls list={list} />}

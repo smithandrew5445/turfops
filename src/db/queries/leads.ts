@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, asc, desc, eq, isNull } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 
 import type {
@@ -15,6 +15,7 @@ import { db } from '@/db/client'
 import { users } from '@/db/schema/auth'
 import { customers } from '@/db/schema/customers'
 import { leadEvents, leads } from '@/db/schema/leads'
+import { quotes } from '@/db/schema/quotes'
 import { can } from '@/lib/auth'
 import { formatDate, formatWeekday, parseCalendarDate } from '@/lib/datetime'
 import { isOpenStage, LEAD_LOST_REASON_LABEL, LEAD_SOURCE_LABEL, type LeadStage } from '@/lib/leads'
@@ -46,7 +47,8 @@ const LIST_COLUMNS = {
   receivedOn: leads.receivedOn,
 } as const
 
-export type LeadDbRow = Omit<LeadListRow, 'followUpLabel' | 'isDue' | 'receivedLabel'> & {
+export type LeadDbRow = Omit<LeadListRow, 'followUpLabel' | 'isDue' | 'receivedLabel' | 'answer'> & {
+  answer?: LeadListRow['answer']
   addressLine1: string | null
   followUpOn: string | null
   receivedOn: string
@@ -98,6 +100,8 @@ export function assembleLeadList(book: readonly LeadDbRow[], filters: LeadListFi
 
   const oldestFollowUp = [...chosen].sort(
     (a, b) =>
+      // A yes goes cold fastest, so it is always the first call.
+      Number(b.row.answer === 'yes') - Number(a.row.answer === 'yes') ||
       (a.row.followUpOn ?? a.row.receivedOn).localeCompare(b.row.followUpOn ?? b.row.receivedOn) ||
       a.row.name.localeCompare(b.row.name),
   )
@@ -122,6 +126,7 @@ export function assembleLeadList(book: readonly LeadDbRow[], filters: LeadListFi
       lostReason: row.lostReason,
       followUpLabel,
       isDue,
+      answer: row.answer ?? null,
       receivedLabel: formatDate(parseCalendarDate(row.receivedOn)),
     })),
   })
@@ -146,7 +151,21 @@ export function assembleLeadList(book: readonly LeadDbRow[], filters: LeadListFi
 
 export async function getLeadList(viewer: Viewer, filters: LeadListFilters, today: string): Promise<LeadList> {
   if (!can(viewer.role, 'lead:manage')) return assembleLeadList([], filters, today)
-  return assembleLeadList(await db.select(LIST_COLUMNS).from(leads), filters, today)
+  const answered = await db
+    .select({ leadId: quotes.leadId, status: quotes.status })
+    .from(quotes)
+    .where(inArray(quotes.status, ['accepted', 'declined']))
+    .orderBy(asc(quotes.createdAt))
+  const answers = new Map(answered.map(({ leadId, status }) => [leadId, status === 'accepted' ? ('yes' as const) : ('no' as const)]))
+  // A new price since then is waiting for a new answer.
+  const waiting = await db.select({ leadId: quotes.leadId }).from(quotes).where(eq(quotes.status, 'open'))
+  for (const { leadId } of waiting) answers.delete(leadId)
+  const rows = await db.select(LIST_COLUMNS).from(leads)
+  return assembleLeadList(
+    rows.map((row) => ({ ...row, answer: isOpenStage(row.stage) ? (answers.get(row.id) ?? null) : null })),
+    filters,
+    today,
+  )
 }
 
 /** One lead with its history, or null when it does not exist or this viewer may not see it. */

@@ -60,11 +60,13 @@ export type MessageRequest = {
   values: MessageValues
   leadId?: string
   invoiceId?: string
+  /** Somebody pressed a button to send this one, so the switch for automatic messages does not apply. */
+  isAskedFor?: boolean
 }
 
 /** Writes the message to be sent. False when it is switched off, opted out of, or already written. */
 export async function queueMessage(writer: Writer, settings: Settings, request: MessageRequest): Promise<boolean> {
-  if (!settings.messagesOn) return false
+  if (!settings.messagesOn && !request.isAskedFor) return false
   const content = await getMessageContent(writer, request.kind)
   if (!content.isOn) return false
 
@@ -177,7 +179,8 @@ async function cancelPointless(database: Database): Promise<void> {
       (d.kind in ('invoice_due_soon', 'invoice_late_1', 'invoice_late_2') and exists (
         select 1 from invoices i where i.id = d.invoice_id and (i.paid_on is not null or i.reminders_paused)))
       or (d.kind in ('quote_reminder_1', 'quote_reminder_2') and exists (
-        select 1 from leads l where l.id = d.lead_id and l.stage <> 'quoted'))
+        select 1 from leads l where l.id = d.lead_id and (l.stage <> 'quoted' or exists (
+          select 1 from quotes q where q.lead_id = l.id and q.status in ('accepted', 'declined')))))
       or (d.kind like any (array['lead_%', 'quote_%']) and exists (
         select 1 from email_opt_outs o where o.email = d.recipient_email))
     )`)

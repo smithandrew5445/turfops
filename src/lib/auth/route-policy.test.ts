@@ -93,6 +93,12 @@ describe('isPublicPath', () => {
     }
   })
 
+  it('lets a customer open their quote without signing in, but not the page it is written on', () => {
+    expect(isPublicPath('/q/some-token')).toBe(true)
+    expect(isPublicPath('/quotes')).toBe(false)
+    expect(isPublicPath('/leads/1/quote')).toBe(false)
+  })
+
   it('does not treat a lookalike prefix as public', () => {
     // '/sign-in-as-admin' must not inherit '/sign-in''s public status.
     expect(isPublicPath('/sign-in-as-admin')).toBe(false)

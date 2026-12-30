@@ -8,6 +8,7 @@ import { formatDate, parseCalendarDate } from '@/lib/datetime'
 import { greetingName, type MessageKind, type MessageValues } from '@/lib/messages'
 import { formatMicros } from '@/lib/money'
 
+import { quoteUrl } from './quote-link'
 import { getMessageContent, getSettings, queueMessage, type Settings, type Writer } from './outbox'
 
 // THE ONCE-A-DAY JOB (TURF-090, TURF-091): remind whoever is due a reminder, then tell the owner what
@@ -75,20 +76,23 @@ async function queueQuoteReminders(writer: Writer, settings: Settings, today: st
   for (const kind of ['quote_reminder_2', 'quote_reminder_1'] as const satisfies readonly MessageKind[]) {
     const { waitDays } = await getMessageContent(writer, kind)
     // Counted from the latest time it was quoted. A note logged after that means they are talking.
-    const due = await writer.execute<{ id: string; name: string; email: string; quote_id: string }>(sql`
-      select l.id, l.name, l.email, q.id as quote_id
+    const due = await writer.execute<{ id: string; name: string; email: string; quote_id: string; token: string | null }>(sql`
+      select l.id, l.name, l.email, q.id as quote_id, open_quote.token
       from leads l
       join lateral (select e.id, e.occurred_at from lead_events e
                     where e.lead_id = l.id and e.to_stage = 'quoted'
                     order by e.occurred_at desc limit 1) q on true
+      left join quotes open_quote on open_quote.lead_id = l.id and open_quote.status = 'open'
       where l.stage = 'quoted' and l.email is not null
+        and (open_quote.good_until is null or open_quote.good_until >= ${today}::date)
         and (q.occurred_at at time zone ${process.env.BUSINESS_TIME_ZONE ?? 'America/Chicago'})::date + ${waitDays ?? 0}::int
             between ${today}::date - ${GRACE_DAYS}::int and ${today}::date
         and not exists (select 1 from lead_events later where later.lead_id = l.id and later.occurred_at > q.occurred_at)
         and not exists (select 1 from message_deliveries d where d.lead_id = l.id and d.business_date = ${today}::date)`)
     for (const lead of due) {
       const wrote = await queueMessage(writer, settings, {
-        kind, about: lead.quote_id, to: lead.email, leadId: lead.id, values: { 'first name': greetingName(lead.name) },
+        kind, about: lead.quote_id, to: lead.email, leadId: lead.id, 
+        values: { 'first name': greetingName(lead.name), 'quote link': lead.token === null ? '' : quoteUrl(lead.token) },
       })
       if (wrote) queued += 1
     }
@@ -99,10 +103,12 @@ async function queueQuoteReminders(writer: Writer, settings: Settings, today: st
 /** One email a day saying who to call and who owes money. Nothing to do means no email. */
 async function queueMorningEmail(writer: Writer, settings: Settings, today: string): Promise<boolean> {
   if (!settings.morningEmailOn || settings.email === null) return false
-  const calls = await writer.execute<{ id: string; name: string; phone: string | null; email: string | null; request: string | null }>(sql`
-    select id, name, phone, email, request from leads
+  const calls = await writer.execute<{ id: string; name: string; phone: string | null; email: string | null; request: string | null; said_yes: boolean }>(sql`
+    select id, name, phone, email, request,
+           exists (select 1 from quotes q where q.lead_id = leads.id and q.status = 'accepted') as said_yes
+    from leads
     where stage in ('new', 'contacted', 'quoted') and follow_up_on <= ${today}::date
-    order by follow_up_on, created_at limit 25`)
+    order by said_yes desc, follow_up_on, created_at limit 25`)
   const late = await writer.execute<{ number: string; customer: string; phone: string | null; amount_micros: string; days: number }>(sql`
     select i.number, c.name as customer, c.billing_phone as phone, i.amount_micros::text, (${today}::date - i.due_on) as days
     from invoices i join customers c on c.id = i.customer_id
@@ -126,6 +132,7 @@ async function queueMorningEmail(writer: Writer, settings: Settings, today: stri
     lines.push('', `CALL TODAY (${calls.length})`)
     for (const call of calls) {
       lines.push('', `${call.name}: ${call.phone ?? call.email}`)
+      if (call.said_yes) lines.push('They said yes to your quote. Set a day.')
       if (call.request !== null) lines.push(call.request)
       lines.push(`${base}/leads/${call.id}`)
     }

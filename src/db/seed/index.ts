@@ -15,6 +15,7 @@ import { equipmentDailyLogs } from '@/db/schema/equipment-logs'
 import { infoArticleImages, infoArticles, infoCategories } from '@/db/schema/info'
 import { photos } from '@/db/schema/photos'
 import { properties } from '@/db/schema/properties'
+import { quoteLines, quotes } from '@/db/schema/quotes'
 import { visitCrewAssists, visitStatusEvents, visits } from '@/db/schema/visits'
 
 import { credentialRows, crewRows, divisionRows, userRows } from './accounts'
@@ -31,6 +32,7 @@ import { infoArticleRows, infoCategoryRows } from './info'
 import { infoImageRows } from './info-image-data'
 import { businessSettingsRows, invoiceRows } from './business'
 import { leadEventRows, leadRows } from './leads'
+import { quoteLineRows, quoteRows } from './quotes'
 import { staleEquipmentLogIds, staleStatusEventIds, staleVisitIds } from './stale-ids'
 import { describeInfoImageObjectReport, uploadSeededInfoImageObjects } from './info-image-objects'
 import { describePhotoObjectReport, uploadSeededPhotoObjects } from './photo-objects'
@@ -407,6 +409,8 @@ export async function seed(writer: Pick<typeof db, 'insert' | 'delete'>): Promis
   // After customers: a won lead points at the account it became.
   counts.push(['leads', await upsert(writer, leads, leadRows)])
   counts.push(['lead_events', await upsert(writer, leadEvents, leadEventRows)])
+  counts.push(['quotes', await upsert(writer, quotes, quoteRows)])
+  counts.push(['quote_lines', await upsert(writer, quoteLines, quoteLineRows)])
   counts.push(['invoices', await upsert(writer, invoices, invoiceRows)])
   // Only when there is none: this is the owner's own setup, and seeding again must not replace it.
   await writer.insert(businessSettings).values([...businessSettingsRows]).onConflictDoNothing()

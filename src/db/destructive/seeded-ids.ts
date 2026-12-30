@@ -11,6 +11,7 @@ import { equipmentDailyLogs } from '@/db/schema/equipment-logs'
 import { infoArticleImages, infoArticles, infoCategories } from '@/db/schema/info'
 import { photos } from '@/db/schema/photos'
 import { properties } from '@/db/schema/properties'
+import { quoteLines, quotes } from '@/db/schema/quotes'
 import { visitCrewAssists, visitStatusEvents, visits } from '@/db/schema/visits'
 import { credentialRows, divisionRows, userRows } from '@/db/seed/accounts'
 import { assistRows, customerRows, photoRows, propertyRows, statusEventRows, visitRows } from '@/db/seed/data'
@@ -19,6 +20,7 @@ import { infoArticleRows, infoCategoryRows } from '@/db/seed/info'
 import { infoImageRows } from '@/db/seed/info-image-data'
 import { invoiceRows } from '@/db/seed/business'
 import { leadEventRows, leadRows } from '@/db/seed/leads'
+import { quoteLineRows, quoteRows } from '@/db/seed/quotes'
 
 // WHICH ROWS THE SEED OWNS — the other half of the reset.
 //
@@ -51,6 +53,8 @@ export const SEEDED_IDS: Readonly<Record<string, readonly string[]>> = {
   properties: propertyRows.map((row) => row.id).filter(isId),
   leads: leadRows.map((row) => row.id).filter(isId),
   invoices: invoiceRows.map((row) => row.id).filter(isId),
+  quotes: quoteRows.map((row) => row.id).filter(isId),
+  quote_lines: quoteLineRows.map((row) => row.id).filter(isId),
   lead_events: leadEventRows.map((row) => row.id).filter(isId),
   visits: visitRows.map((row) => row.id).filter(isId),
   visit_crew_assists: assistRows.map((row) => row.id).filter(isId),
@@ -105,6 +109,8 @@ export type PurgeTarget = {
     | typeof customers
     | typeof leads
     | typeof leadEvents
+    | typeof quotes
+    | typeof quoteLines
     | typeof invoices
     | typeof messageDeliveries
     | typeof messageTemplates
@@ -147,6 +153,8 @@ export const PURGE_ORDER: readonly PurgeTarget[] = [
   { name: 'email_opt_outs', table: emailOptOuts, seededIds: PURGE_ALL },
   { name: 'quickbooks_connection', table: quickbooksConnection, seededIds: PURGE_ALL },
   { name: 'invoices', table: invoices, seededIds: SEEDED_IDS.invoices ?? [] },
+  { name: 'quote_lines', table: quoteLines, seededIds: SEEDED_IDS.quote_lines ?? [] },
+  { name: 'quotes', table: quotes, seededIds: SEEDED_IDS.quotes ?? [] },
   { name: 'lead_events', table: leadEvents, seededIds: SEEDED_IDS.lead_events ?? [] },
   { name: 'leads', table: leads, seededIds: SEEDED_IDS.leads ?? [] },
   { name: 'customers', table: customers, seededIds: SEEDED_IDS.customers ?? [] },

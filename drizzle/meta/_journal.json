@@ -148,6 +148,13 @@
       "when": 1798579875271,
       "tag": "0020_quickbooks",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798611526161,
+      "tag": "0021_quotes",
+      "breakpoints": true
     }
   ]
 }
